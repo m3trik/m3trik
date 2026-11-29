@@ -135,14 +135,24 @@ def prepare_tools(folder):
     return _Tools.prepare(folder)
 
 
+#: How the example's surfaces read (``build_scene(look=)``; USER 11-29: "One scene, two looks"): ``photo``, the room and
+#: the unit in photographed materials, the tools in their own textures and the printed labels on (the played task, the
+#: tools about textures); ``flat``, every part in its own plain color from :data:`MATERIALS` and no image at all, so a
+#: tool's procedure reads without the surfaces' detail.
+LOOKS = ("photo", "flat")
+
+
 class _Parts:
     """The example's materials, shaded by name, and what the build reads off a part."""
+
+    #: The look the scene is being built in (:data:`LOOKS`).
+    look = "photo"
 
     @classmethod
     def material(cls, name):
         import maya.cmds as cmds
 
-        if name in _Tools.SURFACES and not cmds.objExists(name + "_MAT"):
+        if cls.look == "photo" and name in _Tools.SURFACES and not cmds.objExists(name + "_MAT"):
             folder = os.path.join(cmds.workspace(query=True, rootDirectory=True), "sourceimages")
             maps = _Tools.SURFACES[name]
             missing = [f for f in maps.values() if not os.path.isfile(os.path.join(folder, f))]
@@ -736,13 +746,18 @@ DOOR_HINGE = (-35.0, UNIT_Y, 17.0)
 COLOR_MANAGEMENT = {"renderingSpaceName": "scene-linear Rec.709-sRGB", "displayName": "sRGB", "viewName": "Un-tone-mapped"}
 
 
-def build_scene(fps="ntsc", gasket=True):
-    """A new scene holding the unit, the cart and its tools; the parts the sheet names, under ``ROOT``."""
+def build_scene(fps="ntsc", gasket=True, look="photo"):
+    """A new scene holding the unit, the cart and its tools; the parts the sheet names, under ``ROOT``, in *look*
+    (:data:`LOOKS`)."""
     import maya.cmds as cmds
 
     from demos import example_models as models
 
+    if look not in LOOKS:
+        raise ValueError("look must be one of %s, not %r" % (", ".join(LOOKS), look))
     parts = _Parts
+    parts.look = look
+    photo = look == "photo"
     cmds.file(new=True, force=True)
     cmds.currentUnit(time=fps)
     cmds.currentUnit(linear="cm")
@@ -798,18 +813,18 @@ def build_scene(fps="ntsc", gasket=True):
     top = parts.top(cart, CART_AT[0], CART_AT[2])
     # The key set and the screwdriver wear the course's own textures in the demo's colours, written beside the scene
     # (a run's folder names no person; the kept copies' does).
-    tools_look = parts.textured("TOOLS", _Tools.images(), _Tools.MAPS)
+    tools_look = parts.textured("TOOLS", _Tools.images(), _Tools.MAPS) if photo else None
     # The key set lies flat, its lowest point on the cart's top (its ring stands up through the keys' bows).
     key = _Tools.place(tools["KEY"], "KEY", (CART_AT[0] - 26.0, top, CART_AT[2] - 14.0), rotate=(0, 0, 90))
     cmds.move(0.0, top + 0.05 - cmds.exactWorldBoundingBox(key)[1], 0.0, key, relative=True, worldSpace=True)
-    cmds.sets(key, edit=True, forceElement=tools_look)
+    cmds.sets(key, edit=True, forceElement=tools_look or parts.material("STEEL"))
     made.append(key)
     # The screwdriver a size up (USER 11-28: "a little small"), lying as one is put down: turned off square, its handle
     # on the tray and its tip resting on it too (the shaft slopes by the handle's height over its length).
     driver = _Tools.place(tools["SCREWDRIVER"], "SCREWDRIVER", (CART_AT[0] - 4.0, top, CART_AT[2] - 18.0),
                           rotate=(-4.0, 27.0, 0.0), scale=SCREWDRIVER_SIZE)
     cmds.move(0.0, top + 0.02 - cmds.exactWorldBoundingBox(driver)[1], 0.0, driver, relative=True, worldSpace=True)
-    cmds.sets(driver, edit=True, forceElement=tools_look)
+    cmds.sets(driver, edit=True, forceElement=tools_look or parts.material("HANDLE"))
     made.append(driver)
     new = models.cartridge("NEW_FILTER", (0, 0, 0), parts.material, "FILTER_NEW")
     # Flange up, on its back cap (7.3 cm of it below its middle): taken, the user sees the flange and its gasket, the
@@ -818,7 +833,8 @@ def build_scene(fps="ntsc", gasket=True):
     made.append(new)
     if gasket:
         add_gasket(parent=new)
-    _Decals.place(parts)  # the printed labels: on the unit, the door and both filters, as each now stands
+    if photo:
+        _Decals.place(parts)  # the printed labels: on the unit, the door and both filters, as each now stands
     view = cmds.spaceLocator(name="VIEW_FRONT")[0]
     cmds.xform(view, translation=VIEW_AT, worldSpace=True)
     cmds.setAttr(view + ".rotateY", VIEW_TURN)
@@ -827,7 +843,8 @@ def build_scene(fps="ntsc", gasket=True):
         cmds.parent(node, root)
     cmds.select(clear=True)
     led_states()
-    combine_textures()
+    if photo:
+        combine_textures()  # every textured part in one set; the flat look has none
     return root
 
 

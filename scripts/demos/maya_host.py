@@ -74,12 +74,13 @@ class MayaHost:
         cmds.workspace(saveWorkspace=True)
 
     @classmethod
-    def build_example(cls, work, gasket=True, animate=True):
+    def build_example(cls, work, gasket=True, animate=True, look="photo"):
         """The example as a person would make it: the scene, its shots built from the sheet by the
         Shot Manifest panel (narration keyed), then each take animated and the scene built again.
 
-        The sheet and its narration are the launcher's (``<work>/sheets``). Returns what was made:
-        the panel, its controller, the takes' spans and the shots.
+        The sheet and its narration are the launcher's (``<work>/sheets``); *look* is the scene's
+        (``example.LOOKS``). Returns what was made: the panel, its controller, the takes' spans and
+        the shots.
         """
         import os
 
@@ -89,7 +90,7 @@ class MayaHost:
 
         # The run's folder the workspace first: the scene's images are copied into its sourceimages as it is built.
         cls.workspace(work)
-        example.build_scene(gasket=gasket)
+        example.build_scene(gasket=gasket, look=look)
         scene = os.path.join(work, "scene", example.NAME + ".ma")
         os.makedirs(os.path.dirname(scene), exist_ok=True)
         cmds.file(rename=scene)

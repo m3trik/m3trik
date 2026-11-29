@@ -18,12 +18,14 @@ TARGETS = {
     "shot_manifest": "mayatk/docs/images",
     "scene_exporter": "mayatk/docs/images",
     "unity_manifest": "unitytk/docs/images",
+    "light_rig": "tentacle/docs/tools/images",
 }
 TITLES = {
     "shot_sequencer": "Shot Sequencer",
     "shot_manifest": "Shot Manifest",
     "scene_exporter": "Scene Exporter",
     "unity_manifest": "Unity Manifest",
+    "light_rig": "Light Rigs",
 }
 
 FPS = 20
@@ -200,8 +202,9 @@ def encode(frames_dir, demo, workspace, gif_width=GIF_WIDTH):
         path = os.path.join(target, demo + ("_" + name if name else "") + ".png")
         Image.open(os.path.join(frames_dir, file)).convert("RGB").save(path, optimize=True)
         written.append(path)
+    alone = len(segments) == 1  # a tool's one GIF (its guide leads with it): named for the tool, and no joined MP4
     for segment in segments:
-        path = os.path.join(target, "%s_%s.gif" % (demo, segment["name"]))
+        path = os.path.join(target, "%s.gif" % demo if alone else "%s_%s.gif" % (demo, segment["name"]))
         widest = gif_look(demo, segment["name"], gif_width)["width"]
         for narrower in range(0, max(1, widest - GIF_FLOOR + 1), GIF_STEP):
             _write(path, size, shown(segment), ["-vf", gif_filter(demo, segment["name"], gif_width, narrower), "-loop", "0"])
@@ -218,6 +221,8 @@ def encode(frames_dir, demo, workspace, gif_width=GIF_WIDTH):
             for item in shown(segment, tail=round(FPS * 0.6)):
                 yield item
 
+    if alone:
+        return written
     path = os.path.join(target, demo + ".mp4")
     written.append(_write(path, size, joined(), ["-c:v", "libx264", "-preset", "slow", "-crf", "23",
                                                  "-pix_fmt", "yuv420p", "-movflags", "+faststart"]))

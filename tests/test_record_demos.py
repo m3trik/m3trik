@@ -294,6 +294,30 @@ class ComposeTest(unittest.TestCase):
                                  "m3trik/docs/demos/unlisted_demo_second.gif"])
         self.assertTrue(all(size > 0 for size in sizes), sizes)
 
+    def test_a_one_segment_demo_is_one_gif_named_for_its_tool(self):
+        """A tool's guide leads with one GIF (USER 11-29: "One GIF per page"): a demo of one segment writes
+        ``<demo>.gif`` and no joined MP4, which would only repeat it."""
+        written_paths = []
+
+        def write(path, size, images, arguments):
+            written_paths.append(os.path.basename(path))
+            open(path, "wb").close()
+            return path
+
+        with tempfile.TemporaryDirectory() as folder:
+            frames = os.path.join(folder, "frames")
+            os.makedirs(frames)
+            _recording(frames, size=(64, 40))
+            path = os.path.join(frames, "frames.jsonl")
+            with open(path, encoding="utf-8") as handle:
+                lines = [json.loads(line) for line in handle]
+            kept = [line for line in lines if line.get("segment") != "second"]  # one segment left
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(json.dumps(line) for line in kept) + "\n")
+            with mock.patch.object(compose, "_write", write):
+                compose.encode(frames, "unlisted_demo", folder, gif_width=64)
+        self.assertEqual(written_paths, ["unlisted_demo.gif"])
+
     def test_a_marked_frame_is_written_as_its_pages_still(self):
         """A page's still is the recording's own frame (11-29: the guides led with stills hand-shot on 11-07, of a UI
         three revisions old): ``<demo>.png``, or ``<demo>_<name>.png``, the bare stage, rewritten by every run."""

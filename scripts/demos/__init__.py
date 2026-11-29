@@ -17,6 +17,9 @@ PACKAGES_ENV = "M3TRIK_DEMO_PACKAGES"
 ONLY_ENV = "M3TRIK_DEMO_ONLY"
 #: The environment variable naming the demo the launcher records.
 DEMO_ENV = "M3TRIK_DEMO"
+#: The environment variable naming the launcher's own Python, which a host's tools run what the host's Python cannot
+#: on (a web page in Edge: :mod:`demos.page_view`).
+PYTHON_ENV = "M3TRIK_DEMO_PYTHON"
 
 
 def chosen_steps(steps):

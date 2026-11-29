@@ -23,6 +23,7 @@ TARGETS = {
     "emissive_groups": "tentacle/docs/tools/images",
     "shadow_rig": "tentacle/docs/tools/images",
     "articulated_rig": "tentacle/docs/tools/images",
+    "lightmap_baker": "tentacle/docs/tools/images",
     "color_swap": "extapps/docs/images",
     "map_compositor": "extapps/docs/images",
 }
@@ -36,6 +37,7 @@ TITLES = {
     "emissive_groups": "Emissive Groups",
     "shadow_rig": "Shadow Rig",
     "articulated_rig": "Articulated Rig",
+    "lightmap_baker": "Lightmap Baker",
     "color_swap": "Color Swap",
     "map_compositor": "Map Compositor",
 }

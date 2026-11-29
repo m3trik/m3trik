@@ -337,6 +337,25 @@ class Stage:
         if hold:
             self.wait(hold)
 
+    def pick(self, combo, text):
+        """Open *combo* by a click and click its row *text*. Returns how it went: ``"clicked"``, or ``"set"`` where its
+        list did not open on the click (the row is then set, and the clip shows the combo change without its list)."""
+        self.click(combo, None, seconds=0.5, hold=0.1)
+        self.settle(0.3)
+        index = combo.findText(text) if hasattr(combo, "findText") else -1
+        if index < 0:
+            raise ValueError("%r has no row %r" % (combo.objectName(), text))
+        view = combo.view() if hasattr(combo, "view") else None
+        if view is not None and view.isVisible():
+            rect = view.visualRect(view.model().index(index, 0))
+            self.click(view.viewport(), rect.center(), seconds=0.4, hold=0.1)
+            how = "clicked"
+        else:
+            combo.setCurrentIndex(index)
+            how = "set"
+        self.settle(0.3)
+        return how
+
     def double_click(self, widget, pos=None, seconds=0.5):
         self.click(widget, pos, seconds=seconds, hold=0)
         local = self._point(widget, pos)

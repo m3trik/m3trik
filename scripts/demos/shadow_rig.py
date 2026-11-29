@@ -4,7 +4,7 @@ shadow on the example's flat look, its source moved lower and aside so the shado
 """
 import os
 
-from qtpy import QtCore, QtTest
+from qtpy import QtCore
 
 from demos.maya_host import MayaHost
 from demos.stage import Scenario, Stage
@@ -45,15 +45,6 @@ def s_setup(run):
     run.stage.before_frame = MayaHost.refresh
 
 
-def _idle(seconds):
-    """Let Maya's idle queue run (its scene events, a debounced redraw), no frame taken."""
-    import maya.utils
-
-    for _ in range(max(1, int(seconds / 0.1))):
-        maya.utils.processIdleEvents()
-        QtTest.QTest.qWait(100)
-
-
 def s_shadow_rig(run):
     import maya.cmds as cmds
 
@@ -66,11 +57,11 @@ def s_shadow_rig(run):
     stage.say("Select the cart and turn on Preview: its shadow builds live, with a source to move")
     stage.glide(view, (view.width() // 2, view.height() // 2 + 60), 0.5)
     cmds.select("CART")
-    _idle(0.3)
+    MayaHost.idle(0.3)
     # On its box: a check box toggles from its indicator and label, not the empty width it spans.
     stage.click(ui.chk_preview, (12, ui.chk_preview.height() // 2), seconds=0.5, hold=0.1)
     run.log("preview", checked=ui.chk_preview.isChecked())
-    _idle(1.0)
+    MayaHost.idle(1.0)
     stage.settle(0.5)
     stage.wait(1.0)
     source = ui.txt_source.text().split(",")[0].strip()
@@ -80,12 +71,12 @@ def s_shadow_rig(run):
         stage.say("Move the source lower and aside: the shadow stretches, its silhouette redrawn as it goes")
         for at in PATH:
             cmds.xform(source, translation=at, worldSpace=True)
-            _idle(0.6)  # Follow Source redraws the silhouette once the move settles
+            MayaHost.idle(0.6)  # Follow Source redraws the silhouette once the move settles
             stage.settle(0.3)
         stage.wait(0.8)
     stage.say("Create Shadow commits it; the Scene Exporter carries it to the engine")
     stage.click(ui.b000, None, seconds=0.5, hold=0.1)
-    _idle(0.8)
+    MayaHost.idle(0.8)
     stage.settle(0.4)
     stage.wait(1.4)
     run.log("committed", planes=cmds.ls("*_shadow*", type="transform"))

@@ -274,6 +274,7 @@ def main():
                         "optional; s_setup always runs): frames to look at, never encoded over the clips")
     args = parser.parse_args()
     use_packages(args.packages)
+    os.environ[demos.PYTHON_ENV] = sys.executable  # each host instance inherits it: what its own Python cannot run
     if args.steps:
         names = [name.strip() for name in args.steps.split(",") if name.strip()]
         steps = ["s_setup"] + ["s_" + name[2:] if name.startswith("s_") else "s_" + name for name in names]

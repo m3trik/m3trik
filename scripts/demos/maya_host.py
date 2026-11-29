@@ -64,6 +64,20 @@ class MayaHost:
     def refresh():
         cmds.refresh(force=True)
 
+    @classmethod
+    def idle(cls, seconds, redraw=False):
+        """Let Maya's idle queue run for *seconds* (its scene events, SelectionChanged, a debounced redraw, the
+        textures it streams), no frame taken: a scenario's step holds Maya's own loop. *redraw* refreshes the
+        viewport between."""
+        import maya.utils
+        from qtpy import QtTest
+
+        for _ in range(max(1, int(seconds / 0.1))):
+            maya.utils.processIdleEvents()
+            if redraw:
+                cls.refresh()
+            QtTest.QTest.qWait(100)
+
     @staticmethod
     def workspace(work):
         """Open the run's folder *work* as the workspace, its ``workspace.mel`` written there: a scene saved under it

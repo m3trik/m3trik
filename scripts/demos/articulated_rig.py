@@ -8,7 +8,7 @@ pointer pressed on them, a step a frame (the manipulators' drag is Maya's, not Q
 """
 import os
 
-from qtpy import QtCore, QtTest
+from qtpy import QtCore
 
 from demos.maya_host import MayaHost
 from demos.stage import Scenario, Stage
@@ -60,15 +60,6 @@ def s_setup(run):
     run.stage.before_frame = MayaHost.refresh
 
 
-def _idle(seconds):
-    """Let Maya's idle queue run (its scene events, a debounced redraw), no frame taken."""
-    import maya.utils
-
-    for _ in range(max(1, int(seconds / 0.1))):
-        maya.utils.processIdleEvents()
-        QtTest.QTest.qWait(100)
-
-
 def _on_screen(view, point):
     """Where the world *point* is drawn in the viewport window *view*, as a global screen point."""
     import maya.api.OpenMaya as om
@@ -111,9 +102,9 @@ def s_articulated_rig(run):
     stage.glide(view, view.mapFromGlobal(_on_screen(view, cmds.xform("UPPER_ARM", query=True,
                                                                      translation=True, worldSpace=True))), 0.6)
     cmds.select(lamp)
-    _idle(0.2)
+    MayaHost.idle(0.2)
     stage.click(ui.btn_analyze, None, seconds=0.5, hold=0.1)
-    _idle(0.3)
+    MayaHost.idle(0.3)
     table = ui.tbl_joints
     types = [table.cellWidget(r, slots.TYPE_COLUMN).currentText() for r in range(table.rowCount())
              if table.cellWidget(r, slots.TYPE_COLUMN)]
@@ -124,7 +115,7 @@ def s_articulated_rig(run):
     stage.wait(2.4)
     stage.say("Build Rig: a control on each joint, and the red end control around the head")
     stage.click(ui.btn_build, None, seconds=0.5, hold=0.1)
-    _idle(0.4)
+    MayaHost.idle(0.4)
     rig = slots.rig
     end = rig.end_control if rig is not None else None
     run.log("built", rig=getattr(rig, "name", None), end=end, footer=ui.footer.text() if hasattr(ui.footer, "text")
@@ -136,7 +127,7 @@ def s_articulated_rig(run):
     stage.say("Move the end control: the stand follows, as a hand would move it")
     cmds.select(end)
     cmds.setToolTo("moveSuperContext")
-    _idle(0.2)
+    MayaHost.idle(0.2)
     stage.glide(view, view.mapFromGlobal(_on_screen(view, cmds.xform(end, query=True, translation=True,
                                                                      worldSpace=True))), 0.5)
     stage.wait(0.3)
@@ -148,7 +139,7 @@ def s_articulated_rig(run):
     stage.wait(0.8)
     stage.say("Turn it: the head turns on its ball, the arm holding it in place")
     cmds.setToolTo("RotateSuperContext")
-    _idle(0.2)
+    MayaHost.idle(0.2)
     stage.wait(0.3)
     _drag(stage, view, end, [(0.0, 0.0, TURN / STEPS)] * STEPS, rotate=True)
     stage.wait(1.0)
@@ -156,7 +147,7 @@ def s_articulated_rig(run):
     stage.say("Rest Pose: every control back where it started")
     cmds.setToolTo("selectSuperContext")
     stage.click(ui.btn_rest, None, seconds=0.5, hold=0.1)
-    _idle(0.4)
+    MayaHost.idle(0.4)
     stage.settle(0.3)
     stage.wait(2.4)
 

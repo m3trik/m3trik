@@ -54,13 +54,7 @@ def s_setup(run):
 
 def _textures_loaded(*_args, seconds=2.0):
     """Let the viewport load the scene's maps (Maya streams them over its idle time), no frame taken meanwhile."""
-    import maya.utils
-    from qtpy import QtTest
-
-    for _ in range(int(seconds / 0.25)):
-        maya.utils.processIdleEvents()
-        MayaHost.refresh()
-        QtTest.QTest.qWait(250)
+    MayaHost.idle(seconds, redraw=True)
 
 
 def _atlas_window(run):
@@ -95,9 +89,7 @@ def s_texture_combine(run):
     stage.say("Select the meshes: the table shows each source's share of the atlas and what it keeps")
     stage.glide(view, (view.width() // 2, view.height() // 2), 0.5)
     cmds.select(parts)  # the viewport's selection, which the panel follows
-    import maya.utils
-
-    maya.utils.processIdleEvents()  # Maya delivers SelectionChanged from its idle queue, which a step holds
+    MayaHost.idle(0.1)  # Maya delivers SelectionChanged from its idle queue, which a step holds
     stage.settle(0.6)
     slots = MayaHost._mm.sb.get_slots_instance(ui)
     if not ui.tbl_sources.rowCount() > 1 and hasattr(slots, "_follow_selection"):

@@ -64,24 +64,6 @@ def s_setup(run):
     run.stage.before_frame = MayaHost.refresh
 
 
-def _pick(run, combo, text):
-    """Open *combo* by a click and click its row *text*; where its list does not open, set it and say so."""
-    stage = run.stage
-    stage.click(combo, None, seconds=0.5, hold=0.1)
-    stage.settle(0.3)
-    index = combo.findText(text) if hasattr(combo, "findText") else -1
-    view = combo.view() if hasattr(combo, "view") else None
-    if view is not None and view.isVisible() and index >= 0:
-        rect = view.visualRect(view.model().index(index, 0))
-        stage.click(view.viewport(), rect.center(), seconds=0.4, hold=0.1)
-        how = "clicked"
-    else:
-        combo.setCurrentIndex(index)
-        how = "set: its list did not open on the click"
-    stage.settle(0.3)
-    run.log("picked", text=text, how=how, now=combo.currentText())
-
-
 def s_light_rig(run):
     stage, ui = run.stage, run.state["ui"]
     stage.begin("light_rig", "Light Rigs")
@@ -90,7 +72,7 @@ def s_light_rig(run):
     stage.wait(1.4)
     stage.cursor_visible = True
     stage.say("Pick a rig: the dropdown only shows it")
-    _pick(run, ui.cmb000, "Inspection")
+    run.log("picked", how=stage.pick(ui.cmb000, "Inspection"), now=ui.cmb000.currentText())
     stage.wait(0.8)
     stage.say("Apply: a work lamp on the unit, the room's fixtures dimmed by its overrides")
     stage.click(ui.b000, None, seconds=0.5, hold=0.15)

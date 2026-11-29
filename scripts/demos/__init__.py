@@ -6,8 +6,9 @@ merges. Everything else a run uses stays this workspace's: its Python, and the d
 """
 import os
 
-#: This workspace: the docs the clips land in, and the Python a run's tools run on.
-WORKSPACE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+#: This workspace (``demos/`` is ``<workspace>/m3trik/scripts/demos``): the docs the clips land in, and the Python a
+#: run's tools run on.
+WORKSPACE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 #: The environment variable naming the workspace a run's packages load from.
 PACKAGES_ENV = "M3TRIK_DEMO_PACKAGES"
 #: The environment variable naming the steps a run takes (``record_demos.py --steps``): step names, comma-separated

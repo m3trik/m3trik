@@ -26,9 +26,6 @@ SHEET = (ORIGIN[0], ORIGIN[1], 1280, TOP)
 PANEL = (ORIGIN[0], ORIGIN[1] + TOP, 1280, 720 - TOP)
 EXPORT = (ORIGIN[0] + 170, ORIGIN[1] + 288, 940, 426)  # over the panel, clear of the top strip
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-WORKSPACE = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
-
 #: The step the sheet's owner adds after A01: a look at the old filter, in a take of its own.
 ADDED = (
     "A02,Inspect the filter,Check the old filter for damage before you take it out.,,,,,,,,,,,\n"
@@ -61,9 +58,11 @@ class Sheet:
         """Render the narration *sheet* lacks (the launcher's own call, run outside the host)."""
         import json
 
-        python = os.path.join(WORKSPACE, ".venv", "Scripts", "python.exe")
+        import demos
+
+        python = os.path.join(demos.WORKSPACE, ".venv", "Scripts", "python.exe")
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONSTARTUP")}
-        env["PYTHONPATH"] = os.pathsep.join(os.path.join(WORKSPACE, n) for n in ("pythontk", "uitk", "mayatk"))
+        env["PYTHONPATH"] = os.pathsep.join(demos.package_paths("pythontk", "uitk", "mayatk"))
         command = [python, "-m", "pythontk", "ops", "apply", "narration.render", "sheet=" + sheet,
                    "mapping=interactive", "base=" + os.path.dirname(sheet), 'options={"audio": "narrate"}',
                    "prompt=false"]
@@ -168,7 +167,7 @@ class Table:
         return self.tree.itemWidget(item, self.data.COL_BEHAVIORS)
 
     def fit_behaviors(self):
-        """Widen the Behaviors column to its widest row of chips (a marker's glyph cut ``Fade out`` to ``Fade ...``),
+        """Widen the Behaviors column to its widest row of chips (a marker's glyph widens its chips, which were cut short),
         taking the room from Description, whose sentence is cut first anyway."""
         widest = 0
         for index in range(self.tree.topLevelItemCount()):
@@ -493,7 +492,7 @@ def s_assess_build(run):
     stage.say("Build counts the steps it would change; its tooltip says the plan")
     stage.glide(ui.b003, None, 0.5)
     Beats.tip(stage, ui.b003, None, 1.9)
-    stage.say("Build: five shots land on the timeline, the takes' fades keyed")
+    stage.say("Build: five shots land on the timeline, each Hide keyed")
     stage.click(ui.b003, seconds=0.3, hold=0)
     Beats.frame_all(run.state["sequencer"])
     stage.settle(0.4)
@@ -547,7 +546,7 @@ def s_behaviors(run):
     tree.scrollToTop()
     stage.begin("behaviors", "Behaviors: Key, Marker, Off")
     # A look the Shot Manifest keys: under the Interactive template a step's own looks (its highlights) are the
-    # tool's that runs the steps, and a look naming a take is keyed into it here (the first screw's fade, take B01_1).
+    # tool's that runs the steps, and a look naming a take is keyed into it here (the first screw's Hide, take B01_1).
     # The steps above folded, so the row stands high and its chip's menu opens whole inside the window.
     for step_id, open_ in (("IN_01", False), ("A01", False), ("B01", True)):
         table.step(step_id).setExpanded(open_)
@@ -562,13 +561,13 @@ def s_behaviors(run):
     run.log("chip_menu", items=[a.text() for a in menu.actions()] if menu else None,
             inside=bool(menu) and ui.geometry().contains(menu.geometry().bottomLeft()))
     stage.wait(1.4)
-    stage.say("Marker: Build keys no fade out, and marks where its keys go")
+    stage.say("Marker: Build keys no Hide, and marks where its keys go")
     Beats.pick(stage, menu, ["Marker"], hold=0.3)
     stage.settle(0.5)
     stage.glide(ui.b003, None, 0.5)
     stage.wait(0.4)
     keys_before = cmds.keyframe("SCREW_1", attribute="opacity", query=True, timeChange=True) or []
-    stage.say("Build: one marker on the timeline names every object that fades out; their keys stay")
+    stage.say("Build: one marker on the timeline names every object it hides; their keys stay")
     stage.click(ui.b003, seconds=0.2, hold=0)
     stage.settle(0.4)
     table.fit_behaviors()  # the marker's glyph widens its chips
@@ -591,9 +590,9 @@ def s_behaviors(run):
             Beats.menu_under(menu, cells.plus)
             stage.settle(0.2)
             stage.wait(0.4)
-            box = next((b for b in boxes if b.property("behavior_raw") == "fade_in"), boxes[0] if boxes else None)
-            if box is not None:
-                stage.click(box, (10, box.height() // 2), seconds=0.35, hold=0.3)
+            # The sheet's word, plain (its "At once" variant follows it): a missing one fails the step, never ticks another.
+            box = next(b for b in boxes if b.property("behavior_raw") == "show")
+            stage.click(box, (10, box.height() // 2), seconds=0.35, hold=0.3)
             stage.glide(table.port, (700, 20), 0.3)
             menu.hide()  # the pointer has left it: it closes, and what was ticked is one Local Edit
             stage.settle(0.4)

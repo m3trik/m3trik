@@ -99,6 +99,21 @@ class HostOfTest(unittest.TestCase):
         self.assertEqual(record_demos.host_of("shot_sequencer"), "maya")
 
 
+class PackagesTest(unittest.TestCase):
+    """A run with no ``--packages`` loads this workspace's packages (11-29: every folder it handed Maya was one level
+    too deep, ``m3trik/pythontk``, so the host's bootstrap failed on ``import pythontk`` and the run timed out)."""
+
+    def test_a_run_loads_the_packages_this_workspace_holds(self):
+        import demos
+
+        with mock.patch.dict(os.environ, {demos.PACKAGES_ENV: ""}):
+            folders = demos.package_paths(*record_demos.PACKAGES + ("unitytk",))
+        self.assertEqual(Path(demos.WORKSPACE), WORKSPACE)
+        for folder in folders:
+            name = os.path.basename(folder)
+            self.assertTrue(os.path.isfile(os.path.join(folder, name, "__init__.py")), folder)
+
+
 class ClaimTest(unittest.TestCase):
     """One run records at a time: a run empties its demo's folder as it starts, and a second one started while the
     first was live emptied it under the first (11-29: a recording left hanging on frames it could no longer write)."""

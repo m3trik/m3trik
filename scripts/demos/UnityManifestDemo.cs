@@ -551,7 +551,7 @@ namespace M3trik.Demos
             stage.Wait(1.2);
             VisualElement filter = Row("B01", "FILTER");
             stage.Say("Nothing is built yet; teal is keyed in the delivery, made in Maya");
-            yield return stage.Glide(Window, DemoStage.PointOf(Chip(filter, "Fade")), 0.6);
+            yield return stage.Glide(Window, DemoStage.PointOf(Chip(filter, "Hide")), 0.6);
             stage.Wait(1.4);
             stage.Say("Build counts its work: five steps to build");
             yield return stage.Glide(Window, DemoStage.PointOf(FootButton("build")), 0.6);

@@ -22,6 +22,7 @@ TARGETS = {
     "texture_combine": "tentacle/docs/tools/images",
     "emissive_groups": "tentacle/docs/tools/images",
     "shadow_rig": "tentacle/docs/tools/images",
+    "articulated_rig": "tentacle/docs/tools/images",
     "color_swap": "extapps/docs/images",
     "map_compositor": "extapps/docs/images",
 }
@@ -34,6 +35,7 @@ TITLES = {
     "texture_combine": "Texture Combine",
     "emissive_groups": "Emissive Groups",
     "shadow_rig": "Shadow Rig",
+    "articulated_rig": "Articulated Rig",
     "color_swap": "Color Swap",
     "map_compositor": "Map Compositor",
 }

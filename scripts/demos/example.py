@@ -92,6 +92,7 @@ MATERIALS = {
     "FAULT_LED": ((0.30, 0.02, 0.02), 0.15, 0.0),  # the controller's status lights: lenses, emissive by state
     "OK_LED": ((0.02, 0.22, 0.04), 0.15, 0.0),
     "DIFFUSER": ((0.95, 0.95, 0.93), 0.50, 0.0),  # a fixture's lens, emissive in its light's colour (_Lights)
+    "LAMP": ((0.08, 0.30, 0.28), 0.40, 0.0),  # the desk lamp's teal enamel (``example_models.desk_lamp``)
 }
 
 UNIT_Y = 143.0  # the unit's middle: its door swings clear over the cart's handles (91.5) by 6.5, its filter at reach

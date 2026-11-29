@@ -345,89 +345,23 @@ def render(contract: Contract) -> str:
     )
 
 
-def _keywords(cond) -> str:
-    """A case's condition (its ``if``) as the sheet's own keywords, the chip's words: a value alone (``near``,
-    ``hold``), ``→`` before where it goes, ``@`` before when, ``name={name}`` for a setting the row fills
-    (its value put in by the window), never one it repeats."""
-    filled = {k for k, v in cond.items() if v == "?"}
-    words = []
-    for k, v in cond.items():
-        if k == "any":
-            continue
-        word = "→ " + v if k == "to" else "@" + v if k == "when" else "%s={%s}" % (k, k) if v == "?" else v
-        if word not in words and not (v != "?" and v in filled):
-            words.append(word)
-    return " ".join(words)
-
-
-def _builders(entries) -> List[Tuple[str, str]]:
-    """``[(builder, variant)]`` a word's reading entries name (``readings/default.json``): each entry's
-    behavior, what it brings, and what closes its span, with what picks it in the sheet's keywords
-    (:func:`_keywords`; ``?`` a question's button, the brought builder's last word, the span's setting)."""
-    out: List[Tuple[str, str]] = []
-
-    def add(name: str, variant: str) -> None:
-        # A builder several entries name takes the plainest of their conditions (none: the word's own).
-        for i, (b, v) in enumerate(out):
-            if b == name:
-                if len(variant) < len(v):
-                    out[i] = (name, variant)
-                return
-        if name:
-            out.append((name, variant))
-
-    asks = {entry.get("behavior", "") for entry in entries if "any" in (entry.get("if") or {})}
-    for entry in entries:
-        # A builder the step's other rows pick (a retry button among them: a question) is a question's: ``?``.
-        add(entry.get("behavior", ""), "?" if entry.get("behavior") in asks else _keywords(entry.get("if") or {}))
-        if entry.get("brings"):
-            add(entry["brings"], entry["brings"].rsplit("_", 1)[-1])
-        until = entry.get("until") or {}
-        shows = until.get("shows") or {}
-        if shows.get("behavior"):
-            add(shows["behavior"], until.get("by", "until"))
-        if until.get("behavior") and all(b != until["behavior"] for b, _ in out):
-            out.append((until["behavior"], "end"))  # what only ends a span: never what names its builder
-    return out
-
-
-def _settings_said(words) -> List[Tuple[str, str, str, str]]:
-    """``[(builder, setting, value, keywords)]``: each builder setting a case gives, as the sheet's keywords that pick it
-    (the first case's; a span's end, ``end``), so a chip says ``hold`` where the kit's value is ``HoldToPlay``."""
-    out: List[Tuple[str, str, str, str]] = []
-    seen = set()
-
-    def put(builder, settings, said):
-        for name, value in (settings or {}).items():
-            key = (builder, name, str(value))
-            if said and key not in seen:
-                seen.add(key)
-                out.append((builder, name, str(value), said))
-
-    for entries in words.values():
-        for entry in entries:
-            cond = {k: v for k, v in (entry.get("if") or {}).items() if k not in ("to", "any")}
-            put(entry.get("behavior", ""), entry.get("settings"), _keywords(cond))
-            until = entry.get("until") or {}
-            put(until.get("behavior", ""), until.get("settings"), "end")
-    return out
-
-
 def render_words() -> str:
-    """``SheetWords.g.cs``: each word of the interactive template as pythontk declares it (its file
-    under ``mapping/words``; its group computed by ``ManifestActions.group_of``) and the kit's builders
-    unitytk's reading folds into it, so the Manifest window shows words and groups and restates none."""
+    """``SheetWords.g.cs``: each word of the interactive template as pythontk declares it (its file under
+    ``mapping/words``; its group computed by ``ManifestActions.group_of``): the building block a row of it is, the
+    defaults of the settings it takes and its children (a block with settings), so the kit's builder for the block
+    reads a row as written and the Manifest window shows blocks, groups and children, and restates none."""
     import json
 
     from pythontk.core_utils.engines.shots.manifest.manifest_actions import ManifestActions
     from pythontk.core_utils.engines.shots.manifest.mapping import Mapping
 
     actions = Mapping.load_mapping("interactive")["columns"]["actions"]
-    reading = json.loads((records.UNITYTK / "unitytk" / "sheets" / "readings" / "default.json").read_text(encoding="utf-8"))
-    words = reading.get("words") or {}
 
     def lit(text: str) -> str:
         return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+    def pairs(items) -> str:
+        return ", ".join(f"({lit(a)}, {lit(b)})" for a, b in items)
 
     rows = []
     for word, declared in actions.items():
@@ -435,17 +369,21 @@ def render_words() -> str:
             continue
         says = declared.get("says")
         says = says.get("", "") if isinstance(says, dict) else (says or "")
-        builds = ", ".join(f"({lit(b)}, {lit(v)})" for b, v in _builders(words.get(word) or ()))
+        defaults = sorted((n, str(spec["default"])) for n, spec in (declared.get("settings") or {}).items()
+                          if isinstance(spec, dict) and spec.get("default") is not None)
+        kids = ", ".join(
+            f"new SheetChild({lit(c['name'])}, {lit(c['title'])}, new (string, string)[] {{ {pairs((c.get('settings') or {}).items())} }}, "
+            f"new (string, string)[] {{ {pairs((c.get('cells') or {}).items())} }})"
+            for c in ManifestActions.children(declared)
+        )
         rows.append(f"            new SheetWord({lit(word)}, {lit(ManifestActions.group_of(declared) or '')}, {lit(says)}, "
-                    f"new (string builder, string variant)[] {{ {builds} }}),")
+                    f"{lit(declared.get('done_by') or '')}, new (string, string)[] {{ {pairs(defaults)} }}, new SheetChild[] {{ {kids} }}),")
     groups = ", ".join(lit(name) for name, _, _ in ManifestActions.GROUPS)
-    # The builders the old sentence sheets read (each clause's behavior) that no word folds: built, never offered. A
-    # clause read as Notes (its role `notes`: a row for people) is no action at all.
-    folded = {b for word in words.values() for b, _ in _builders(word)}
+    # The kit's builders an old sentence sheet's clauses name (each clause's behavior) that no word is: built where an
+    # old sheet names them, never offered. A clause read as Notes (its role `notes`: a row for people) is no action.
     clauses = [json.loads(f.read_text(encoding="utf-8")) for f in (records.UNITYTK / "unitytk" / "sheets" / "clauses").glob("*.json")]
-    said = sorted({c.get("behavior", "") for c in clauses if "notes" not in (c.get("roles") or ())} - folded - {""})
+    said = sorted({c.get("behavior", "") for c in clauses if "notes" not in (c.get("roles") or ())} - set(actions) - {""})
     noword = ", ".join(lit(b) for b in said)
-    keywords = "\n".join(f"            [({lit(b)}, {lit(n)}, {lit(v)})] = {lit(k)}," for b, n, v, k in _settings_said(words))
     abouts = "\n".join(f"            [{lit(name)}] = {lit(about)}," for name, about, _ in ManifestActions.GROUPS)
     return f"""// <auto-generated>
 // {GENERATED}
@@ -454,28 +392,77 @@ using System.Collections.Generic;
 
 namespace M3trik.Unitytk.Manifests
 {{
-    /// <summary>A sheet's word as pythontk declares it, and the kit's builders unitytk's reading folds into it.</summary>
+    /// <summary>
+    /// One of a block's children (pythontk's <c>children</c>): the block with settings, as a sheet writes them (a value
+    /// left empty is the row's to give), and the cells it fills.
+    /// </summary>
+    public sealed class SheetChild
+    {{
+        /// <summary>Its name, as its block's chip says it after the block's (<c>hold</c>).</summary>
+        public readonly string Name;
+        /// <summary>How a menu lists it (<c>Press and hold</c>).</summary>
+        public readonly string Title;
+        /// <summary>The settings it sets, by the sheet's names, as written; empty values the row's to give.</summary>
+        public readonly IReadOnlyList<(string setting, string value)> Settings;
+        /// <summary>The cells it fills (<c>to</c>, <c>label</c>, <c>with</c>), as written; empty values the row's to give.</summary>
+        public readonly IReadOnlyList<(string cell, string value)> Cells;
+
+        internal SheetChild(string name, string title, (string, string)[] settings, (string, string)[] cells)
+        {{
+            Name = name;
+            Title = title;
+            Settings = settings;
+            Cells = cells;
+        }}
+
+        /// <summary>Whether it is whole as declared (every value given): a manifest adds it as it is.</summary>
+        public bool ReadyMade
+        {{
+            get
+            {{
+                foreach (var (_, value) in Settings) if (string.IsNullOrEmpty(value)) return false;
+                foreach (var (_, value) in Cells) if (string.IsNullOrEmpty(value)) return false;
+                return true;
+            }}
+        }}
+    }}
+
+    /// <summary>A sheet's word as pythontk declares it: a building block, its settings' defaults and its children.</summary>
     public sealed class SheetWord
     {{
-        /// <summary>The word, as a sheet writes it.</summary>
+        /// <summary>The word, as a sheet writes it: the block's name.</summary>
         public readonly string Name;
         /// <summary>Its group (<see cref="SheetWords.Groups"/>), computed from its primitives.</summary>
         public readonly string Group;
         /// <summary>The sentence a row of it reads back as.</summary>
         public readonly string Says;
-        /// <summary>The kit's builders it folds, each with the variant that picks it (empty: the word's own).</summary>
-        public readonly IReadOnlyList<(string builder, string variant)> Builds;
+        /// <summary>The word whose rows complete a row of it (pythontk's <c>done_by</c>: a list's checks); empty for none.</summary>
+        public readonly string DoneBy;
+        /// <summary>The settings it declares a default for, by the sheet's names, as written.</summary>
+        public readonly IReadOnlyList<(string setting, string value)> Defaults;
+        /// <summary>Its children (<see cref="SheetChild"/>), in its file's order.</summary>
+        public readonly IReadOnlyList<SheetChild> Children;
 
-        internal SheetWord(string name, string group, string says, (string builder, string variant)[] builds)
+        internal SheetWord(string name, string group, string says, string doneBy, (string, string)[] defaults, SheetChild[] children)
         {{
             Name = name;
             Group = group;
             Says = says;
-            Builds = builds;
+            DoneBy = doneBy;
+            Defaults = defaults;
+            Children = children;
+        }}
+
+        /// <summary>The default it declares for <paramref name="setting"/>; null where it declares none.</summary>
+        /// <param name="setting">A setting's name, as the sheet spells it.</param>
+        public string Default(string setting)
+        {{
+            foreach (var (name, value) in Defaults) if (name == setting) return value;
+            return null;
         }}
     }}
 
-    /// <summary>The interactive template's words, generated from pythontk's word files: what the Manifest window shows.</summary>
+    /// <summary>The interactive template's words, generated from pythontk's word files: what the kit and the Manifest window read.</summary>
     public static class SheetWords
     {{
         /// <summary>The groups, in their order.</summary>
@@ -494,34 +481,19 @@ namespace M3trik.Unitytk.Manifests
         }};
 
         /// <summary>
-        /// The kit's builders an old sentence sheet's clauses read that no word folds (a page's text, a step that goes
-        /// on by itself, a light that turns on): built where an old sheet names them, never offered for a row.
+        /// The kit's builders an old sentence sheet's clauses name that no word is (a page's text, a step that goes on
+        /// by itself, a block's own parts): built where an old sheet names them, never offered for a row.
         /// </summary>
         public static readonly IReadOnlyCollection<string> NoWord = new HashSet<string> {{ {noword} }};
 
-        /// <summary>The word whose builders include <paramref name="builder"/>, and its variant; null where none does.</summary>
-        public static (SheetWord word, string variant)? Of(string builder)
+        /// <summary>The word named <paramref name="name"/>; null where none is.</summary>
+        /// <param name="name">A word's name, as a sheet writes it.</param>
+        public static SheetWord Of(string name)
         {{
             foreach (SheetWord word in All)
-                foreach (var (name, variant) in word.Builds)
-                    if (name == builder) return (word, variant);
+                if (word.Name == name) return word;
             return null;
         }}
-
-        // Each kit setting's value a word's case gives its builder, as the sheet's keywords that pick it.
-        static readonly Dictionary<(string builder, string setting, string value), string> _keywords =
-            new Dictionary<(string builder, string setting, string value), string>
-        {{
-{keywords}
-        }};
-
-        /// <summary>
-        /// The sheet's keywords for <paramref name="builder"/>'s setting <paramref name="setting"/> at
-        /// <paramref name="value"/> (<c>hold</c> for a use's <c>HoldToPlay</c>, <c>end</c> for a span's end); a
-        /// <c>{{name}}</c> in it stands for the row's setting of that name. Null where no case gives it.
-        /// </summary>
-        public static string Keyword(string builder, string setting, string value)
-            => _keywords.TryGetValue((builder ?? "", setting ?? "", value ?? ""), out string said) ? said : null;
     }}
 }}
 """

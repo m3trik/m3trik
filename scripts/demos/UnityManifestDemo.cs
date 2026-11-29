@@ -219,9 +219,8 @@ namespace M3trik.Demos
             var settings = (M3trik.Unitytk.Kits.Tasks.TaskSettings)ManifestsActions.AddSettings(manifest, typeof(M3trik.Unitytk.Kits.Tasks.TaskSettings), new OpContext());
             settings.pages = M3trik.Unitytk.Kits.Tasks.PlacardPages.EveryStep;
             settings.debugTools = false;
-            // A full highlight glows over a neutral base: added to the part's own colours, the cue's blue turned the red
-            // screwdriver pink once the room was lit.
-            settings.highlightNeutral = true;
+            // Its highlights are the kit's defaults, the DCC tool's look (USER 11-29: "Drop it, match the DCC"): no neutral
+            // base under a full glow, so the blue is added over each part's own colours, as a delivery shows it.
             EditorUtility.SetDirty(settings);
             AssetDatabase.SaveAssets();
 

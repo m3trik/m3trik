@@ -323,6 +323,7 @@ def s_overview(run):
     stage.say("Five shots built from the sheet, on one timeline")
     stage.cursor_visible = False
     stage.wait(0.75)
+    stage.still()  # the page's still: every shot on one timeline, each object's keys a clip
     stage.cursor_visible = True
     stage.say("Scrub the ruler: the scene plays under the playhead")
     first, last = shots[0].start, shots[-1].end
@@ -335,11 +336,11 @@ def s_overview(run):
 
     # The scope button and the arrows beside the dropdown.
     nav = timeline.ui.cmb_shot._shot_nav_options
-    stage.say("Scope shows the current shot, its neighbours, or every shot")
+    stage.say("Scope shows the current shot, its neighbors, or every shot")
     stage.click(nav["view"].widget, None, seconds=0.45, hold=0.6)
     stage.say("The arrows step from shot to shot")
     stage.click(nav["next"].widget, None, seconds=0.3, hold=0.6)
-    stage.say("Scope again: its neighbours, then every shot")
+    stage.say("Scope again: its neighbors, then every shot")
     stage.click(nav["view"].widget, None, seconds=0.3, hold=0.6)
     stage.click(nav["view"].widget, None, seconds=0.22, hold=0.6)
     run.log("overview:scope", mode=timeline.controller._shot_display_mode, shots=Scene.shots())
@@ -669,6 +670,7 @@ def s_graph(run):
         stage.click(page.tree.viewport(), spot, seconds=0.26, hold=0.09)
     stage.glide(port, (port.width() // 2, port.height() // 2), 0.22)
     stage.key(timeline.view, Qt.Key_A, hold=0.32)
+    stage.still("graph")  # the Graph view's still: the door's swing framed, the door opening above
     shown = list(editor.displayed_curve_ids())
     run.log("graph:door", curves=shown)
 

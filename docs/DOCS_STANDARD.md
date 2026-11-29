@@ -43,6 +43,7 @@ These are emitted by tooling; the sweep never lints them (but links *from* them 
 | `m3trik/docs/workspace_repo_inventory.md` | `m3trik/scripts/generate_workspace_inventory.py` |
 | `server/docs/README.md` | `server/tests/run-tests.ps1 -UpdateReadme` (templates: `ReadmeTemplates.ps1`) |
 | `<!-- diagram:<name> -->` blocks in any README; `m3trik/docs/diagrams/*.svg` | `m3trik/scripts/generate_readme_diagrams.py` (`--check` in CI) |
+| `<!-- help:<tool> -->` blocks in a tool guide; `<!-- help:index -->` in a repo's `docs/tools/README.md` | `m3trik/scripts/sync_tool_help.py`, from each panel's `HELP_SPEC` (`--check` in CI) |
 
 **Diagrams.** A README picture of how parts relate is a generated diagram: place a `<!-- diagram:<name> -->` marker pair and run the generator, which draws it from the declared facts (the ecosystem from `workspace.json` and the pyprojects, a flow from its `FLOWS`) as light and dark SVGs. Never Mermaid or a hand-drawn image in a README that ships to PyPI: PyPI shows Mermaid as code, and a drawing drifts. Mermaid stays fine in a doc only GitHub renders.
 
@@ -58,12 +59,26 @@ The sections above keep docs wired; this one keeps them worth reading. An entry 
 |:--|:--|:--|:--|
 | **Front-page README** (a package's `docs/README.md`, a product's `README.md`; also its PyPI page) | a peer judging the work, a recruiter for a pipeline or technical-art role, and someone adopting it in their own workflow | say what it is in a sentence; sell its design choices and novel solutions, each by the better product it makes; get an adopter installed and on to the right guide | an inventory of modules, anything neither interesting nor important, contributor rules |
 | **The profile README** (`m3trik/README.md`) | someone judging the codebase as a whole | the design and architecture as benefits, each with one fact a reader can check; a tool appears only where it tells that story | a tour of tools: each belongs in its own repo's README |
-| **Tool guide** (`docs/<tool>.md`) | a person using the tool | the job it does, the steps, every control, the rules it keeps, what it refuses and why | the code's layout: one Nav line names the engine and the panel |
+| **Tool guide** (`docs/tools/<tool>.md`, in its panel's repo) | a person using the tool | what it does, a GIF of it at work, its panel's help (generated, never retyped), what sets it apart, links | a control (its tooltip says it), behavior in depth (the docstrings), a format's keys (its spec), the code's layout |
 | **Reference or format spec** (co-located, or `docs/`) | someone writing the format by hand, or integrating against it | complete and exact: every key, its type and default, an example that runs | persuasion |
 | **Package map** (a subpackage's `README.md`, a README's Packages table) | a developer finding where something lives | one row per part, naming what is in it | a description that repeats the row's name |
 | **`CHANGELOG.md`** | a user upgrading | what changed for them | how the work went |
 | **`AGENTS.md`, packs** | an agent about to edit | rules it can act on | rationale ([CODE_STANDARD](CODE_STANDARD.md)), history |
 | **Design note** | the maintainer deciding | the options weighed, a recommendation, the decision | a place on the front page: it is linked from its tool's guide or the README's Links |
+
+### A tool guide shares its panel's help
+
+The panel is the source. Its help card is `HELP_SPEC` on its Slots class (`TooltipFormat.fmt`'s keywords, a literal), and each control's tooltip says what that control does. The guide restates neither: `sync_tool_help.py` writes the card into it between `<!-- help:<tool> -->` markers, and its `--check` fails where the two differ. The guide adds only what a page can show and a card cannot:
+
+```
+# <the card's title>
+![<the tool at work>](images/<tool>.gif)      recorded by record_demos.py
+<!-- help:<tool> -->  ...  <!-- /help -->     generated: what it is, the steps, its notes
+## What sets it apart                         three to five points, ranked
+## Reference                                  the engine (api.describe), a format's spec, related tools
+```
+
+What a guide used to hold goes where it is read and cannot drift: behavior in depth into the engine's docstrings (`api.describe`, `help()`), a format's or a scene record's keys into a spec beside the code that reads it.
 
 ### Understand it first
 

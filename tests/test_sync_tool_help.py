@@ -1,0 +1,102 @@
+#!/usr/bin/python
+# coding=utf-8
+"""Tests for sync_tool_help.py: a tool guide's help block is its panel's help, generated, never retyped."""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
+WORKSPACE = SCRIPTS.parent.parent
+sys.path.insert(0, str(SCRIPTS))
+_path = str(WORKSPACE / "pythontk")
+if os.path.isdir(_path) and _path not in sys.path:
+    sys.path.insert(0, _path)
+
+import sync_tool_help as sth  # noqa: E402
+
+PANEL = '''from tentacle import DOCS_BASE_URL, Slots
+
+
+class LightRigSlots(Slots):
+    HELP_SPEC = {
+        "title": "Light Rigs",
+        "body": "Saves a scene's lights as a <b>rig</b> in its {group}.",
+        "steps": ["Pick a rig.", "Press <b>Apply</b>."],
+    }
+    HELP_TERMS = {"group": "rig group"}
+    DOCS_URL = DOCS_BASE_URL + "docs/tools/light_rig.md"
+'''
+GUIDE = """# Light Rigs
+
+![Light Rigs at work](images/light_rig.gif)
+
+<!-- help:light_rig -->
+<!-- /help:light_rig -->
+
+## What sets it apart
+"""
+
+
+class SyncToolHelpTest(unittest.TestCase):
+    def setUp(self):
+        self._folder = tempfile.TemporaryDirectory()
+        self.root = Path(self._folder.name)
+        package = self.root / "tentacle" / "tentacle"
+        (package / "slots" / "tools").mkdir(parents=True)
+        (package / "__init__.py").write_text('DOCS_BASE_URL = "https://github.com/m3trik/tentacle/blob/main/"\n')
+        self.panel = package / "slots" / "tools" / "light_rig.py"
+        self.panel.write_text(PANEL)
+        self.guide = self.root / "tentacle" / "docs" / "tools" / "light_rig.md"
+        self.guide.parent.mkdir(parents=True)
+        self.guide.write_text(GUIDE)
+
+    def tearDown(self):
+        self._folder.cleanup()
+
+    def test_the_guide_shares_the_panels_help_and_a_second_run_changes_nothing(self):
+        wanted, failing, reported = sth.plan(self.root)
+        self.assertEqual(failing, [])
+        text = wanted[self.guide]
+        self.assertIn(sth.GENERATED, text)
+        self.assertIn("Saves a scene's lights as a **rig** in its rig group.\n\n1. Pick a rig.\n2. Press **Apply**.\n", text)
+        self.assertNotIn("**Light Rigs**", text, "the card's title is the guide's own heading, not repeated")
+        self.assertEqual(reported, [])
+        self.guide.write_text(text)
+        self.assertEqual(sth.plan(self.root)[0], {}, "a guide in step needs no write")
+
+    def test_a_changed_card_is_drift(self):
+        self.guide.write_text(sth.plan(self.root)[0][self.guide])
+        self.panel.write_text(PANEL.replace("Pick a rig.", "Pick a rig in the dropdown."))
+        wanted = sth.plan(self.root)[0]
+        self.assertIn("Pick a rig in the dropdown.", wanted[self.guide])
+
+    def test_what_cannot_be_shared_is_said(self):
+        # A spec built at run time cannot be read without importing the panel: reported, never guessed.
+        self.panel.write_text(PANEL.replace('"Pick a rig."', 'f"Pick a {1} rig."'))
+        _, failing, reported = sth.plan(self.root)
+        self.assertTrue(any("not a literal" in line for line in reported), reported)
+        # A block naming no panel, and a tag with no markdown form, fail the check.
+        self.panel.write_text(PANEL.replace("<b>rig</b>", "<span style='color:red'>rig</span>"))
+        self.guide.write_text(GUIDE + "\n<!-- help:nothing -->\n<!-- /help:nothing -->\n")
+        _, failing, _ = sth.plan(self.root)
+        self.assertTrue(any("names no panel" in line for line in failing), failing)
+        self.assertTrue(any("span" in line for line in failing), failing)
+
+    def test_the_repos_guide_index_lists_each_guide_by_its_card(self):
+        index = self.guide.parent / "README.md"
+        index.write_text("# Tool guides\n\n<!-- help:index -->\n<!-- /help:index -->\n")
+        wanted = sth.plan(self.root)[0]
+        self.assertIn("- [Light Rigs](light_rig.md): Saves a scene's lights as a **rig** in its rig group.\n",
+                      wanted[index])
+
+    def test_a_guide_titled_otherwise_than_its_card_is_said(self):
+        self.guide.write_text(GUIDE.replace("# Light Rigs", "# Light rigs: swap and restore"))
+        reported = sth.plan(self.root)[2]
+        self.assertTrue(any("is not its card's" in line for line in reported), reported)
+
+
+if __name__ == "__main__":
+    unittest.main()

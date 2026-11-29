@@ -54,5 +54,5 @@ is two clicks, and only what changed is rebuilt.
 
 `python scripts/record_demos.py <demo>` launches an instance of the host for the run, hidden, drives
 the real panel with synthetic input from a scenario under [`scripts/demos/`](../scripts/demos/), and
-encodes one clip per feature plus the joined demo. Nothing is staged by hand, so the clips are
-recorded again when a tool changes.
+encodes one clip per feature plus the joined demo, and the stills its pages lead with. Nothing is
+staged by hand, so the clips and stills are recorded again when a tool changes.

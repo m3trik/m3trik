@@ -313,6 +313,14 @@ jobs:
       - name: README diagrams match the declared packages
         run: python m3trik/scripts/generate_readme_diagrams.py --check
 
+      # A tool guide's help block is its panel's HELP_SPEC (DOCS_STANDARD, "A
+      # tool guide shares its panel's help"): a card edited in tentacle or
+      # extapps fails here until the generator is re-run, as does a block that
+      # names no panel or a tag with no markdown form. The same red window as
+      # the diagrams: the panels are read from the siblings' dev branches.
+      - name: Tool guides share their panels' help
+        run: python m3trik/scripts/sync_tool_help.py --check
+
       # GitHub About boxes: ONE declaration (each package's pyproject
       # description + keywords) restated as the repo's About text, topics and
       # homepage. Measured 2026-10-17: every About text was older than its

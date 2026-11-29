@@ -294,6 +294,29 @@ class ComposeTest(unittest.TestCase):
                                  "m3trik/docs/demos/unlisted_demo_second.gif"])
         self.assertTrue(all(size > 0 for size in sizes), sizes)
 
+    def test_a_marked_frame_is_written_as_its_pages_still(self):
+        """A page's still is the recording's own frame (11-29: the guides led with stills hand-shot on 11-07, of a UI
+        three revisions old): ``<demo>.png``, or ``<demo>_<name>.png``, the bare stage, rewritten by every run."""
+        def write(path, size, images, arguments):
+            open(path, "wb").close()  # the clips: not what this holds
+            return path
+
+        with tempfile.TemporaryDirectory() as folder:
+            frames = os.path.join(folder, "frames")
+            os.makedirs(frames)
+            _recording(frames, size=(64, 40))
+            with open(os.path.join(frames, "frames.jsonl"), "a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"event": "still", "name": "", "file": "f00001.png"}) + "\n")
+                handle.write(json.dumps({"event": "still", "name": "graph", "file": "f00003.png"}) + "\n")
+            with mock.patch.object(compose, "_write", write):
+                written = compose.encode(frames, "unlisted_demo", folder, gif_width=64)
+            stills = sorted(os.path.basename(path) for path in written if path.endswith(".png"))
+            self.assertEqual(stills, ["unlisted_demo.png", "unlisted_demo_graph.png"])
+            for name, frame in (("unlisted_demo.png", "f00001.png"), ("unlisted_demo_graph.png", "f00003.png")):
+                kept = Image.open(os.path.join(folder, "m3trik", "docs", "demos", name)).convert("RGB")
+                bare = Image.open(os.path.join(frames, frame)).convert("RGB")
+                self.assertEqual(kept.tobytes(), bare.tobytes(), name)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -83,6 +83,13 @@ def read(frames_dir):
     return [segment for segment in found if segment["frames"]]
 
 
+def stills(frames_dir):
+    """The frames a recording keeps as its pages' stills (the stage's ``still``): ``[(name, file), ...]``."""
+    with open(os.path.join(frames_dir, "frames.jsonl"), encoding="utf-8") as handle:
+        records = [json.loads(line) for line in handle if line.strip()]
+    return [(record.get("name", ""), record["file"]) for record in records if record["event"] == "still"]
+
+
 def draw(frames_dir, record, fonts, keys=True):
     """One frame as it is shown: the stage, the pointer on it, the strip under it. *keys*: the strip leads with the
     modifier keys' chips, lit while held (a segment that holds none shows none: a legend of keys nobody presses is
@@ -189,6 +196,10 @@ def encode(frames_dir, demo, workspace, gif_width=GIF_WIDTH):
             yield draw(frames_dir, record, fonts, keys), record["hold"] + (tail if index == len(frames) - 1 else 0)
 
     written = []
+    for name, file in stills(frames_dir):
+        path = os.path.join(target, demo + ("_" + name if name else "") + ".png")
+        Image.open(os.path.join(frames_dir, file)).convert("RGB").save(path, optimize=True)
+        written.append(path)
     for segment in segments:
         path = os.path.join(target, "%s_%s.gif" % (demo, segment["name"]))
         widest = gif_look(demo, segment["name"], gif_width)["width"]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The workspace plugin's hooks: one stdlib script for every event it answers.
 
-    hooks.py session-start   SessionStart: the backlog, graded in one line of context
+    hooks.py session-start   SessionStart: the backlog, graded in one line of context, and the prompt ledger's open items
                              (and the ledgers' own history, one local commit)
     hooks.py edit            PostToolUse (async): note a file the turn changed
     hooks.py stop            Stop: after a turn that changed repo files, the gates a machine
@@ -174,28 +174,31 @@ def _checkpoint(folder: Path) -> None:
 
 
 def session_start(data: dict, today: datetime.date = None) -> None:
-    """The backlog's line (:func:`_grade`), then the ledgers' history where the
+    """The backlog's line (:func:`_grade`) and the prompt ledger's
+    (:func:`_prompts`) as one context, then the ledgers' history where the
     folder keeps one (:func:`_checkpoint`): the line is written out before git
     is asked anything, so a slow or stuck commit never costs the session it."""
     try:
-        _grade(today or datetime.date.today())
+        notes = _grade(today or datetime.date.today()) + _prompts()
+        if notes:
+            _emit("SessionStart", " ".join(notes))
     finally:
         sys.stdout.flush()
         _checkpoint(_project() / ".claude")
 
 
-def _grade(today: datetime.date) -> None:
-    """One line on ``.claude/BACKLOG.md``: how many entries are open, how many are
+def _grade(today: datetime.date) -> list:
+    """The notes on ``.claude/BACKLOG.md``: how many entries are open, how many are
     S1 and actionable, wait on a decision, have expired (no measurement in
-    ``TTL_DAYS``) or carry a malformed heading; nothing when it has none."""
+    ``TTL_DAYS``) or carry a malformed heading; none when it has none."""
     backlog = _project() / ".claude" / "BACKLOG.md"
     try:
         lines = backlog.read_text(encoding="utf-8-sig").splitlines()
     except OSError:
-        return
+        return []
     entries = [(n, line) for n, line in enumerate(lines, 1) if HEADING.match(line)]
     if not entries:
-        return
+        return []
     s1 = s1_ready = decisions = 0
     malformed = []
     for number, line in entries:
@@ -268,7 +271,49 @@ def _grade(today: datetime.date) -> None:
             f"(line(s) {', '.join(map(str, malformed))}) - re-stamp them per the file header "
             "(blockers: ready|decision|scope|blocked)."
         )
-    _emit("SessionStart", " ".join(notes))
+    return notes
+
+
+#: A prompt ledger entry's heading: ``## <date> | <state> | <title>``.
+PROMPT_HEADING = re.compile(r"^## (\d{4}-\d{2}-\d{2}) \| (\w+) \| ")
+#: A prompt item's states: waits on the user's answer, agreed and not built, built and not seen working.
+PROMPT_STATES = ("answer", "build", "check")
+
+
+def _prompts() -> list:
+    """The note on ``.claude/PROMPTS.md`` (the ``/m3trik:prompts`` ledger): how many
+    asks, plans and questions are open, by state, so a session follows them up
+    until each is answered or built and verified; none when it has none."""
+    ledger = _project() / ".claude" / "PROMPTS.md"
+    try:
+        lines = ledger.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return []
+    counts = dict.fromkeys(PROMPT_STATES, 0)
+    malformed = []
+    for number, line in enumerate(lines, 1):
+        if not line.startswith("## 20"):
+            continue
+        head = PROMPT_HEADING.match(line)
+        if head and head.group(2) in counts:
+            counts[head.group(2)] += 1
+        else:
+            malformed.append(number)
+    total = sum(counts.values())
+    notes = []
+    if total:
+        notes.append(
+            f"{total} prompt item(s) are open in .claude/PROMPTS.md: {counts['answer']} wait on the user's answer, "
+            f"{counts['build']} to build, {counts['check']} to check. Follow them up per the /m3trik:prompts skill: "
+            "an item closes only with its evidence, a question is asked again until it is answered, and a reply "
+            "that leaves one open ends with Still open."
+        )
+    if malformed:
+        notes.append(
+            f"WARNING {len(malformed)} PROMPTS.md heading(s) carry no state (line(s) "
+            f"{', '.join(map(str, malformed))}) - one of {'|'.join(PROMPT_STATES)}."
+        )
+    return notes
 
 
 # -- PostToolUse ----------------------------------------------------------------

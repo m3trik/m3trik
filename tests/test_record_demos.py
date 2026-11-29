@@ -1,0 +1,299 @@
+#!/usr/bin/python
+# coding=utf-8
+"""Tests for record_demos.py and its host-free half: the example's sheet and the encoder.
+
+A recording is frames and one log; these build a tiny one by hand and hold the encoder to what the
+docs embed: a clip per segment, the joined clip, the caption strip added under the stage. The half
+that runs in a host (the stage, the scenarios) is proven by recording, not here.
+"""
+
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
+WORKSPACE = SCRIPTS.parent.parent
+sys.path.insert(0, str(SCRIPTS))
+for _name in ("pythontk",):
+    _path = str(WORKSPACE / _name)
+    if os.path.isdir(_path) and _path not in sys.path:
+        sys.path.insert(0, _path)
+
+try:
+    from PIL import Image
+
+    from demos import compose
+except ImportError:  # the encoder draws with Pillow
+    Image = compose = None
+
+import record_demos  # noqa: E402
+from demos import example  # noqa: E402
+
+
+def _recording(folder, size=(64, 40)):
+    """Two segments of plain frames, logged as ``stage.Stage`` logs them."""
+    lines = []
+    index = 0
+    for segment, title, count in (("first", "The first", 2), ("second", "", 3)):
+        lines.append({"event": "segment", "segment": segment, "title": title})
+        for _ in range(count):
+            name = "f%05d.png" % index
+            Image.new("RGB", size, (20 + index * 30, 60, 90)).save(os.path.join(folder, name))
+            lines.append({"event": "frame", "file": name, "hold": 2, "segment": segment, "cursor": [10.0, 12.0],
+                          "pressed": index % 2 == 0, "mods": ["Shift"] if index else [], "caption": "Beat %d" % index})
+            index += 1
+    lines.append({"event": "end"})
+    with open(os.path.join(folder, "frames.jsonl"), "w", encoding="utf-8") as handle:
+        handle.write("\n".join(json.dumps(line) for line in lines) + "\n")
+
+
+class ExampleSheetTest(unittest.TestCase):
+    @staticmethod
+    def _rows(text):
+        import csv
+
+        return list(csv.DictReader(io.StringIO(text)))
+
+    def test_the_sheet_and_its_settings_are_written(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sheet = example.write_sheet(os.path.join(folder, "sheets"))
+            with open(sheet, encoding="utf-8", newline="") as handle:
+                rows = self._rows(handle.read())
+            with open(sheet[:-4] + ".json", encoding="utf-8") as handle:
+                settings = json.load(handle)
+        steps = [row["Step"] for row in rows if row["Step Name"]]
+        self.assertEqual(steps, ["IN_01", "A01", "B01", "B02", "B03"])
+        self.assertTrue(all(row["Voice"] for row in rows if row["Step Name"]), "every step is narrated")
+        self.assertEqual(settings["sheet"], os.path.basename(sheet))
+        self.assertEqual(settings["mapping"], "interactive")
+
+    def test_every_word_the_sheet_writes_is_one_the_sheets_declare(self):
+        # The words were renamed twice (teleport, arrow, take, fade_out) while this sheet kept the old ones: a recording
+        # against the packages of another workspace hid it, and nothing here read the sheet as the check does.
+        from unitytk.sheets import SheetCheck
+
+        with tempfile.TemporaryDirectory() as folder:
+            found = SheetCheck.check(sheet=example.write_sheet(os.path.join(folder, "sheets")))
+        words = ["%s row %s: %s" % (item["step"], item["row"], item["reason"]) for item in found["items"]
+                 if item["column"] == "Action"]
+        self.assertEqual(words, [], "a row's word the sheets do not declare (the check alone; a delivery is not needed)")
+
+    def test_every_take_the_sheet_names_is_animated(self):
+        import inspect
+
+        takes = sorted({row["Clip"] for row in self._rows(example.SHEET) if row["Clip"]})
+        self.assertEqual(takes, ["A01_1", "A01_2", "B01_1", "B01_2", "B01_3", "B01_4", "B01_5", "B02"])
+        source = inspect.getsource(example.animate)
+        for take in takes:
+            self.assertIn('"%s"' % take, source)
+
+
+class HostOfTest(unittest.TestCase):
+    def test_a_scenario_names_its_host(self):
+        self.assertEqual(record_demos.host_of("shot_sequencer"), "maya")
+
+
+class PackagesTest(unittest.TestCase):
+    """A run with no ``--packages`` loads this workspace's packages (11-29: every folder it handed Maya was one level
+    too deep, ``m3trik/pythontk``, so the host's bootstrap failed on ``import pythontk`` and the run timed out)."""
+
+    def test_a_run_loads_the_packages_this_workspace_holds(self):
+        import demos
+
+        with mock.patch.dict(os.environ, {demos.PACKAGES_ENV: ""}):
+            folders = demos.package_paths(*record_demos.PACKAGES + ("unitytk",))
+        self.assertEqual(Path(demos.WORKSPACE), WORKSPACE)
+        for folder in folders:
+            name = os.path.basename(folder)
+            self.assertTrue(os.path.isfile(os.path.join(folder, name, "__init__.py")), folder)
+
+
+class ClaimTest(unittest.TestCase):
+    """One run records at a time: a run empties its demo's folder as it starts, and a second one started while the
+    first was live emptied it under the first (11-29: a recording left hanging on frames it could no longer write)."""
+
+    def test_a_run_waits_out_a_live_one_and_takes_over_a_dead_ones_claim(self):
+        import pythontk as ptk
+
+        with tempfile.TemporaryDirectory() as root:
+            claim = os.path.join(root, ".recording")
+            with open(claim, "w", encoding="utf-8") as handle:
+                handle.write("4242")
+            with mock.patch.object(ptk.RpcInstances, "pid_alive", staticmethod(lambda pid: pid == 4242)):
+                with self.assertRaises(SystemExit) as refused:
+                    record_demos.claim(root)
+            self.assertIn("4242", str(refused.exception))
+            with open(claim, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "4242", "a live run's claim is left as it is")
+            with mock.patch.object(ptk.RpcInstances, "pid_alive", staticmethod(lambda pid: False)):
+                release = record_demos.claim(root)
+            with open(claim, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), str(os.getpid()))
+            release()
+            self.assertFalse(os.path.exists(claim))
+
+
+@unittest.skipIf(compose is None, "Pillow is not installed")
+class ChosenStepsTest(unittest.TestCase):
+    """``--steps`` narrows the demo the launcher records, and no scenario that demo runs first."""
+
+    @staticmethod
+    def _steps(module):
+        def s_setup(run):
+            pass
+
+        def s_tracks(run):
+            pass
+
+        def s_graph(run):
+            pass
+
+        steps = [s_setup, s_tracks, s_graph]
+        for step in steps:
+            step.__module__ = "demos." + module
+        return steps
+
+    def test_the_recorded_demo_takes_the_named_steps_and_another_runs_whole(self):
+        import demos
+
+        saved = {name: os.environ.get(name) for name in (demos.ONLY_ENV, demos.DEMO_ENV)}
+        try:
+            os.environ[demos.ONLY_ENV] = "s_setup,s_graph"
+            os.environ[demos.DEMO_ENV] = "shot_sequencer"
+            chosen = demos.chosen_steps(self._steps("shot_sequencer"))
+            self.assertEqual([s.__name__ for s in chosen], ["s_setup", "s_graph"])
+            delivery = demos.chosen_steps(self._steps("example_delivery"))
+            self.assertEqual([s.__name__ for s in delivery], ["s_setup", "s_tracks", "s_graph"])
+            del os.environ[demos.ONLY_ENV]
+            self.assertEqual(len(demos.chosen_steps(self._steps("shot_sequencer"))), 3)
+        finally:
+            for name, value in saved.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+
+class ComposeTest(unittest.TestCase):
+    def test_segments_are_read_in_order_with_their_frames(self):
+        with tempfile.TemporaryDirectory() as folder:
+            _recording(folder)
+            segments = compose.read(folder)
+        self.assertEqual([(s["name"], s["title"], len(s["frames"])) for s in segments],
+                         [("first", "The first", 2), ("second", "", 3)])
+
+    def test_a_segment_never_opens_on_an_empty_caption(self):
+        """Review 11-28: five clips opened on a beat with no caption (the stage records as a segment begins, before
+        its first line is said); a segment's leading beats take its first caption, and one said later stays its own."""
+        with tempfile.TemporaryDirectory() as folder:
+            _recording(folder)
+            path = os.path.join(folder, "frames.jsonl")
+            with open(path, encoding="utf-8") as handle:
+                lines = [json.loads(line) for line in handle]
+            frames = [line for line in lines if line["event"] == "frame"]
+            frames[2]["caption"] = ""  # the second segment's first beat, before its first say
+            frames[3]["caption"] = "Said"
+            frames[4]["caption"] = ""
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(json.dumps(line) for line in lines) + "\n")
+            segments = compose.read(folder)
+        self.assertEqual([f["caption"] for f in segments[1]["frames"]], ["Said", "Said", ""],
+                         "a caption cleared later in the segment stays cleared")
+
+    def test_a_drawn_frame_is_the_stage_over_its_caption_strip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            _recording(folder, size=(65, 41))
+            record = compose.read(folder)[0]["frames"][0]
+            fonts = {"key": compose._font(15, True), "caption": compose._font(20, True)}
+            drawn = compose.draw(folder, record, fonts)
+            stage = Image.open(os.path.join(folder, record["file"])).convert("RGB")
+            self.assertEqual(drawn.crop((40, 30, 41, 31)).getpixel((0, 0)), stage.getpixel((40, 30)))
+        # Even on both sides (the video codec's rule), the strip under the stage.
+        self.assertEqual(drawn.size, (66, 41 + compose.STRIP + 1))
+
+    def test_the_keys_chips_show_only_where_asked(self):
+        """A segment that holds no modifier draws none (a legend of keys nobody presses beside a played task)."""
+        with tempfile.TemporaryDirectory() as folder:
+            _recording(folder, size=(300, 41))
+            record = compose.read(folder)[0]["frames"][0]
+            record["caption"] = ""
+            fonts = {"key": compose._font(15, True), "caption": compose._font(20, True)}
+            with_keys = compose.draw(folder, record, fonts)
+            without = compose.draw(folder, record, fonts, keys=False)
+        chip = (40, 41 + compose.STRIP // 2)  # inside the first chip's box
+        self.assertNotEqual(with_keys.getpixel(chip), compose.PAPER)
+        self.assertEqual(without.getpixel(chip), compose.PAPER)
+
+    def test_a_clip_with_a_look_of_its_own_is_drawn_by_it_and_every_other_as_before(self):
+        # The walked task's GIF, a camera's render, weighed 12.5 MB at a window's look: too heavy for a docs page.
+        plain = compose.gif_filter("unlisted_demo", "first", 1280)
+        # The palette is counted over whole frames: counted over what changes it starved a viewport's still scene (review
+        # 11-28: an orange door banded red-brown).
+        self.assertEqual(plain, "fps=10,scale=1280:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=full:max_colors=256[p];"
+                                "[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle")
+        own = compose.GIF_CLIPS[("unity_manifest", "play")]
+        drawn = compose.gif_filter("unity_manifest", "play", 1280)
+        self.assertIn("fps=%d,scale=%d:-1" % (own["fps"], own["width"]), drawn)
+        self.assertIn("max_colors=%d" % own["colors"], drawn)
+        self.assertLessEqual(own["width"], 960, "no wider than a docs page shows it")
+
+    def test_a_clip_over_the_limit_is_drawn_again_narrower_until_it_fits(self):
+        """A page that embeds another repository's image is served it up to about 5 MB, and a clip's length differs a
+        little run to run: the cap is what is declared, the width gives way to it."""
+        widths = []
+
+        def write(path, size, images, arguments):
+            if path.endswith(".gif"):
+                width = int(re.search(r"scale=(\d+):", arguments[1]).group(1))
+                widths.append(width)
+                with open(path, "wb") as handle:
+                    handle.write(b"0" * (width * 10))  # a clip's weight, by its width
+            else:
+                open(path, "wb").close()
+            return path
+
+        with tempfile.TemporaryDirectory() as folder:
+            frames = os.path.join(folder, "frames")
+            os.makedirs(frames)
+            _recording(frames, size=(128, 72))
+            with mock.patch.object(compose, "_write", write), mock.patch.object(compose, "GIF_LIMIT", 1000), \
+                    mock.patch.object(compose, "GIF_FLOOR", 64):
+                written = compose.encode(frames, "unlisted_demo", folder, gif_width=128)
+                sizes = [os.path.getsize(path) for path in written if path.endswith(".gif")]
+                # Each clip as asked first, then a step narrower: 1280 bytes is over, 960 fits.
+                self.assertEqual(widths, [128, 128 - compose.GIF_STEP] * 2)
+                self.assertTrue(all(size <= 1000 for size in sizes), sizes)
+                # No narrower than the floor, whatever the cap: a clip nobody can read is no clip.
+                del widths[:]
+                said = io.StringIO()
+                with mock.patch.object(compose, "GIF_LIMIT", 10), mock.patch("sys.stdout", said):
+                    compose.encode(frames, "unlisted_demo", folder, gif_width=128)
+                self.assertEqual(min(widths), 64)
+                # A clip still over at its floor is said to be: never passed off as fitting.
+                self.assertEqual(said.getvalue().count("over the limit"), 2, said.getvalue())
+
+    def test_encode_writes_a_clip_per_segment_and_the_joined_clip(self):
+        try:
+            compose._ffmpeg()
+        except Exception as error:  # noqa: BLE001 - no encoder on this machine
+            self.skipTest("ffmpeg is not available: %s" % error)
+        with tempfile.TemporaryDirectory() as folder:
+            frames = os.path.join(folder, "frames")
+            os.makedirs(frames)
+            _recording(frames, size=(128, 72))
+            written = compose.encode(frames, "unlisted_demo", folder, gif_width=128)
+            names = sorted(os.path.relpath(path, folder).replace(os.sep, "/") for path in written)
+            sizes = [os.path.getsize(path) for path in written]
+        self.assertEqual(names, ["m3trik/docs/demos/unlisted_demo.mp4", "m3trik/docs/demos/unlisted_demo_first.gif",
+                                 "m3trik/docs/demos/unlisted_demo_second.gif"])
+        self.assertTrue(all(size > 0 for size in sizes), sizes)
+
+
+if __name__ == "__main__":
+    unittest.main()

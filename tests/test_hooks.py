@@ -114,6 +114,25 @@ class TestSessionStart(_HookCase):
         self._backlog("# Backlog\n\nNothing open.\n")
         self.assertEqual(self.hook("session-start", {}), {})
 
+    def test_open_prompt_items_are_counted_beside_the_backlog(self):
+        """The /m3trik:prompts ledger's open asks, by state, in the same context:
+        a plan agreed in a prompt is followed up until it is built and verified."""
+        (self.project / ".claude" / "PROMPTS.md").write_text(
+            "# Prompts\n\n"
+            "## 2026-11-27 | answer | four decisions\n"
+            "## 2026-11-27 | build | the behavior layer\n"
+            "## 2026-11-27 | build | placement\n"
+            "## 2026-11-27 | someday | no state\n",
+            encoding="utf-8",
+        )
+        line = self.context("session-start", {})
+        self.assertIn("3 prompt item(s) are open in .claude/PROMPTS.md", line)
+        self.assertIn("1 wait on the user's answer, 2 to build, 0 to check", line)
+        self.assertIn("WARNING 1 PROMPTS.md heading(s) carry no state (line(s) 6)", line)
+        self._backlog("# Backlog\n\n## 2026-11-27 | unitytk | S2 | ready | one\n")
+        both = self.context("session-start", {})
+        self.assertTrue(both.startswith("1 deferred issue(s)") and "3 prompt item(s)" in both, "one context, the backlog first")
+
     def test_the_backlog_is_graded_in_one_line(self):
         old = (date.today() - timedelta(days=30)).isoformat()
         fresh = date.today().isoformat()

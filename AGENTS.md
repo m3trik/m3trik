@@ -1,7 +1,7 @@
 # m3trik
 
 <!-- packs (generated: edit the packs, then sync) -->
-Shared rules (packs; Claude Code loads them, other agents read them first): [principles](.agents/packs/principles.md) · [python](.agents/packs/python.md)
+Shared rules (packs; Claude Code loads them, other agents read them first): [docs](.claude/rules/docs.md) · [principles](.agents/packs/principles.md) · [python](.agents/packs/python.md)
 <!-- /packs -->
 
 **Role**: PowerShell DevOps — automation, deployment, release management for the ecosystem packages.

@@ -1,0 +1,213 @@
+# coding=utf-8
+"""The encode half of a recorded tool demo: draw what the frames do not carry, write the clips.
+
+A recording is bare frames and ``frames.jsonl`` (``stage.py``). Here each frame gets the pointer, a ring
+while a button is down, and a strip under the stage holding the modifier keys held and the caption.
+Each segment becomes ``<demo>_<segment>.gif`` for its doc section; all of them, each led by its title,
+become ``<demo>.mp4``. Nothing here needs the host: reword a caption in the log and encode again.
+"""
+import json
+import os
+import subprocess
+
+from PIL import Image, ImageDraw, ImageFont
+
+#: Where each demo's clips live: the docs of the repo whose page embeds them.
+TARGETS = {
+    "shot_sequencer": "mayatk/docs/images",
+    "shot_manifest": "mayatk/docs/images",
+    "scene_exporter": "mayatk/docs/images",
+    "unity_manifest": "unitytk/docs/images",
+}
+TITLES = {
+    "shot_sequencer": "Shot Sequencer",
+    "shot_manifest": "Shot Manifest",
+    "scene_exporter": "Scene Exporter",
+    "unity_manifest": "Unity Manifest",
+}
+
+FPS = 20
+STRIP = 48  # the caption strip under the stage, in pixels
+GIF_WIDTH = 1280
+#: How a segment's GIF is drawn: at :data:`GIF_WIDTH`, half the beat rate, on one palette of up to 256 colours counted
+#: over every whole frame. Counted over what changes between frames (``diff``) it starved what holds still, the scene in
+#: a viewport: an orange door went red-brown in bands; whole frames cost a few per cent (210 to 214 KB on the same clip).
+GIF = {"width": GIF_WIDTH, "fps": FPS // 2, "stats": "full", "colors": 256, "dither": "bayer:bayer_scale=5"}
+#: A clip whose frames are a camera's render (shaded, lit, the whole view moving as the eyes turn) packs into a GIF
+#: many times worse than a window's: the walked task is drawn from 800 wide at 10 frames a second, ordered-dithered on
+#: the full 256 colours (832 wide at 8 with error diffusion, the look before the room wore photographed surfaces, came
+#: to 6.4 MB). Photographed concrete hides the banding an ordered dither drew across the old flat walls (USER 11-28),
+#: and 10 frames a second keeps a tool's ease into the hand smooth. The width is where it starts: 38 s of the task
+#: weighed 3.3 MB at 704, and :data:`GIF_LIMIT` narrows a heavier run.
+GIF_CLIPS = {
+    ("unity_manifest", "play"): {"width": 800, "fps": 10, "colors": 256, "dither": "bayer:bayer_scale=3"},
+}
+#: The most a clip weighs, in bytes: a page that embeds another repository's image is served it through a proxy that
+#: stops at about 5 MB. A clip over it is drawn again :data:`GIF_STEP` pixels narrower, until it fits or would be
+#: narrower than :data:`GIF_FLOOR`: the cap is what is declared, and a width gives way to it (a played task's length
+#: differs a little run to run: 704 wide came to 4.9 MB one run and 5.25 the next).
+GIF_LIMIT = 4800000
+GIF_STEP = 32
+GIF_FLOOR = 480
+INK, PAPER, ACCENT, MUTED = (236, 238, 240), (24, 26, 29), (255, 196, 46), (140, 146, 152)
+#: The pointer: an arrow, tip at the origin.
+ARROW = ((0, 0), (0, 17), (4, 13), (7, 20), (10, 19), (7, 12), (12, 12))
+
+
+def _font(size, bold=False):
+    for name in (("seguisb.ttf", "segoeuib.ttf") if bold else ("segoeui.ttf",)) + ("arial.ttf",):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def read(frames_dir):
+    """A recording's segments: ``[{"name", "title", "frames": [record, ...]}, ...]``. A segment's leading beats,
+    recorded as it begins and before its first line is said, take that first line: no clip opens on an empty strip."""
+    found = []
+    with open(os.path.join(frames_dir, "frames.jsonl"), encoding="utf-8") as handle:
+        for line in handle:
+            record = json.loads(line)
+            if record["event"] == "segment":
+                found.append({"name": record["segment"], "title": record.get("title", ""), "frames": []})
+            elif record["event"] == "frame" and found:
+                found[-1]["frames"].append(record)
+    for segment in found:
+        first = next((f.get("caption") for f in segment["frames"] if f.get("caption")), "")
+        for record in segment["frames"]:
+            if record.get("caption"):
+                break
+            record["caption"] = first
+    return [segment for segment in found if segment["frames"]]
+
+
+def draw(frames_dir, record, fonts, keys=True):
+    """One frame as it is shown: the stage, the pointer on it, the strip under it. *keys*: the strip leads with the
+    modifier keys' chips, lit while held (a segment that holds none shows none: a legend of keys nobody presses is
+    noise beside a played task)."""
+    stage = Image.open(os.path.join(frames_dir, record["file"])).convert("RGB")
+    width, height = stage.size
+    canvas = Image.new("RGB", (width + width % 2, height + STRIP + (height + STRIP) % 2), PAPER)
+    canvas.paste(stage, (0, 0))
+    pen = ImageDraw.Draw(canvas, "RGBA")
+    if record.get("cursor"):
+        x, y = record["cursor"]
+        if record.get("pressed"):
+            pen.ellipse((x - 15, y - 15, x + 15, y + 15), outline=ACCENT + (255,), width=3, fill=ACCENT + (50,))
+        shape = [(x + px * 1.2, y + py * 1.2) for px, py in ARROW]
+        pen.polygon([(px + 1.5, py + 2) for px, py in shape], fill=(0, 0, 0, 90))
+        pen.polygon(shape, fill=(255, 255, 255, 255), outline=(0, 0, 0, 255))
+        pen.line(shape + [shape[0]], fill=(0, 0, 0, 255), width=1)
+    top = height
+    pen.line((0, top, width, top), fill=(60, 64, 70, 255))
+    left = 14
+    for name in ("Ctrl", "Shift", "Alt") if keys else ():
+        held = name in (record.get("mods") or ())
+        box = (left, top + 10, left + 58, top + STRIP - 10)
+        pen.rounded_rectangle(box, radius=6, fill=(ACCENT if held else (44, 47, 52)) + (255,),
+                              outline=(ACCENT if held else (70, 74, 80)) + (255,))
+        span = pen.textlength(name, font=fonts["key"])
+        pen.text((left + (58 - span) / 2, top + 13), name, font=fonts["key"],
+                 fill=(PAPER if held else MUTED) + (255,))
+        left += 66
+    caption = record.get("caption") or ""
+    if caption:
+        pen.text((left + (14 if keys else 4), top + 10), caption, font=fonts["caption"], fill=INK + (255,))
+    return canvas
+
+
+def card(size, demo, title, fonts):
+    """A segment's title card for the joined clip."""
+    canvas = Image.new("RGB", size, PAPER)
+    pen = ImageDraw.Draw(canvas)
+    width, height = size
+    head = TITLES.get(demo, demo)
+    pen.text(((width - pen.textlength(head, font=fonts["caption"])) / 2, height / 2 - 62), head,
+             font=fonts["caption"], fill=MUTED)
+    pen.text(((width - pen.textlength(title, font=fonts["title"])) / 2, height / 2 - 28), title,
+             font=fonts["title"], fill=INK)
+    pen.line((width / 2 - 40, height / 2 + 34, width / 2 + 40, height / 2 + 34), fill=ACCENT, width=3)
+    return canvas
+
+
+def _ffmpeg():
+    import pythontk as ptk
+
+    return ptk.VidUtils.resolve_ffmpeg()
+
+
+def _write(path, size, images, arguments):
+    """Pipe *images* ``(image, beats)`` to ffmpeg as raw video at ``FPS``."""
+    command = [_ffmpeg(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+               "-s", "%dx%d" % size, "-r", str(FPS), "-i", "-"] + arguments + [path]
+    process = subprocess.Popen(command, stdin=subprocess.PIPE)
+    try:
+        for image, beats in images:
+            data = image.tobytes()
+            for _ in range(beats):
+                process.stdin.write(data)
+    finally:
+        process.stdin.close()
+        process.wait()
+    if process.returncode:
+        raise RuntimeError("ffmpeg failed writing %s" % path)
+    return path
+
+
+def gif_look(demo, segment, width=GIF_WIDTH):
+    """How *demo*'s *segment* GIF is drawn: :data:`GIF`, or the clip's own :data:`GIF_CLIPS` row (*width*: the plain
+    clips' width)."""
+    look = dict(GIF, width=width)
+    look.update(GIF_CLIPS.get((demo, segment), {}))
+    return look
+
+
+def gif_filter(demo, segment, width=GIF_WIDTH, narrower=0):
+    """ffmpeg's filter for *demo*'s *segment* GIF, by its :func:`gif_look`, *narrower* pixels narrower."""
+    look = gif_look(demo, segment, width)
+    look["width"] -= narrower
+    return ("fps=%(fps)d,scale=%(width)d:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=%(stats)s:max_colors=%(colors)d[p];"
+            "[b][p]paletteuse=dither=%(dither)s:diff_mode=rectangle" % look)
+
+
+def encode(frames_dir, demo, workspace, gif_width=GIF_WIDTH):
+    """Write *demo*'s clips from the recording in *frames_dir*; returns the paths written."""
+    fonts = {"key": _font(15, True), "caption": _font(20, True), "title": _font(40, True)}
+    segments = read(frames_dir)
+    if not segments:
+        return []
+    target = os.path.join(workspace, *TARGETS.get(demo, "m3trik/docs/demos").split("/"))
+    os.makedirs(target, exist_ok=True)
+    size = draw(frames_dir, segments[0]["frames"][0], fonts).size
+
+    def shown(segment, tail=FPS):
+        frames = segment["frames"]
+        keys = any(record.get("mods") for record in frames)  # the keys' chips, where the segment holds one
+        for index, record in enumerate(frames):
+            yield draw(frames_dir, record, fonts, keys), record["hold"] + (tail if index == len(frames) - 1 else 0)
+
+    written = []
+    for segment in segments:
+        path = os.path.join(target, "%s_%s.gif" % (demo, segment["name"]))
+        widest = gif_look(demo, segment["name"], gif_width)["width"]
+        for narrower in range(0, max(1, widest - GIF_FLOOR + 1), GIF_STEP):
+            _write(path, size, shown(segment), ["-vf", gif_filter(demo, segment["name"], gif_width, narrower), "-loop", "0"])
+            if os.path.getsize(path) <= GIF_LIMIT:
+                break
+        else:  # still over at its floor: said, never passed off as fitting
+            print("over the limit (%d bytes) at its narrowest, %d wide: %s" % (GIF_LIMIT, widest - narrower, path), flush=True)
+        written.append(path)
+
+    def joined():
+        for segment in segments:
+            if segment["title"]:
+                yield card(size, demo, segment["title"], fonts), round(FPS * 1.4)
+            for item in shown(segment, tail=round(FPS * 0.6)):
+                yield item
+
+    path = os.path.join(target, demo + ".mp4")
+    written.append(_write(path, size, joined(), ["-c:v", "libx264", "-preset", "slow", "-crf", "23",
+                                                 "-pix_fmt", "yuv420p", "-movflags", "+faststart"]))
+    return written

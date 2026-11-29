@@ -14,7 +14,7 @@ How markdown is organized, wired, and kept from drifting across every repo in `_
 ## Per-repo shape
 
 - **`AGENTS.md`** — the agent front door (`CLAUDE.md` beside it is a one-line stub importing it). Small, stable, high-signal; sizes capped by [CONTEXT_BUDGET.md](CONTEXT_BUDGET.md). Its `**Nav**:` line links the repo's other front doors (including `docs/README.md` where one exists). Never log work history here.
-- **`README.md` / `docs/README.md`** — the human front door. Ecosystem packages point `pyproject.toml → readme` at `docs/README.md` (GitHub also renders it when no root README exists); uitk keeps both. Front doors are pitches with pointers — depth belongs in topic docs.
+- **`README.md` / `docs/README.md`** — the human front door. Ecosystem packages point `pyproject.toml → readme` at `docs/README.md` (GitHub also renders it when no root README exists); uitk keeps both. Front doors are pitches with pointers — depth belongs in topic docs; what a pitch holds and how it is written is [Writing](#writing--each-doc-has-one-reader-and-one-job).
 - **`CHANGELOG.md`** — the *only* home for work history. Entries describe the tree as it was when they landed, so their links rot by design and are **exempt from link checks** — never retro-edit history to fix a link.
 - **`docs/*.md`** — topic docs, each reachable from a hub.
 - **Co-located docs** (a format spec or tuning guide next to the code that consumes it) are encouraged — but link them from the repo's docs hub so they're discoverable. A directory-level `README.md` is self-describing in place and exempt.
@@ -47,6 +47,60 @@ These are emitted by tooling; the sweep never lints them (but links *from* them 
 **Diagrams.** A README picture of how parts relate is a generated diagram: place a `<!-- diagram:<name> -->` marker pair and run the generator, which draws it from the declared facts (the ecosystem from `workspace.json` and the pyprojects, a flow from its `FLOWS`) as light and dark SVGs. Never Mermaid or a hand-drawn image in a README that ships to PyPI: PyPI shows Mermaid as code, and a drawing drifts. Mermaid stays fine in a doc only GitHub renders.
 
 Vendored trees are never linted: `comfyui/app/**` (upstream ComfyUI + node packs), `www/www/assets/**` (third-party viewer libs + licenses).
+
+## Writing — each doc has one reader and one job
+
+The sections above keep docs wired; this one keeps them worth reading. An entry that states the obvious, or describes a tool its author did not understand, costs the codebase more credibility than a missing entry does: a reader who catches one such line discounts the rest. The rules an agent loads when it touches a doc are the [`docs` pack](../agents/packs/docs.md); this is their long form.
+
+### What each kind is for
+
+| Kind | Its reader | Its job | Not its job |
+|:--|:--|:--|:--|
+| **Front-page README** (a package's `docs/README.md`, a product's `README.md`; also its PyPI page) | a peer judging the work, a recruiter for a pipeline or technical-art role, and someone adopting it in their own workflow | say what it is in a sentence; sell its design choices and novel solutions, each by the better product it makes; get an adopter installed and on to the right guide | an inventory of modules, anything neither interesting nor important, contributor rules |
+| **The profile README** (`m3trik/README.md`) | someone judging the codebase as a whole | the design and architecture as benefits, each with one fact a reader can check; a tool appears only where it tells that story | a tour of tools: each belongs in its own repo's README |
+| **Tool guide** (`docs/<tool>.md`) | a person using the tool | the job it does, the steps, every control, the rules it keeps, what it refuses and why | the code's layout: one Nav line names the engine and the panel |
+| **Reference or format spec** (co-located, or `docs/`) | someone writing the format by hand, or integrating against it | complete and exact: every key, its type and default, an example that runs | persuasion |
+| **Package map** (a subpackage's `README.md`, a README's Packages table) | a developer finding where something lives | one row per part, naming what is in it | a description that repeats the row's name |
+| **`CHANGELOG.md`** | a user upgrading | what changed for them | how the work went |
+| **`AGENTS.md`, packs** | an agent about to edit | rules it can act on | rationale ([CODE_STANDARD](CODE_STANDARD.md)), history |
+| **Design note** | the maintainer deciding | the options weighed, a recommendation, the decision | a place on the front page: it is linked from its tool's guide or the README's Links |
+
+### Understand it first
+
+An entry is written from the tool, never from its name or from the entry it replaces.
+
+1. **Read before describing.** The tool's guide, its public class's docstring, the names of its tests (they list the hard cases), its CHANGELOG entries (they record what was hard to get right) and, for a panel, its help text. Then one real run, or the output of one.
+2. **Name the problem it solves that a stock tool does not.** If that does not fit in one sentence, the entry is not ready: keep reading, or leave the tool out.
+3. **Put every sentence to the swap test.** Would it be as true of the host's built-in, or of any tool of the kind? Then it is table stakes, and it goes. *An instancer that "matches duplicates by geometry, whatever their rotation or name" is every instancer. This one takes a single combined mesh, sorts its shells back into the repeated assemblies they came from, and instances those: that is the entry.*
+4. **Sell the design choice by what it buys.** What sets a tool apart is nearly always a decision: what was chosen, over what, and what the user gets for it. That is the entry. *Smart Bake records what it changed in the scene itself, not beside it, so a bake is undone after the scene was saved, closed and reopened.* The elegant solution is the one worth showing: one mechanism that removes a whole class of problem, where the obvious design would have patched each case. A choice whose consequence no reader would feel is internals, and it stays out.
+5. **The outcome, then one checkable specific.** What the user gets, then the detail that makes it believable: a case it handles, a rule a test holds, a number someone measured.
+6. **Be picky: the page is short on purpose.** There is far more here than a page can hold, so space goes only to what is interesting or important to those three readers, and each sentence must earn its place against the ones it displaces. A highlights list is a ranking: ordered by what a reader would be most impressed or helped by, ended where the entries stop being unusual, and never holding what a competent user could write in ten lines. What an adopter needs but nobody admires (the package map, optional dependencies, format specs) is kept brief, folded away or linked.
+7. **Verify every claim against the code as it is written**: names, defaults, menu paths, counts, what CI runs. A convention in an `AGENTS.md` states a target, not behavior: describe what the code does. An example runs as written (`ptk.DocAudit` holds its attribute chains and keyword arguments to the live API).
+8. **Write in the reader's words.** A user's page names what they see and do. An internal class or module is named as something to call or as a link's target, never as the explanation.
+
+### What makes a doc read as unconsidered
+
+Each of these has appeared in a README here, and each has a fix.
+
+| Tell | Example | Fix |
+|:--|:--|:--|
+| Table stakes sold as a feature | "matched by geometry signature" | the swap test |
+| A mechanism with no consequence | "AST enumerates the classes, then each module is imported" | say what the choice buys the user, or cut it |
+| A design choice left unsaid | "bakes whatever drives the animation down to keys, reversibly", with no word on what makes a bake reversible after a save | name the choice and what it buys |
+| An inventory posing as highlights | ten bullets of equal weight under "More highlights" | rank, cut, point at the map |
+| Space spent on the unremarkable | a tour that opens on a logging mixin, ahead of the engines; a sixteen-row package table above the tools | lead with what impresses; fold the rest away or cut it |
+| Trivia in a prominent place | `remap(50, ...)  # 0.5` in a tour; an installer `.bat` under Install | cut it, or move it to a reference |
+| A row that restates its name | "`cam_utils`: camera utilities" | name what is in it |
+| Internal names as the explanation | "built on `HandoffBridge`, with a per-mode `Deliverer` strategy" | describe the behavior; link the class once |
+| A count that disagrees with itself | 50 panels in the intro, 49 in the table, 48 of them "shared" | state a count once, where the page lists what it counts; elsewhere round it or drop it |
+| A placeholder | `_TBD_` in a Docs column | write it, or leave the cell empty |
+| Contributor rules in a user's doc | "consult it before renaming a public symbol" | `AGENTS.md` |
+| A plan presented beside features | a design note for an unbuilt mode, linked above the tour | the Links list, labelled as a design note |
+| Filler voice | "seamlessly", "powerful", "robust", "just works", "a curated subset", "rounds out"; parentheses inside parentheses; a dash in every sentence | a plain statement of fact, one idea to a sentence |
+
+### Before it ships
+
+Hold the page to its job in the table above, and ask of each paragraph which of its readers it is for, and whether they would miss it. Then run the sweep (`check_docs.py --workspace .`).
 
 ## Adding a new doc — decision path
 

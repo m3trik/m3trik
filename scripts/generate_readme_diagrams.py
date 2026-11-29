@@ -195,9 +195,7 @@ CARDS: Dict[str, Tuple[str, str, str]] = {
 
 #: Packages whose card links nowhere, and why: a public README never links a
 #: private repo. Delete a row the day its repo is public.
-UNLINKED: Dict[str, str] = {
-    "unitytk": "private on GitHub until it moves to a fresh public repo",
-}
+UNLINKED: Dict[str, str] = {}
 
 ECOSYSTEM_LEGEND = [
     ("requires", "required"),

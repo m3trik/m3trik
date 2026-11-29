@@ -137,9 +137,10 @@ DEFAULTS: Tuple[Defaults, ...] = (
             "declares it (the recipe the DCC panels and the Shot Manifest key "
             "with): a highlight's colours, linear light, and its pulse's cadence, "
             "in seconds and shares of a cycle; a fade's length in frames at "
-            "ReferenceFps"
+            "ReferenceFps; the opacity a ghosted part holds"
         ),
-        fields=("fade_frames", "pulse_period", "pulse_duty", "pulse_ramp", "pulse_bright", "pulse_dim"),
+        fields=("fade_frames", "pulse_period", "pulse_duty", "pulse_ramp", "pulse_bright", "pulse_dim",
+                "ghost_opacity"),
         extra=("REFERENCE_FPS",),
     ),
 )

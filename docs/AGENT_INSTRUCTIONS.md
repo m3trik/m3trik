@@ -6,7 +6,7 @@ Three pieces let an agent work in this codebase as it is meant to be worked in:
 
 - **Instructions** (`ptk.AgentInstructions`): the rules an agent reads, kept as a checked tree, so each session reads only what applies and every repo carries what it needs when it is cloned alone.
 - **Operations** (`ptk.OperationCatalog`): the codebase's named, typed actions, run from the command line (`python -m pythontk ops`) or over MCP, each with a dry run; one an application runs goes to an instance the tooling owns (a fresh one per command, one kept per session over MCP). An agent runs an operation rather than writing a script.
-- **The Claude Code plugin** ([`m3trik/claude/`](../claude/README.md)): Claude Code's machinery: the `reviewer` and `sweep` agents, the `/backlog` skill, the hooks, and the two MCP servers that serve the operations.
+- **The Claude Code plugin** ([`m3trik/claude/`](../claude/README.md)): Claude Code's machinery: the `reviewer` and `sweep` agents, the `/backlog` and `/prompts` skills, the hooks, and the two MCP servers that serve the operations.
 
 Set them up once per machine; every session then has them.
 
@@ -191,7 +191,8 @@ A pack is one Markdown file of rules shared word for word, written once in [`m3t
 
 - [principles](../agents/packs/principles.md): every repo, whatever its language;
 - [python](../agents/packs/python.md): how the principles are spelled in Python;
-- [csharp](../agents/packs/csharp.md): the same for C#, path-scoped to `*.cs` / `*.asmdef` (unitytk).
+- [csharp](../agents/packs/csharp.md): the same for C#, path-scoped to `*.cs` / `*.asmdef` (unitytk);
+- [docs](../agents/packs/docs.md): how a README, guide or reference is written, path-scoped to `README.md` and `docs/**/*.md` in every repo; its long form is [DOCS_STANDARD](DOCS_STANDARD.md#writing--each-doc-has-one-reader-and-one-job).
 
 The three layers are principles (packs, shared), spellings (one pack per language) and shapes (each repo's own `AGENTS.md`). Rules for a pack: one line each, the rationale cited as CODE_STANDARD `§N`, no work history, dates or counts (churn defeats prompt caching), no `@imports`; the only frontmatter key is `paths:`. Together a repo's unconditional packs stay under 10,000 characters, the most a SessionStart hook may add. Any rule, in a pack or an `AGENTS.md`, spends its words on design, architecture and tool behavior: it names an established standard (SOLID, Nielsen's heuristics) rather than restating it, and leaves what a tool checks (formatting, lint, a validator) to that tool, run at review.
 

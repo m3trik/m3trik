@@ -99,7 +99,7 @@ def panels(workspace: Path = WORKSPACE) -> List[Panel]:
                 spec_node = declared.get("HELP_SPEC")
                 if spec_node is None or (isinstance(spec_node, ast.Constant) and spec_node.value is None):
                     continue
-                tool = path.parent.name if path.stem in GENERIC_MODULES else path.stem.lstrip("_")
+                tool = (path.parent.name if path.stem in GENERIC_MODULES else path.stem).lstrip("_")
                 panel = Panel(tool, f"{path.relative_to(workspace).as_posix()}:{spec_node.lineno}")
                 try:
                     panel.spec = ast.literal_eval(spec_node)

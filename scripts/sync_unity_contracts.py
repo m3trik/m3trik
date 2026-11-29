@@ -379,6 +379,39 @@ def render_words() -> str:
         rows.append(f"            new SheetWord({lit(word)}, {lit(ManifestActions.group_of(declared) or '')}, {lit(says)}, "
                     f"{lit(declared.get('done_by') or '')}, new (string, string)[] {{ {pairs(defaults)} }}, new SheetChild[] {{ {kids} }}),")
     groups = ", ".join(lit(name) for name, _, _ in ManifestActions.GROUPS)
+    # What pythontk's chip says of rows that are each child, each two children and every child that can stand together:
+    # the cases SheetWords.Chip (SheetWords.cs) is held to, so the window's chip of a row added there says what pythontk's says.
+    def row_of(pick):
+        """The settings and cells of a row that is every child in *pick* (a value the row gives filled in), or None
+        where two of them set one value apart."""
+        row = {"settings": {}, "cells": {}}
+        for child in pick:
+            for where in row:
+                for key, value in (child.get(where) or {}).items():
+                    value = str(value) or {"to": "B05", "label": "YES"}.get(key, "2")
+                    if row[where].setdefault(key, value) != value:
+                        return None
+        return row
+
+    cases, seen = [], set()
+    for word, declared in actions.items():
+        kids = [c for c in ManifestActions.children(declared) if c.get("settings") or c.get("cells")]
+        if not word or not kids:
+            continue
+        together = []
+        for child in kids:
+            if row_of(together + [child]) is not None:
+                together.append(child)
+        picks = [[c] for c in kids] + [[a, b] for i, a in enumerate(kids) for b in kids[i + 1:]] + [together]
+        for row in filter(None, map(row_of, picks)):
+            settings, cells = row["settings"], row["cells"]
+            key = (word, tuple(sorted(settings.items())), tuple(sorted(cells.items())))
+            if key in seen:
+                continue
+            seen.add(key)
+            chip = ManifestActions.chip(word, declared, settings, cells)
+            cases.append(f"            ({lit(word)}, new (string, string)[] {{ {pairs(settings.items())} }}, "
+                         f"new (string, string)[] {{ {pairs(cells.items())} }}, {lit(chip)}),")
     # The kit's builders an old sentence sheet's clauses name (each clause's behavior) that no word is: built where an
     # old sheet names them, never offered. A clause read as Notes (its role `notes`: a row for people) is no action.
     clauses = [json.loads(f.read_text(encoding="utf-8")) for f in (records.UNITYTK / "unitytk" / "sheets" / "clauses").glob("*.json")]
@@ -463,7 +496,7 @@ namespace M3trik.Unitytk.Manifests
     }}
 
     /// <summary>The interactive template's words, generated from pythontk's word files: what the kit and the Manifest window read.</summary>
-    public static class SheetWords
+    public static partial class SheetWords
     {{
         /// <summary>The groups, in their order.</summary>
         public static readonly IReadOnlyList<string> Groups = new[] {{ {groups} }};
@@ -485,6 +518,15 @@ namespace M3trik.Unitytk.Manifests
         /// by itself, a block's own parts): built where an old sheet names them, never offered for a row.
         /// </summary>
         public static readonly IReadOnlyCollection<string> NoWord = new HashSet<string> {{ {noword} }};
+
+        /// <summary>
+        /// What pythontk's chip (<c>ManifestActions.chip</c>) says of a row of each word that has children: each child, each two
+        /// and every child that can stand together, with the settings and cells that make them. <see cref="Chip"/> is held to them.
+        /// </summary>
+        public static readonly IReadOnlyList<(string word, (string, string)[] settings, (string, string)[] cells, string chip)> ChipCases = new[]
+        {{
+{chr(10).join(cases)}
+        }};
 
         /// <summary>The word named <paramref name="name"/>; null where none is.</summary>
         /// <param name="name">A word's name, as a sheet writes it.</param>

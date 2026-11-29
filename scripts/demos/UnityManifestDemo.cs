@@ -37,8 +37,10 @@ namespace M3trik.Demos
         static UnityManifestDemo()
         {
             if (string.IsNullOrEmpty(DemoArgs.Work)) return;
-            string only = SessionState.GetString(OnlyKey, null);
-            if (only != null) Run(only.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));  // a run picked up after a domain reload
+            // None stored reads as "" (Unity hands a null default back as an empty string): taken for a stored run, it
+            // ran every step on any launch, whatever its scenario or M3TRIK_DEMO_ONLY said.
+            string only = SessionState.GetString(OnlyKey, "");
+            if (only.Length > 0) Run(only.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));  // a run picked up after a domain reload
             else if (DemoArgs.Scenario == "unity_manifest")  // M3TRIK_DEMO_ONLY (record_demos.py --steps): these steps alone (s_setup,s_build,s_play,s_walk)
                 Run((Environment.GetEnvironmentVariable("M3TRIK_DEMO_ONLY") ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
         }

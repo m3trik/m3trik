@@ -73,6 +73,17 @@ class ExampleSheetTest(unittest.TestCase):
         self.assertEqual(settings["sheet"], os.path.basename(sheet))
         self.assertEqual(settings["mapping"], "interactive")
 
+    def test_every_word_the_sheet_writes_is_one_the_sheets_declare(self):
+        # The words were renamed twice (teleport, arrow, take, fade_out) while this sheet kept the old ones: a recording
+        # against the packages of another workspace hid it, and nothing here read the sheet as the check does.
+        from unitytk.sheets import SheetCheck
+
+        with tempfile.TemporaryDirectory() as folder:
+            found = SheetCheck.check(sheet=example.write_sheet(os.path.join(folder, "sheets")))
+        words = ["%s row %s: %s" % (item["step"], item["row"], item["reason"]) for item in found["items"]
+                 if item["column"] == "Action"]
+        self.assertEqual(words, [], "a row's word the sheets do not declare (the check alone; a delivery is not needed)")
+
     def test_every_take_the_sheet_names_is_animated(self):
         import inspect
 

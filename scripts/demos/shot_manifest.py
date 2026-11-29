@@ -554,7 +554,7 @@ def s_behaviors(run):
     table.fit_behaviors()
     part = table.obj("B01", "SCREW_1")
     table.tree.scrollToItem(part)
-    chip = table.chip(part, "fade_out")
+    chip = table.chip(part, "hide")
     stage.say("Click a behavior's chip: its menu holds Key, Marker and Off")
     stage.click(chip, seconds=0.6, hold=0)
     stage.settle(0.2)

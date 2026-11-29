@@ -36,6 +36,11 @@ LED_SPOTS = {"FAULT_LED": (CONTROLLER[0] - 2.6, CONTROLLER[1] - 1.9, CONTROLLER[
              "OK_LED": (CONTROLLER[0] + 2.6, CONTROLLER[1] - 1.9, CONTROLLER[2] + 4.4)}
 ROOM_WALL = 4.0  # a room wall's thickness
 WALL_TILE = 271.0  # how much wall its photo spans (``example._Tools.SURFACES``): 2.71 m of cast concrete
+#: The latch's handle, by a locking T-handle as an enclosure wears one (chromed die-cast zinc: 7 to 10 cm across its
+#: grip, its lock's barrel under 3, standing 3 to 4 off its door): the radius of its rosette on the door, of its neck,
+#: of the barrel its lock sits in and of the lock's plug, and its grip's ``(length, width, depth)``.
+ROSETTE, NECK, BARREL, PLUG = 2.45, 1.2, 1.45, 0.72
+GRIP = (9.0, 2.0, 1.25)
 
 
 class _Mesh:
@@ -110,6 +115,97 @@ class _Mesh:
         cmds.delete(["%s.f[%d]" % (node, f[0]) for f in lower])
         cmds.scale(1.0, squash, 1.0, node)
         cmds.makeIdentity(node, apply=True, scale=True)
+        cmds.xform(node, translation=at, worldSpace=True)
+        return cls.finish(node, shade, 0.0, soft=60.0)
+
+    @classmethod
+    def turned(cls, profile, at, shade, sides=64):
+        """A part turned on a lathe, about the Z axis through *at*: *profile* its outline, ``(radius, z)`` points from
+        its back round its outside to its front, an end at radius 0 closing it. A third value rounds that corner by so
+        much (:meth:`rounded`): its flats stay flat, where a bevelled cylinder's cap shades as a pillow."""
+        import maya.api.OpenMaya as om
+        import maya.cmds as cmds
+
+        points, rings, counts, connects = [], [], [], []
+        for radius, z in cls.rounded(profile):
+            if radius < 1e-6:
+                rings.append([len(points)])
+                points.append(om.MPoint(0.0, 0.0, z))
+                continue
+            rings.append(list(range(len(points), len(points) + sides)))
+            for k in range(sides):
+                angle = 2.0 * math.pi * k / sides
+                points.append(om.MPoint(radius * math.cos(angle), radius * math.sin(angle), z))
+        for low, high in zip(rings, rings[1:]):
+            for k in range(sides):
+                j = (k + 1) % sides
+                face = [low[k % len(low)], low[j % len(low)], high[j % len(high)], high[k % len(high)]]
+                face = [v for i, v in enumerate(face) if v not in face[:i]]  # at a closed end, a triangle
+                if len(face) > 2:
+                    counts.append(len(face))
+                    connects += face
+        node = om.MFnDagNode(om.MFnMesh().create(points, counts, connects)).fullPathName()
+        cmds.xform(node, translation=at, worldSpace=True)
+        return cls.finish(node, shade, 0.0, soft=40.0)
+
+    @staticmethod
+    def rounded(profile, chords=3):
+        """*profile*'s ``(radius, z)`` points, each corner that names a fillet (a third value) cut to an arc of
+        *chords*, with a point on each leg beside the arc: the loop that holds the arc's shading off the flat."""
+        out = []
+        for index, point in enumerate(profile):
+            here, fillet = point[:2], point[2] if len(point) > 2 else 0.0
+            if not fillet or index in (0, len(profile) - 1):
+                out.append(tuple(here))
+                continue
+            legs = []
+            for other in (profile[index - 1], profile[index + 1]):
+                run = (other[0] - here[0], other[1] - here[1])
+                length = math.hypot(*run)
+                legs.append(((run[0] / length, run[1] / length), length))
+            (u, before), (v, after) = legs
+            inside = math.acos(max(-1.0, min(1.0, u[0] * v[0] + u[1] * v[1])))  # the corner's own angle
+            reach = fillet / math.tan(inside / 2.0)  # from the corner to where the arc leaves each leg
+            middle = math.hypot(u[0] + v[0], u[1] + v[1])
+            centre = [here[i] + (u[i] + v[i]) / middle * fillet / math.sin(inside / 2.0) for i in range(2)]
+            ends = [[here[i] + leg[i] * reach for i in range(2)] for leg in (u, v)]
+            first, sweep = [math.atan2(end[1] - centre[1], end[0] - centre[0]) for end in ends]
+            sweep = (sweep - first + math.pi) % (2.0 * math.pi) - math.pi  # the short way round
+            beside = [reach + min(reach, (length - reach) / 4.0) for length in (before, after)]
+            out.append(tuple(here[i] + u[i] * beside[0] for i in range(2)))
+            for step in range(chords + 1):
+                angle = first + sweep * step / chords
+                out.append((centre[0] + fillet * math.cos(angle), centre[1] + fillet * math.sin(angle)))
+            out.append(tuple(here[i] + v[i] * beside[1] for i in range(2)))
+        return out
+
+    @classmethod
+    def grip(cls, length, width, depth, at, shade, taper=0.0, square=3.0):
+        """A handle's bar along Y about *at*, its ends round: *width* across (X) and *depth* through (Z) at its middle,
+        each less by *taper* of itself at its ends; its section a rounded rectangle (*square*: 2 an ellipse, more
+        squarer), as a cast handle's is."""
+        import maya.api.OpenMaya as om
+        import maya.cmds as cmds
+
+        cap = width / 2.0
+        node, made = cmds.polyCylinder(radius=cap, height=length - 2.0 * cap, axis=(0, 1, 0), subdivisionsAxis=32,
+                                       subdivisionsHeight=8, roundCap=True, subdivisionsCaps=10)
+        box = cmds.exactWorldBoundingBox(node)
+        cmds.setAttr(made + ".height", cmds.getAttr(made + ".height") + length - (box[4] - box[1]))  # caps and all
+        cmds.delete(node, constructionHistory=True)
+        found = om.MSelectionList()
+        found.add(node)
+        fn = om.MFnMesh(found.getDagPath(0))
+        points = fn.getPoints(om.MSpace.kObject)
+        for point in points:
+            out = math.hypot(point.x, point.z)
+            if out < 1e-6:
+                continue
+            thin = (1.0 - taper * min(1.0, abs(point.y) / (length / 2.0)) ** 2) * out / cap
+            across, through = point.x / out, point.z / out
+            point.x = math.copysign(abs(across) ** (2.0 / square), across) * thin * width / 2.0
+            point.z = math.copysign(abs(through) ** (2.0 / square), through) * thin * depth / 2.0
+        fn.setPoints(points, om.MSpace.kObject)
         cmds.xform(node, translation=at, worldSpace=True)
         return cls.finish(node, shade, 0.0, soft=60.0)
 
@@ -403,8 +499,8 @@ def unit(at, material, latch_at=None, wall_gap=5.0):
 def door(hinge, material, latch_at=None):
     """``DOOR``: hinged on its left edge, its transform on the hinge, *hinge* the door's back left edge.
 
-    On its front a raised panel with a vent and an instruction label, strap hinges, and an escutcheon at
-    *latch_at* for the latch; on its back a seal that meets the unit's walls, a stiffening frame, and a service
+    On its front a raised panel with a vent and an instruction label, strap hinges, and at *latch_at* the rosette
+    the latch's handle turns in; on its back a seal that meets the unit's walls, a stiffening frame, and a service
     card with its diagram, which faces the viewer once the door is open.
     """
     mesh = _Mesh
@@ -465,34 +561,36 @@ def door(hinge, material, latch_at=None):
         pieces.append(inner.box(u, v, 0.33, size, dark))
     pieces.append(mesh.tube(3.4, 2.8, 0.1, inner.point(0, 5.5, 0.33), dark, sides=32, bevel=0))
     pieces.append(inner.box(11.6, 5.5, 0.33, (1.4, 1.4, 0.1), dark, rotate=45.0))
-    if latch_at is not None:
-        pieces.append(mesh.cylinder(4.5, 0.5, (latch_at[0], latch_at[1], hinge[2] + d + 0.25), steel, bevel=0.15))
-        pieces.append(mesh.tube(4.5, 3.9, 0.3, (latch_at[0], latch_at[1], hinge[2] + d + 0.6), steel, bevel=0.08))
+    if latch_at is not None:  # the handle's rosette on its gasket: a flange, and the collar its neck turns in
+        on_face = (latch_at[0], latch_at[1], hinge[2] + d)
+        pieces.append(mesh.cylinder(ROSETTE + 0.07, 0.08, _at(on_face, (0, 0, 0.04)), dark, sides=64, bevel=0))
+        pieces.append(mesh.turned([(ROSETTE, 0.0), (ROSETTE, 0.32, 0.14), (NECK + 0.4, 0.5, 0.1),
+                                   (NECK + 0.4, 0.8, 0.08), (0.0, 0.8)], on_face, material("CHROME")))
     return mesh.join("DOOR", pieces, hinge)
 
 
 def latch(at, material, through=4.0):
-    """``LATCH``: a quarter-turn wing latch, its transform on the axis it turns about (Z).
+    """``LATCH``: a locking T-handle, its transform on the axis it turns about (Z), just inside its keyway's mouth.
 
-    Its hub's back stands 1.5 behind *at*, on the door's face, a brass lock plug with its keyway in its front. A
-    shaft runs back through the door to a cam *through* behind *at*, behind the door's inside face, which points at
-    the unit's keeper at rest and turns away with the latch. Turned a quarter, the wing stays inside the door.
+    A chrome grip across the barrel that holds its lock, the lock's plug and keyway in the barrel's face; a neck back
+    into the rosette the door wears (:func:`door`), on its face 1.5 behind *at*. A shaft runs on through the door,
+    under the lock's nut, to a cam *through* behind *at*, behind the door's inside face, which points at the unit's
+    keeper at rest and turns away with the handle. Turned a quarter, the grip stays inside the door.
     """
     mesh = _Mesh
-    steel, dark, brass = material("STEEL"), material("DARK"), material("BRASS")
-    pieces = [mesh.cylinder(2.3, 3.0, at, steel, sides=24, bevel=0.4),
-              mesh.box((3.0, 10.6, 1.0), _at(at, (0, 0, 0.1)), steel, 0.3),
-              mesh.box((1.2, 10.0, 1.9), _at(at, (0, 0, 0.35)), steel, 0.35)]
-    for end in (-1, 1):  # 6.8 from the axis
-        pieces.append(mesh.cylinder(1.5, 1.4, _at(at, (0, end * 5.3, 0.3)), steel, sides=16, bevel=0.35))
-    pieces.append(mesh.tube(3.1, 2.3, 0.3, _at(at, (0, 0, -0.85)), steel, sides=24, bevel=0.06))  # its washer
-    for end in (-1, 1):  # grip ridges across each end of the wing
-        for v in (3.2, 3.9, 4.6):
-            pieces.append(mesh.box((3.2, 0.35, 0.3), _at(at, (0, end * v, 0.7)), steel, 0.08))
-    pieces.append(mesh.cylinder(1.25, 0.3, _at(at, (0, 0, 1.55)), brass, sides=20, bevel=0.06))
-    pieces.append(mesh.box((0.32, 1.4, 0.1), _at(at, (0, -0.15, 1.72)), dark, 0))
-    pieces.append(mesh.cylinder(0.38, 0.1, _at(at, (0, 0.55, 1.72)), dark, sides=12, bevel=0))
-    cam = -through - 0.7  # the cam's middle, behind the door's inside face
+    chrome, steel, dark, brass = material("CHROME"), material("STEEL"), material("DARK"), material("BRASS")
+    length, width, depth = GRIP
+    face = 1.9  # the barrel's face ahead of *at*: a key's tip at *at* is that far into its lock
+    pieces = [mesh.turned([(NECK, -0.78), (NECK, -0.2, 0.08), (BARREL, 0.0, 0.08), (BARREL, face, 0.1), (0.0, face)],
+                          at, chrome),
+              mesh.grip(length, width, depth, _at(at, (0, 0, face - 0.3 - depth / 2.0)), chrome, taper=0.2, square=3.6)]
+    # The lock in the barrel's face: the gap its plug turns in, the plug, its keyway.
+    pieces.append(mesh.tube(PLUG + 0.07, PLUG - 0.03, 0.03, _at(at, (0, 0, face + 0.015)), dark, sides=64, bevel=0))
+    pieces.append(mesh.turned([(PLUG, -0.1), (PLUG, 0.06, 0.03), (0.0, 0.06)], _at(at, (0, 0, face)), brass))
+    pieces.append(mesh.box((0.13, 0.95, 0.03), _at(at, (0, 0, face + 0.075)), dark, 0))
+    # Behind the door: the lock's nut on the inside face, the shaft, and the cam on its end.
+    cam = -through - 0.7  # the cam's middle
+    pieces.append(mesh.cylinder(1.6, 0.35, _at(at, (0, 0, -through - 0.175)), steel, sides=6, bevel=0.06))
     pieces.append(mesh.cylinder(0.8, -1.2 - cam, _at(at, (0, 0, (-1.5 + cam - 0.3) / 2.0)), steel, sides=12,
                                 bevel=0))
     pieces.append(mesh.box((3.4, 2.0, 0.6), _at(at, (0.9, 0, cam)), steel, 0.15))

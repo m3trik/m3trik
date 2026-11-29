@@ -19,6 +19,7 @@ TARGETS = {
     "scene_exporter": "mayatk/docs/images",
     "unity_manifest": "unitytk/docs/images",
     "light_rig": "tentacle/docs/tools/images",
+    "texture_combine": "tentacle/docs/tools/images",
 }
 TITLES = {
     "shot_sequencer": "Shot Sequencer",
@@ -26,6 +27,7 @@ TITLES = {
     "scene_exporter": "Scene Exporter",
     "unity_manifest": "Unity Manifest",
     "light_rig": "Light Rigs",
+    "texture_combine": "Texture Combine",
 }
 
 FPS = 20

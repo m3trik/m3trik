@@ -746,9 +746,10 @@ DOOR_HINGE = (-35.0, UNIT_Y, 17.0)
 COLOR_MANAGEMENT = {"renderingSpaceName": "scene-linear Rec.709-sRGB", "displayName": "sRGB", "viewName": "Un-tone-mapped"}
 
 
-def build_scene(fps="ntsc", gasket=True, look="photo"):
+def build_scene(fps="ntsc", gasket=True, look="photo", combine=True):
     """A new scene holding the unit, the cart and its tools; the parts the sheet names, under ``ROOT``, in *look*
-    (:data:`LOOKS`)."""
+    (:data:`LOOKS`). *combine*: the photo look's textured parts gathered into one set (:func:`combine_textures`); off,
+    each keeps its own material (the Texture Combine's demo combines them on camera)."""
     import maya.cmds as cmds
 
     from demos import example_models as models
@@ -843,7 +844,7 @@ def build_scene(fps="ntsc", gasket=True, look="photo"):
         cmds.parent(node, root)
     cmds.select(clear=True)
     led_states()
-    if photo:
+    if photo and combine:
         combine_textures()  # every textured part in one set; the flat look has none
     return root
 

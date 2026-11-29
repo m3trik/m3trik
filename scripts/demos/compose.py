@@ -23,6 +23,7 @@ TARGETS = {
     "emissive_groups": "tentacle/docs/tools/images",
     "shadow_rig": "tentacle/docs/tools/images",
     "color_swap": "extapps/docs/images",
+    "map_compositor": "extapps/docs/images",
 }
 TITLES = {
     "shot_sequencer": "Shot Sequencer",
@@ -34,6 +35,7 @@ TITLES = {
     "emissive_groups": "Emissive Groups",
     "shadow_rig": "Shadow Rig",
     "color_swap": "Color Swap",
+    "map_compositor": "Map Compositor",
 }
 
 FPS = 20

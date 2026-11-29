@@ -507,6 +507,7 @@ def s_assess_build(run):
         stage.say("One row stays red: the sheet names a GASKET the scene does not have")
         spot = table.cell(gasket, table.data.COL_STATUS)
         stage.glide(table.port, spot, 0.5)
+        stage.still()  # the page's still: the sheet built, the one object it names that the scene lacks flagged
         Beats.tip(stage, table.port, spot, 1.8)
     run.log("built", statuses=table.statuses(), build=[ui.b003.text(), ui.b003.isEnabled()],
             footer=ui.footer.text() if hasattr(ui.footer, "text") else "", takes=MayaHost.takes())

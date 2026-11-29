@@ -142,6 +142,13 @@ class Stage:
                      "pressed": self.buttons != Qt.NoButton, "mods": self._mod_names(), "caption": self.caption})
         self.index += 1
 
+    def still(self, name=""):
+        """Keep the stage as it stood at the last frame as a page's still: the encoder writes the bare frame (no
+        pointer, no caption strip) beside the clips as ``<demo>.png``, or ``<demo>_<name>.png``."""
+        if not self.index:
+            self.frame()
+        self._write({"event": "still", "name": name, "file": "f%05d.png" % (self.index - 1)})
+
     def wait(self, seconds):
         """Hold the stage as it stands for *seconds*."""
         self.frame(hold=max(1, round(seconds * self.fps)))

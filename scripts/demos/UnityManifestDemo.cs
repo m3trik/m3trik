@@ -544,7 +544,7 @@ namespace M3trik.Demos
             stage.Cursor = new Vector2(StageRect.x + 400, StageRect.y + 420);
             stage.Say("Assess checks every row against the open scene; it changes nothing");
             yield return Click(FootButton("assess"), 0.6, 0.7);
-            stage.Say("Expand: each step's objects, each behavior a chip in its state's colour");
+            stage.Say("Expand: each step's objects, each behavior a chip in its state's color");
             yield return Menu("Expand", "All");
             TableLook();
             LogLines("lines_assessed");

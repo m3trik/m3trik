@@ -1,0 +1,277 @@
+#!/usr/bin/python
+# coding=utf-8
+"""Keep each tool guide's help block equal to its panel's help.
+
+A panel's help is declared once, on its Slots class (CODE_STANDARD section 15, *Help is a glance, declared once*):
+``HELP_SPEC`` (``TooltipFormat.fmt``'s keywords, a literal), ``HELP_TERMS`` (its ``{name}`` words where no host fills
+them, a literal) and ``DOCS_URL`` (its package's ``DOCS_BASE_URL`` plus the guide's repo-relative path). This reads
+them from source, importing no panel, and writes the spec as markdown (``TooltipFormat.markdown``) into the guide
+between ``<!-- help:<tool> -->`` and ``<!-- /help:<tool> -->`` (DOCS_STANDARD, *A tool guide shares its panel's
+help*). A tool is its Slots module's name (an app's ``slots.py``: its folder's).
+
+    python m3trik/scripts/sync_tool_help.py            # write the blocks
+    python m3trik/scripts/sync_tool_help.py --check    # exit 1 on a block that differs or cannot be drawn
+
+A repo's guide index (``docs/tools/README.md``) holds ``<!-- help:index -->``: the list of its guides, each by its
+card's title and first sentence, so no hand-kept list goes stale.
+
+Reported, not yet failing (the guides move to the template one by one): a spec that is no literal, a panel with no
+guide or a guide with no block, a guide whose title is not its card's, a card over :data:`CARD_WORDS` words, a
+guide over :data:`GUIDE_LINES` lines.
+"""
+import argparse
+import ast
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+WORKSPACE = Path(__file__).resolve().parents[2]
+#: Where panels live: ``(package, its folder in the workspace)``; each package's ``__init__`` declares its
+#: ``DOCS_BASE_URL``.
+PANEL_ROOTS = (("tentacle", "tentacle/tentacle"), ("extapps", "extapps/extapps"))
+#: A Slots module named for its role, not its tool: the tool is its folder's name.
+GENERIC_MODULES = {"slots", "_slots", "_panel_slots", "header_menu"}
+#: A card is read at a glance (``Header.set_help_text``): about ten lines.
+CARD_WORDS = 150
+#: A guide holds the card, a GIF, what sets the tool apart and links (DOCS_STANDARD's template).
+GUIDE_LINES = 150
+#: A repo's guide index, and the block name that lists its guides.
+INDEX_FILE, INDEX = "docs/tools/README.md", "index"
+MARKER = re.compile(r"<!--\s*(/?)\s*help\s*:\s*(.*?)\s*-->")
+GUIDE_URL = re.compile(r"https://github\.com/m3trik/([^/]+)/blob/[^/]+/(.+)")
+GENERATED = "<!-- Generated from the panel's HELP_SPEC by m3trik/scripts/sync_tool_help.py: change the panel, never this block. -->"
+
+
+@dataclass
+class Panel:
+    """One Slots class that declares its help."""
+
+    tool: str
+    where: str  # ``path:line``, for a report
+    spec: Optional[dict] = None
+    terms: Dict[str, str] = field(default_factory=dict)
+    guide: Optional[Path] = None
+    problem: str = ""
+
+
+def _base_url(workspace: Path, package: str, folder: str) -> str:
+    """*package*'s ``DOCS_BASE_URL``, read from its ``__init__`` ("" where it declares none)."""
+    init = workspace / folder / "__init__.py"
+    if not init.is_file():
+        return ""
+    for node in ast.parse(init.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "DOCS_BASE_URL" for t in node.targets):
+            return ast.literal_eval(node.value)
+    return ""
+
+
+def _url(node: ast.AST, base: str) -> str:
+    """A ``DOCS_URL`` as written: a string, or ``DOCS_BASE_URL + "<path>"``."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left = node.left
+        name = getattr(left, "id", "") or getattr(left, "attr", "")
+        if name == "DOCS_BASE_URL" and base:
+            return base + ast.literal_eval(node.right)
+    return ast.literal_eval(node)
+
+
+def panels(workspace: Path = WORKSPACE) -> List[Panel]:
+    """Every Slots class that declares a ``HELP_SPEC`` (a base's ``None`` declares none)."""
+    found = []
+    for package, folder in PANEL_ROOTS:
+        base = _base_url(workspace, package, folder)
+        root = workspace / folder
+        for path in sorted(root.rglob("*.py")) if root.is_dir() else ():
+            if "__pycache__" in path.parts or "tests" in path.parts:
+                continue
+            for cls in ast.parse(path.read_text(encoding="utf-8")).body:
+                if not isinstance(cls, ast.ClassDef):
+                    continue
+                declared = {
+                    target.id: node.value
+                    for node in cls.body
+                    if isinstance(node, (ast.Assign, ast.AnnAssign))
+                    for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+                    if isinstance(target, ast.Name) and node.value is not None
+                }
+                spec_node = declared.get("HELP_SPEC")
+                if spec_node is None or (isinstance(spec_node, ast.Constant) and spec_node.value is None):
+                    continue
+                tool = path.parent.name if path.stem in GENERIC_MODULES else path.stem.lstrip("_")
+                panel = Panel(tool, f"{path.relative_to(workspace).as_posix()}:{spec_node.lineno}")
+                try:
+                    panel.spec = ast.literal_eval(spec_node)
+                    panel.terms = ast.literal_eval(declared["HELP_TERMS"]) if "HELP_TERMS" in declared else {}
+                except ValueError:
+                    panel.problem = "its HELP_SPEC (or HELP_TERMS) is not a literal: a guide cannot share it"
+                if "DOCS_URL" in declared:
+                    try:
+                        matched = GUIDE_URL.fullmatch(_url(declared["DOCS_URL"], base))
+                    except ValueError:
+                        matched = None
+                    panel.guide = workspace / matched.group(1) / matched.group(2) if matched else None
+                found.append(panel)
+    return found
+
+
+def markdown(panel: Panel) -> str:
+    """*panel*'s help as its guide shares it: the card without its title (the guide's own heading)."""
+    from pythontk import TooltipFormat
+
+    spec = {key: value for key, value in TooltipFormat.fill(panel.spec, panel.terms).items() if key != "title"}
+    return TooltipFormat.markdown(**spec)
+
+
+def index(guide_index: Path, linked: Dict[Path, List[Panel]]) -> str:
+    """The list of the guides under *guide_index*'s folder: ``- [title](guide): its card's first sentence``."""
+    from pythontk import TooltipFormat
+
+    lines = []
+    for guide, owners in linked.items():
+        if guide.parent != guide_index.parent:
+            continue
+        for panel in owners:
+            spec = TooltipFormat.fill(panel.spec, panel.terms)
+            first = re.split(r"(?<=[.!?])\s", spec.get("body", "").strip(), maxsplit=1)[0]
+            title = TooltipFormat.markdown(body=spec.get("title", panel.tool)).strip()
+            lines.append((title.lower(), f"- [{title}]({guide.name}): {TooltipFormat.markdown(body=first).strip()}"))
+    return "".join(line + "\n" for _, line in sorted(lines))
+
+
+def blocks(text: str, where: str) -> List[Tuple[int, int, str]]:
+    """``(start, end, tool)`` of each ``<!-- help:<tool> -->`` pair in *text*."""
+    found, pairs, index = list(MARKER.finditer(text)), [], 0
+    while index < len(found):
+        opening, tool = found[index], found[index].group(2)
+        close = f"<!-- /help:{tool} -->"
+        if opening.group(1) or index + 1 >= len(found) or found[index + 1].group(0) != close:
+            raise ValueError(f"{where}: {opening.group(0)} needs a {close} after it")
+        pairs.append((opening.start(), found[index + 1].end(), tool))
+        index += 2
+    return pairs
+
+
+def _read(path: Path) -> Optional[str]:
+    try:
+        return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    except FileNotFoundError:
+        return None
+
+
+def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[str]]:
+    """``(each guide's wanted text, what fails the check, what is only reported)``."""
+    from pythontk import TooltipFormat
+
+    wanted: Dict[Path, str] = {}
+    failing: List[str] = []
+    reported: List[str] = []
+    by_tool: Dict[str, Panel] = {}
+    for panel in panels(workspace):
+        if panel.tool in by_tool:
+            failing.append(f"{panel.where}: {panel.tool}: a second panel of that name ({by_tool[panel.tool].where})")
+            continue
+        by_tool[panel.tool] = panel
+    guides: Dict[Path, List[Panel]] = {}
+    for panel in by_tool.values():
+        if panel.problem:
+            reported.append(f"{panel.where}: {panel.tool}: {panel.problem}")
+            continue
+        try:
+            markdown(panel)  # every card stays one a guide can share, whether one does yet or not
+        except ValueError as error:
+            reported.append(f"{panel.where}: {panel.tool}: {error}")
+        words = len(TooltipFormat._visible_text(TooltipFormat.fmt(**panel.spec)).split())
+        if words > CARD_WORDS:
+            reported.append(f"{panel.where}: {panel.tool}: its card is {words} words (a glance: {CARD_WORDS} at most)")
+        if panel.guide is None:
+            reported.append(f"{panel.where}: {panel.tool}: no DOCS_URL in its package's repo")
+        elif not panel.guide.is_file():
+            reported.append(f"{panel.where}: {panel.tool}: its guide {panel.guide.relative_to(workspace).as_posix()} is missing")
+        else:
+            guides.setdefault(panel.guide, []).append(panel)
+
+    def fill(path: Path, body_of) -> Tuple[str, List[str]]:
+        """*path*'s text with each block filled by ``body_of(tool)`` (its markdown, or a ``ValueError``)."""
+        where = path.relative_to(workspace).as_posix()
+        text = _read(path) or ""
+        try:
+            pairs = blocks(text, where)
+        except ValueError as error:
+            failing.append(str(error))
+            return text, []
+        new, cursor = [], 0
+        for start, end, tool in pairs:
+            try:
+                body = body_of(tool)
+            except ValueError as error:
+                failing.append(f"{where}: <!-- help:{tool} -->: {error}")
+                continue
+            new += [text[cursor:start], f"<!-- help:{tool} -->\n{GENERATED}\n\n{body}<!-- /help:{tool} -->"]
+            cursor = end
+        new.append(text[cursor:])
+        if "".join(new) != text:
+            wanted[path] = "".join(new)
+        return text, [tool for _, _, tool in pairs]
+
+    def card(tool: str) -> str:
+        panel = by_tool.get(tool)
+        if panel is None or panel.spec is None:
+            raise ValueError("it names no panel with a HELP_SPEC")
+        return markdown(panel)
+
+    for package, folder in PANEL_ROOTS:
+        guide_index = workspace / folder.split("/")[0] / INDEX_FILE
+        if guide_index.is_file():
+            fill(guide_index, lambda tool, at=guide_index: index(at, guides) if tool == INDEX else card(tool))
+    for guide, linked in sorted(guides.items()):
+        where = guide.relative_to(workspace).as_posix()
+        text, named = fill(guide, card)
+        new_text = wanted.get(guide, text)
+        for panel in linked:
+            if panel.tool not in named:
+                reported.append(f"{where}: no <!-- help:{panel.tool} --> block for its panel ({panel.where})")
+            heading = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
+            title = panel.spec.get("title", "")
+            if title and heading != title:
+                reported.append(f"{where}: its title {heading!r} is not its card's {title!r}")
+        lines = len(new_text.splitlines())
+        if lines > GUIDE_LINES:
+            reported.append(f"{where}: {lines} lines (the template's guide: {GUIDE_LINES} at most)")
+    return wanted, failing, reported
+
+
+def write(path: Path, text: str) -> None:
+    """*text* to *path*, keeping its line endings."""
+    crlf = b"\r\n" in path.read_bytes()
+    path.write_bytes((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--check", action="store_true", help="report; write nothing")
+    args = parser.parse_args(argv)
+    sys.path.insert(0, str(WORKSPACE / "pythontk"))
+    wanted, failing, reported = plan(WORKSPACE)
+    changed = [path for path, text in wanted.items() if _read(path) != text]
+    for path in changed:
+        rel = path.relative_to(WORKSPACE).as_posix()
+        if args.check:
+            print(f"DRIFT   {rel}")
+        else:
+            write(path, wanted[path])
+            print(f"wrote   {rel}")
+    for line in failing:
+        print(f"FAIL    {line}")
+    for line in reported:
+        print(f"note    {line}")
+    if args.check and (changed or failing):
+        print("Run: python m3trik/scripts/sync_tool_help.py")
+        return 1
+    print(f"Tool help: {len(panels(WORKSPACE))} panels declare it; {len(reported)} notes.")
+    return 1 if failing else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

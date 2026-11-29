@@ -160,7 +160,9 @@ class TestRenderDefaults(unittest.TestCase):
             [
                 "public const bool Loops = true;",
                 "public const float Period = 2.86f;",
-                "public const float Frames = 15.0f;",  # an int is a float constant
+                # A field declared int is an int constant: a count (a pulse's) sets an int field,
+                # which a float constant cannot (C# never narrows implicitly). Changed: 2026-11-28
+                "public const int Frames = 15;",
                 "public static readonly Color Tint = new Color(1.0f, 0.5f, 0.0f, 1f);",
             ],
         )

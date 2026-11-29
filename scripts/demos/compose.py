@@ -22,6 +22,7 @@ TARGETS = {
     "texture_combine": "tentacle/docs/tools/images",
     "emissive_groups": "tentacle/docs/tools/images",
     "shadow_rig": "tentacle/docs/tools/images",
+    "color_swap": "extapps/docs/images",
 }
 TITLES = {
     "shot_sequencer": "Shot Sequencer",
@@ -32,6 +33,7 @@ TITLES = {
     "texture_combine": "Texture Combine",
     "emissive_groups": "Emissive Groups",
     "shadow_rig": "Shadow Rig",
+    "color_swap": "Color Swap",
 }
 
 FPS = 20

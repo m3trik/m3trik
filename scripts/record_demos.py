@@ -158,7 +158,62 @@ def record_in_unity(demo, work, timeout):
     return UnityDemoHost.record(importlib.import_module("demos." + demo), work, timeout, WORKSPACE, record_in_maya)
 
 
-HOSTS = {"maya": record_in_maya, "unity": record_in_unity}
+#: Run in a host-free Qt process: the packages ahead of any copy, an application, the scenario, then its event loop
+#: until the scenario logs ``done``. Where the packages loaded from is logged first, as a Maya run's is.
+QT_BOOTSTRAP = """
+import json, os, sys
+for p in reversed({paths!r}):
+    if p in sys.path:
+        sys.path.remove(p)
+    sys.path.insert(0, p)
+from qtpy import QtCore, QtWidgets
+app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+import pythontk, uitk
+log = os.path.join({work!r}, "log.jsonl")
+with open(log, "a", encoding="utf-8") as _log:
+    _log.write(json.dumps({{"event": "packages", "pythontk": pythontk.__file__, "uitk": uitk.__file__}}) + "\\n")
+import demos.{demo} as D
+D.start({work!r})
+
+
+def _finished():
+    with open(log, encoding="utf-8") as handle:
+        if any(json.loads(line).get("event") == "done" for line in handle if line.strip()):
+            app.quit()
+
+
+watch = QtCore.QTimer()
+watch.timeout.connect(_finished)
+watch.start(1000)
+sys.exit(app.exec())
+"""
+
+
+def record_in_qt(demo, work, timeout):
+    """Run *demo* in a host-free Qt process this run launches hidden and ends: an app of extapps, on pythontk and uitk
+    alone, recorded as a host's panel is."""
+    import pythontk as ptk
+
+    prepare_example(work)
+    paths = [HERE] + demos.package_paths(*(PACKAGES + ("extapps",)))
+    script = os.path.join(work, "_bootstrap.py")
+    with open(script, "w", encoding="utf-8") as handle:
+        handle.write(QT_BOOTSTRAP.format(paths=paths, demo=demo, work=work))
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(paths))
+    print("launching a hidden Qt process ...", flush=True)
+    process = ptk.AppLauncher.launch(sys.executable, args=[script], detached=False, env=env, hidden=True,
+                                     log=os.path.join(work, "host.log"))
+    if process is None:
+        print("ERROR: could not launch the Qt process")
+        return False
+    try:
+        return wait_for(os.path.join(work, "log.jsonl"), timeout)
+    finally:
+        if process.poll() is None:
+            process.kill()  # this run's own process, past its timeout
+
+
+HOSTS = {"maya": record_in_maya, "unity": record_in_unity, "qt": record_in_qt}
 
 
 def work_root(ptk):

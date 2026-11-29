@@ -99,6 +99,17 @@ class HostOfTest(unittest.TestCase):
         self.assertEqual(record_demos.host_of("shot_sequencer"), "maya")
 
 
+class QtHostTest(unittest.TestCase):
+    def test_an_apps_demo_runs_in_a_qt_process_of_its_own(self):
+        """A host-free app (extapps) records in a hidden Qt process the run starts: its bootstrap is Python for any
+        demo and work folder, and a scenario names the host."""
+        source = record_demos.QT_BOOTSTRAP.format(paths=["/a", "/b"], demo="color_swap", work="C:/runs/color_swap")
+        compile(source, "<bootstrap>", "exec")
+        self.assertIn("import demos.color_swap as D", source)
+        self.assertEqual(record_demos.host_of("color_swap"), "qt")
+        self.assertIs(record_demos.HOSTS["qt"], record_demos.record_in_qt)
+
+
 class PackagesTest(unittest.TestCase):
     """A run with no ``--packages`` loads this workspace's packages (11-29: every folder it handed Maya was one level
     too deep, ``m3trik/pythontk``, so the host's bootstrap failed on ``import pythontk`` and the run timed out)."""

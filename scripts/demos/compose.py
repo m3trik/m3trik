@@ -26,6 +26,7 @@ TARGETS = {
     "lightmap_baker": "tentacle/docs/tools/images",
     "color_swap": "extapps/docs/images",
     "map_compositor": "extapps/docs/images",
+    "webxr_preview": "extapps/docs/images",
 }
 TITLES = {
     "shot_sequencer": "Shot Sequencer",
@@ -40,6 +41,7 @@ TITLES = {
     "lightmap_baker": "Lightmap Baker",
     "color_swap": "Color Swap",
     "map_compositor": "Map Compositor",
+    "webxr_preview": "WebXR Preview",
 }
 
 FPS = 20

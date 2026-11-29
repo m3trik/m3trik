@@ -587,6 +587,10 @@ class _Lights:
     #: across the cabinet's inside in the Scene Exporter's close view.
     BOUNCE = 0.28
     FILL, FILL_AT, FILL_CONE = 0.45, (60.0, 230.0, 460.0), 110.0
+    #: Stops of Arnold exposure a spot gets over the real light's: Arnold reads its own exposure where the viewport and
+    #: an engine read the intensity alone, and at the real light's the Lightmap Baker's floor map averaged 0.07 and the
+    #: bake warned it was essentially unlit.
+    ARNOLD_STOPS = 3.0
 
     @staticmethod
     def hang(tools, spots=FIXTURES, ceiling=ROOM[4]):
@@ -624,6 +628,7 @@ class _Lights:
                     else:
                         cmds.setAttr(shape + "." + attribute, value)
                 cmds.setAttr(shape + ".dmapResolution", _Lights.SHADOW_MAP)
+                cmds.setAttr(shape + ".aiExposure", settings.get("aiExposure", 0.0) + _Lights.ARNOLD_STOPS)
                 lamp = cmds.parent(lamp, node)[0]
                 along = length * ((k + 0.5) / _Lights.SPOTS - 0.5)
                 cmds.setAttr(lamp + ".translate", at[0] + along, at[1], at[2])

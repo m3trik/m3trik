@@ -62,6 +62,21 @@ class PageView:
         self._ask({"op": "open", "url": url})
         self.window.show()
 
+    def route_browser(self, log=None):
+        """Route every ``webbrowser`` open in this process into this view: a tool that opens a page shows it on the
+        stage, never in a browser on the person's desktop. *log* ``(url)`` is told each URL."""
+        import webbrowser
+
+        def open_here(url, *_args, **_kwargs):
+            if log:
+                log(url)
+            self.open(url)
+            return True
+
+        webbrowser.open = webbrowser.open_new = webbrowser.open_new_tab = open_here
+        webbrowser.BackgroundBrowser.open = lambda _browser, url, *_a, **_k: open_here(url)
+        return self
+
     def refresh(self):
         """Put the page as it is now in the window."""
         from qtpy import QtGui
@@ -74,6 +89,28 @@ class PageView:
     def pointer(self, kind, local):
         """Relay a pointer *kind* (``move``, ``down``, ``up``) at *local* (window pixels) to the page."""
         self._ask({"op": kind, "x": int(local[0]), "y": int(local[1])})
+
+    def drag(self, stage, start, end, beats=40):
+        """*stage*'s pointer pressed at *start* and dragged to *end* (fractions of the window: a viewer's orbit),
+        relayed to the page and drawn a beat at a time."""
+        from qtpy import QtCore
+
+        width, height = self.window.width(), self.window.height()
+        (x0, y0), (x1, y1) = [(int(width * u), int(height * v)) for u, v in (start, end)]
+        stage.glide(self.window, (x0, y0), 0.5)
+        self.pointer("move", (x0, y0))
+        self.pointer("down", (x0, y0))
+        stage.buttons = QtCore.Qt.LeftButton
+        here = (x0, y0)
+        for beat in range(1, beats + 1):
+            t = beat / float(beats)
+            eased = t * t * (3.0 - 2.0 * t)
+            here = (round(x0 + (x1 - x0) * eased), round(y0 + (y1 - y0) * eased))
+            self.pointer("move", here)
+            stage.cursor = self.window.mapToGlobal(QtCore.QPoint(*here))
+            stage.frame()
+        self.pointer("up", here)
+        stage.buttons = QtCore.Qt.NoButton
 
     def key(self, key):
         self._ask({"op": "key", "key": key})

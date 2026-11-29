@@ -60,6 +60,22 @@ class MayaHost:
             ui.setGeometry(*rect)
         return ui
 
+    @classmethod
+    def app(cls, name, engine=None, rect=None):
+        """Open the extapps app *name* as tentacle opens it from a host's menu: through the external-app handler,
+        handed the host's bridge class *engine* (``mtk.WebXrPreview``) before it shows; placed at *rect* when given."""
+        if cls._mm is None:
+            from tentacle.tcl import Tcl
+
+            cls._mm = Tcl.build(key_show="Z")
+        ui = cls._mm.sb.handlers.external_app.launch(name, show=False)
+        if engine is not None:
+            ui.slots.engine = engine
+        ui.show()
+        if rect:
+            ui.setGeometry(*rect)
+        return ui
+
     @staticmethod
     def refresh():
         cmds.refresh(force=True)

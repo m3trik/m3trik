@@ -21,6 +21,7 @@ TARGETS = {
     "light_rig": "tentacle/docs/tools/images",
     "texture_combine": "tentacle/docs/tools/images",
     "emissive_groups": "tentacle/docs/tools/images",
+    "shadow_rig": "tentacle/docs/tools/images",
 }
 TITLES = {
     "shot_sequencer": "Shot Sequencer",
@@ -30,6 +31,7 @@ TITLES = {
     "light_rig": "Light Rigs",
     "texture_combine": "Texture Combine",
     "emissive_groups": "Emissive Groups",
+    "shadow_rig": "Shadow Rig",
 }
 
 FPS = 20

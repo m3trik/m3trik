@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-11-29 -- `SheetWords.g.cs` says which words play a take, and holds the chip of every row with a Clip (`scripts/sync_unity_contracts.py` `render_words`).** `SheetWord.Take` is pythontk's `take`, which unitytk's `SheetWords.Chip` reads, as pythontk's chip now does; the cases with a Clip cover every word whose row has one (`show`, `highlight` and `hide` too, whose chips name no take), where they covered the take words alone.
+  - Test(s): `sync_unity_contracts.py` rewrote `SheetWords.g.cs` (11 new cases); unitytk's `ManifestLinesTests` runs every case (red first on its old chip: "Highlight A01_1").
+
 - **2026-11-29 -- The tool-list check holds in every case it names (`scripts/sync_tool_help.py`).** A package that declares CATEGORIES fails without its list (the gate ran only inside the list's block, so a README without one let a tool in no category pass); a computed card's row must name a panel module beside the table and have three items; a spec key `fmt` lacks is named, not a crash; a list line ends at the first sentence outside a tag.
   - Test(s): `tests/test_sync_tool_help.py` four new tests (red first); the module, 15 passed; `--check` passes on the workspace.
 

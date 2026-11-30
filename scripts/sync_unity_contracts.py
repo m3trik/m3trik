@@ -377,7 +377,8 @@ def render_words() -> str:
             for c in ManifestActions.children(declared)
         )
         rows.append(f"            new SheetWord({lit(word)}, {lit(ManifestActions.group_of(declared) or '')}, {lit(says)}, "
-                    f"{lit(declared.get('done_by') or '')}, new (string, string)[] {{ {pairs(defaults)} }}, new SheetChild[] {{ {kids} }}),")
+                    f"{lit(declared.get('done_by') or '')}, {'true' if declared.get('take') else 'false'}, "
+                    f"new (string, string)[] {{ {pairs(defaults)} }}, new SheetChild[] {{ {kids} }}),")
     groups = ", ".join(lit(name) for name, _, _ in ManifestActions.GROUPS)
     # What pythontk's chip says of rows that are each child, each two children and every child that can stand together:
     # the cases SheetWords.Chip (SheetWords.cs) is held to, so the window's chip of a row added there says what pythontk's says.
@@ -404,7 +405,9 @@ def render_words() -> str:
                 together.append(child)
         picks = [[c] for c in kids] + [[a, b] for i, a in enumerate(kids) for b in kids[i + 1:]] + [together]
         made = list(filter(None, map(row_of, picks)))
-        if declared.get("take"):  # a row that plays a take says it: the block alone, and each child's row, with a Clip
+        # A row with a Clip: a word that plays a take says it (the block alone, and each child's row), one whose Clip only
+        # times its row (show, highlight, hide) says none.
+        if "clip" in (declared.get("cells") or ()):
             made += [{"settings": dict(r["settings"]), "cells": dict(r["cells"], clip="A01_1")}
                      for r in [{"settings": {}, "cells": {}}] + [row_of([c]) for c in kids]]
         for row in made:
@@ -475,17 +478,20 @@ namespace M3trik.Unitytk.Manifests
         public readonly string Says;
         /// <summary>The word whose rows complete a row of it (pythontk's <c>done_by</c>: a list's checks); empty for none.</summary>
         public readonly string DoneBy;
+        /// <summary>Whether a row of it plays a take (pythontk's <c>take</c>): its Clip names that take; another word's Clip only times its row.</summary>
+        public readonly bool Take;
         /// <summary>The settings it declares a default for, by the sheet's names, as written.</summary>
         public readonly IReadOnlyList<(string setting, string value)> Defaults;
         /// <summary>Its children (<see cref="SheetChild"/>), in its file's order.</summary>
         public readonly IReadOnlyList<SheetChild> Children;
 
-        internal SheetWord(string name, string group, string says, string doneBy, (string, string)[] defaults, SheetChild[] children)
+        internal SheetWord(string name, string group, string says, string doneBy, bool take, (string, string)[] defaults, SheetChild[] children)
         {{
             Name = name;
             Group = group;
             Says = says;
             DoneBy = doneBy;
+            Take = take;
             Defaults = defaults;
             Children = children;
         }}

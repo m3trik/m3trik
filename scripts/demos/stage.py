@@ -430,13 +430,14 @@ class Stage:
         deadline = None if within is None else time.monotonic() + within
 
         def poll():
-            window = find()
-            if window is not None:
-                act(window)
-                return
+            # Its step first: a poller whose step has ended never acts, whatever has opened since.
             if (alive is not None and not alive()) or (deadline is not None and time.monotonic() > deadline):
                 if missed:
                     missed()
+                return
+            window = find()
+            if window is not None:
+                act(window)
                 return
             QtCore.QTimer.singleShot(80, poll)
 
@@ -535,7 +536,8 @@ class Stage:
                 if form in self.windows:
                     self.windows.remove(form)
 
-        self.when_open(find, act, alive=alive, within=within)
+        self.when_open(find, act, alive=alive, within=within,
+                       missed=(lambda: log("form_missed", fields=sorted(values))) if log else None)
 
     def _any_window(self):
         for widget in self._qt_windows():
@@ -608,10 +610,16 @@ class Scenario:
         self._watcher.stop()
         follow, alive = list(then), self._armed()
 
+        expected = [answer]
+
         def done(answered):
+            if not answered and expected:
+                self.log("dialog_missed", answer=expected[0])
             if answered and follow and alive():
+                expected[:] = [follow[0][0]]
                 self.stage.hold_dialog(*follow.pop(0), log=self.log, done=done, within=self.FOLLOW_UP, alive=alive)
             else:
+                expected[:] = []
                 self._watcher.start(250)
 
         self.stage.hold_dialog(answer, hold, log=self.log, done=done, alive=alive)

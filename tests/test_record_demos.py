@@ -195,6 +195,9 @@ class ScenarioDialogTest(unittest.TestCase):
         calls, resumed = self._held([True, False])
         self.assertEqual([c[0] for c in calls], ["Fix All", "Bake All"])
         self.assertTrue(resumed)
+        with open(os.path.join(self.folder.name, "log.jsonl"), encoding="utf-8") as handle:
+            missed = [json.loads(line) for line in handle if "dialog_missed" in line]
+        self.assertEqual([m["answer"] for m in missed], ["Bake All"], "a box that never opened is said")
 
     def test_a_hold_whose_box_never_opens_ends_with_its_step(self):
         """A step's held box that never opened kept the auto-answer off for the rest of the run, its poller alive to

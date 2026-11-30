@@ -175,7 +175,7 @@ class ScenarioDialogTest(unittest.TestCase):
         calls, outcomes = [], iter(opened)
 
         class Stage:
-            def hold_dialog(self, answer, hold, log=None, done=None, within=None):
+            def hold_dialog(self, answer, hold, log=None, done=None, within=None, alive=None):
                 calls.append((answer, within, run._watcher.isActive()))
                 done(next(outcomes))
 
@@ -196,6 +196,54 @@ class ScenarioDialogTest(unittest.TestCase):
         self.assertEqual([c[0] for c in calls], ["Fix All", "Bake All"])
         self.assertTrue(resumed)
 
+    def test_a_hold_whose_box_never_opens_ends_with_its_step(self):
+        """A step's held box that never opened kept the auto-answer off for the rest of the run, its poller alive to
+        answer a later, unrelated box (the review of 2026-11-30)."""
+        from demos.stage import Scenario
+
+        armed = []
+
+        def step(run):
+            run._watcher.stop()  # a hold armed, its box never opening
+            armed.append(run._armed())
+
+        run = Scenario(self.folder.name, [step])
+        run._run(0)
+        self.assertFalse(armed[0](), "the step's poller is let go")
+        self.assertTrue(run._watcher.isActive(), "the auto-answer is back")
+
+    def test_a_report_with_no_buttons_is_left_to_close_itself(self):
+        """The auto-answer clicked buttons[0] of every box: a passive report raised IndexError at each tick."""
+        from qtpy import QtWidgets
+
+        from demos.stage import Scenario
+
+        box = QtWidgets.QMessageBox()
+        box.setText("Keyed 2 groups at the current frame.")
+        box.setStandardButtons(QtWidgets.QMessageBox.NoButton)
+        box.show()
+        self.addCleanup(box.deleteLater)
+        Scenario(self.folder.name, [])._answer()
+        self.assertTrue(box.isVisible())
+
+    def test_a_form_it_cannot_fill_is_closed_and_said(self):
+        """A field the form lacks raised inside the form's own modal loop: the form stayed open, holding the run, and
+        nothing reached the log (the review of 2026-11-30)."""
+        from qtpy import QtCore
+
+        from demos.stage import Stage
+        from uitk.widgets.formPanel import FormPanel
+
+        stage = Stage(os.path.join(self.folder.name, "frames"), (0, 0, 640, 480))
+        self.addCleanup(stage.close)  # its frame log, before the folder goes
+        said = []
+        stage.fill_form({"nme": "x"}, hold=0, log=lambda event, **data: said.append(event))
+        form = FormPanel([{"name": "name", "label": "Name"}], title="Save", output=False)
+        self.addCleanup(form.deleteLater)
+        QtCore.QTimer.singleShot(5000, form.close)  # a guard: a form left open fails the test, not the run
+        self.assertFalse(form.exec_panel())
+        self.assertIn("form_error", said)
+
     def test_a_window_is_kept_inside_the_stage(self):
         """A form opened over a panel at the stage's top stood above the frame a clip shows (2026-11-30)."""
         from types import SimpleNamespace
@@ -212,6 +260,10 @@ class ScenarioDialogTest(unittest.TestCase):
         Stage.keep_inside(stage, window)
         frame = window.frameGeometry()
         self.assertTrue(stage.rect.contains(frame), (frame, stage.rect))
+        self.assertEqual(frame.x() + frame.width(), 40 + 1280, "flush with the stage's right edge")
+        window.setGeometry(0, 0, 2000, 900)  # larger than the stage: its title and fields stay in it
+        Stage.keep_inside(stage, window)
+        self.assertEqual((window.x(), window.y()), (40, 40))
 
 
 class HostOfTest(unittest.TestCase):

@@ -93,9 +93,9 @@ def s_light_rig(run):
     stage.settle(0.4)
     stage.wait(1.4)
     run.log("edited", footer=ui.footer.text() if hasattr(ui.footer, "text") else None)
-    stage.say("＋ saves it as a rig of its own, named and described")
+    stage.say("+ saves it as a rig of its own, named and described")  # the caption font has no fullwidth ＋
     save = next(b for b in ui.findChildren(QtWidgets.QAbstractButton) if b.toolTip().startswith("Save the scene's rig"))
-    stage.fill_form({"name": "Inspection Bright", "description": "The work lamp at 3.0"}, log=run.log)
+    run.fill_form({"name": "Inspection Bright", "description": "The work lamp at 3.0"})
     stage.click(save, None, seconds=0.5, hold=0.1)
     stage.settle(0.5)
     stage.wait(1.2)

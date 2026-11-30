@@ -5,7 +5,7 @@ photo look the tool is about.
 
 The scene is built with each part keeping its own material (``build_scene(combine=False)``); on camera the parts are
 selected (the panel follows the selection), the table shows each source's share and what it keeps, **Combine** runs,
-and the scene reads as before while the atlas it wrote is shown beside it.
+and the scene reads as before while the atlas it wrote is shown beside it; then **Restore** puts every mesh back.
 """
 import glob
 import os
@@ -121,6 +121,20 @@ def s_texture_combine(run):
         stage.say("The atlas it wrote: every source's islands in one 0-1 layout")
         stage.glide(atlas, (ATLAS[2] // 2, ATLAS[3] // 2), 0.5)
         stage.wait(2.0)
+        stage.windows.remove(atlas)
+        atlas.close()
+    stage.say("Restore puts every mesh back, its UVs and its materials; the atlas stays on disk")
+    restore = next(b for b in ui.findChildren(QtWidgets.QAbstractButton)
+                   if b.toolTip().startswith("Restore the original UVs"))
+    run.hold_dialog("OK", 1.6)  # its report: what came back, and that Ctrl+Z undoes it
+    stage.click(restore, None, seconds=0.5, hold=0.1)
+    _textures_loaded(seconds=1.5)  # the original maps load again before the next frame
+    stage.settle(0.4)
+    stage.wait(1.4)
+    restored = sorted({m for p in parts for s in (cmds.listRelatives(p, shapes=True, fullPath=True) or [])
+                       for sg in (cmds.listConnections(s, type="shadingEngine") or [])
+                       for m in (cmds.listConnections(sg + ".surfaceShader") or [])})
+    run.log("restored", materials=restored)
 
 
 def start(work):

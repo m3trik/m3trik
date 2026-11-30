@@ -325,7 +325,7 @@ def s_prepare(run):
     # The per-user cache (where the run's log is kept, which the panel links) a plain folder of the run's: in the
     # sandbox's root, the link read "tmp\ptk_test_sandbox_<id>\user_cache\logs\..." (scripts-6a's review).
     os.environ["PYTHONTK_CACHE_ROOT"] = os.path.join(run.work, "cache")
-    made = MayaHost.build_example(run.work)
+    made = MayaHost.build_example(run.work, look="flat")
     made["ui"].hide()
     # The scene stays unsaved (named, as build_example leaves it): a first save re-spells the
     # narration's file map relative to a folder the export then reads it against one level too

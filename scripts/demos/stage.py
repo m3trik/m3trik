@@ -15,8 +15,9 @@ desktop. The host's other windows are left out, wherever they stand.
 """
 import ctypes
 import json
-import re
 import os
+import re
+import time
 from ctypes import wintypes
 
 from qtpy import QtCore, QtGui, QtTest, QtWidgets
@@ -349,7 +350,11 @@ class Stage:
         view = combo.view() if hasattr(combo, "view") else None
         if view is not None and view.isVisible():
             rect = view.visualRect(view.model().index(index, 0))
-            self.click(view.viewport(), rect.center(), seconds=0.4, hold=0.1)
+            port = view.viewport()
+            # On the row where it shows: a row can measure wider than the list's popup (an Emissive Groups State list,
+            # 62 px across, its rows 128), and a press past the popup's edge reaches nothing.
+            spot = QtCore.QPoint(min(rect.center().x(), port.width() // 2), rect.center().y())
+            self.click(port, spot, seconds=0.4, hold=0.1)
             how = "clicked"
         else:
             combo.setCurrentIndex(index)
@@ -417,6 +422,123 @@ class Stage:
             QtTest.QTest.keyClicks(widget, char)
             self.wait(per_key)
 
+    @staticmethod
+    def when_open(find, act, alive=None, within=None, missed=None):
+        """Call *act(window)* once *find()* returns a window, polling until then: a window a step's next click opens,
+        which runs a modal loop of its own. Polling stops, calling *missed()*, once *alive()* is False (the step that
+        armed it has ended) or *within* seconds pass: a poller left alive would act on a later, unrelated window."""
+        deadline = None if within is None else time.monotonic() + within
+
+        def poll():
+            # Its step first: a poller whose step has ended never acts, whatever has opened since.
+            if (alive is not None and not alive()) or (deadline is not None and time.monotonic() > deadline):
+                if missed:
+                    missed()
+                return
+            window = find()
+            if window is not None:
+                act(window)
+                return
+            QtCore.QTimer.singleShot(80, poll)
+
+        QtCore.QTimer.singleShot(120, poll)
+
+    def hold_dialog(self, answer, hold, log=None, done=None, within=None, alive=None):
+        """Hold the next message box up for *hold* seconds, on camera, then click its *answer* button (else its
+        default: a box left open holds the run until it times out). A passive report (no buttons) is read, then
+        accepted, as its own timer would. *log* ``(event, **data)`` is told what it said and any error, *done*
+        ``(answered)`` is called once it is answered or missed (:meth:`when_open`). A scenario's own
+        :meth:`Scenario.hold_dialog` pauses its auto-answer for it."""
+        import traceback
+
+        def find():
+            return next((w for w in QtWidgets.QApplication.topLevelWidgets()
+                         if isinstance(w, QtWidgets.QMessageBox) and w.isVisible()), None)
+
+        def act(box):
+            self._grabbed = None  # the press that opened it is spent
+            if log:
+                log("dialog_held", text=box.text()[:400], buttons=[b.text() for b in box.buttons()],
+                    geometry=[box.x(), box.y(), box.width(), box.height()])
+            self.add(box)
+            try:
+                self.settle(0.2)
+                self.wait(hold)
+                if not box.buttons():
+                    box.accept()  # what its auto-close does: close() alone is ignored with no escape button
+                    return
+                button = next((b for b in box.buttons() if b.text().replace("&", "") == answer), None)
+                if button is None:
+                    if log:
+                        log("dialog_unanswered", answer=answer)
+                    button = box.defaultButton() or box.buttons()[0]
+                self.click(button, seconds=0.5, hold=0)
+            except Exception:  # noqa: BLE001 - logged, and the box closed: an open one would hold the run
+                if log:
+                    log("dialog_error", error=traceback.format_exc()[-1500:])
+                box.reject()
+            finally:
+                if box in self.windows:
+                    self.windows.remove(box)
+                if done:
+                    done(True)
+
+        self.when_open(find, act, alive=alive, within=within, missed=(lambda: done(False)) if done else None)
+
+    def keep_inside(self, window):
+        """Slide a top-level *window* into the stage, as the screen holds it: the stage is the frame a clip shows. One
+        larger than the stage keeps its left and top edges (a form's title and fields) in it."""
+        frame = window.frameGeometry()
+        right, bottom = self.rect.x() + self.rect.width(), self.rect.y() + self.rect.height()
+        x = max(min(frame.x(), right - frame.width()), self.rect.left())
+        y = max(min(frame.y(), bottom - frame.height()), self.rect.top())
+        if (x, y) != (frame.x(), frame.y()):
+            window.move(x, y)
+
+    def fill_form(self, values, hold=0.6, log=None, alive=None, within=None):
+        """Answer the next uitk ``FormPanel`` to open, on camera: each field of *values* (``{name: text}``) cleared and
+        typed, then its accept button pressed. Called before the click that opens the form (``exec_panel`` runs a
+        modal loop of its own). A field the form lacks, or an accept button left disabled (its validation failed), is
+        logged and the form closed: an open form holds the run. *log*, *alive*, *within*: as :meth:`hold_dialog`."""
+        import traceback
+
+        from uitk.widgets.formPanel import FormPanel
+
+        def find():
+            return next((w for w in QtWidgets.QApplication.topLevelWidgets()
+                         if isinstance(w, FormPanel) and w.isVisible()), None)
+
+        def act(form):
+            self._grabbed = None  # the press that opened it is spent
+            self.add(form)
+            try:
+                self.settle(0.3)  # its first show's fit
+                self.keep_inside(form)
+                for name, text in values.items():
+                    field = form.editor(name)
+                    if field is None:
+                        raise KeyError("the form has no field %r" % name)
+                    self.click(field, seconds=0.4, hold=0.05)
+                    field.selectAll()
+                    self.type_text(field, text)
+                self.wait(hold)
+                if log:
+                    log("form", values=form.values())
+                accept = form.button_box.button(QtWidgets.QDialogButtonBox.Ok)
+                if not accept.isEnabled():
+                    raise ValueError("its accept button is disabled: the values did not validate")
+                self.click(accept, seconds=0.5, hold=0)
+            except Exception:  # noqa: BLE001 - logged, and the form closed: an open one would hold the run
+                if log:
+                    log("form_error", error=traceback.format_exc()[-1500:])
+                form.close()
+            finally:
+                if form in self.windows:
+                    self.windows.remove(form)
+
+        self.when_open(find, act, alive=alive, within=within,
+                       missed=(lambda: log("form_missed", fields=sorted(values))) if log else None)
+
     def _any_window(self):
         for widget in self._qt_windows():
             return widget
@@ -432,6 +554,8 @@ class Scenario:
     """
 
     AFFIRM = ("Insert", "Yes", "OK", "Build", "Override All")
+    #: Seconds a box that may follow a held one is waited for (:meth:`hold_dialog`'s *then*).
+    FOLLOW_UP = 4.0
     #: A box that offers to install software is declined, never answered: a run that let tentacle's app handler
     #: pip-install extapps put a copy into the Python user site a person's own Maya reads.
     INSTALL = re.compile(r"\binstall", re.IGNORECASE)
@@ -443,6 +567,7 @@ class Scenario:
         self.steps = demos.chosen_steps(steps)  # all, or the setup and the steps a run names (``--steps``)
         self.state = {}
         self.stage = None
+        self._step = 0  # bumped as each step ends (:meth:`_armed`)
         os.makedirs(work, exist_ok=True)
         self._log_path = os.path.join(work, "log.jsonl")
         self._watcher = QtCore.QTimer()
@@ -457,6 +582,8 @@ class Scenario:
         for widget in QtWidgets.QApplication.topLevelWidgets():
             if isinstance(widget, QtWidgets.QMessageBox) and widget.isVisible():
                 buttons = widget.buttons()
+                if not buttons:
+                    continue  # a passive report: it closes itself
                 self.log("dialog", text=widget.text()[:400], buttons=[b.text() for b in buttons])
                 if self.INSTALL.search(widget.text()):
                     no = (QtWidgets.QMessageBox.RejectRole, QtWidgets.QMessageBox.NoRole)
@@ -469,6 +596,37 @@ class Scenario:
                     continue
                 chosen = [b for b in buttons if b.text().strip("&") in self.AFFIRM]
                 (chosen[0] if chosen else (widget.defaultButton() or buttons[0])).click()
+
+    def _armed(self):
+        """A predicate true while the step running now runs: what a poller a step arms checks before it acts."""
+        step = self._step
+        return lambda: step == self._step
+
+    def hold_dialog(self, answer, hold, then=()):
+        """The next message box held on camera and answered *answer* (:meth:`Stage.hold_dialog`), the auto-answer
+        paused until then: called before the click that opens it. *then*: ``(answer, hold)`` for each box that may
+        follow it, each held when it opens within :attr:`FOLLOW_UP` seconds of the last. A box that never opens is
+        let go when its step ends, the auto-answer back (:meth:`_run`)."""
+        self._watcher.stop()
+        follow, alive = list(then), self._armed()
+
+        expected = [answer]
+
+        def done(answered):
+            if not answered and expected:
+                self.log("dialog_missed", answer=expected[0])
+            if answered and follow and alive():
+                expected[:] = [follow[0][0]]
+                self.stage.hold_dialog(*follow.pop(0), log=self.log, done=done, within=self.FOLLOW_UP, alive=alive)
+            else:
+                expected[:] = []
+                self._watcher.start(250)
+
+        self.stage.hold_dialog(answer, hold, log=self.log, done=done, alive=alive)
+
+    def fill_form(self, values, hold=0.6):
+        """The next uitk form filled on camera and accepted (:meth:`Stage.fill_form`), let go when its step ends."""
+        self.stage.fill_form(values, hold=hold, log=self.log, alive=self._armed())
 
     def start(self):
         self._watcher.start(250)
@@ -488,4 +646,7 @@ class Scenario:
             self.log("step_ok", step=step.__name__)
         except Exception:  # noqa: BLE001 - a failed step is the recording's finding, said in its log
             self.log("step_error", step=step.__name__, error=traceback.format_exc()[-2500:])
+        self._step += 1  # what the step armed and never saw open is let go, the auto-answer back
+        if not self._watcher.isActive():
+            self._watcher.start(250)
         QtCore.QTimer.singleShot(400, lambda: self._run(index + 1))

@@ -15,8 +15,9 @@ desktop. The host's other windows are left out, wherever they stand.
 """
 import ctypes
 import json
-import re
 import os
+import re
+import time
 from ctypes import wintypes
 
 from qtpy import QtCore, QtGui, QtTest, QtWidgets
@@ -349,7 +350,11 @@ class Stage:
         view = combo.view() if hasattr(combo, "view") else None
         if view is not None and view.isVisible():
             rect = view.visualRect(view.model().index(index, 0))
-            self.click(view.viewport(), rect.center(), seconds=0.4, hold=0.1)
+            port = view.viewport()
+            # On the row where it shows: a row can measure wider than the list's popup (an Emissive Groups State list,
+            # 62 px across, its rows 128), and a press past the popup's edge reaches nothing.
+            spot = QtCore.QPoint(min(rect.center().x(), port.width() // 2), rect.center().y())
+            self.click(port, spot, seconds=0.4, hold=0.1)
             how = "clicked"
         else:
             combo.setCurrentIndex(index)
@@ -417,6 +422,87 @@ class Stage:
             QtTest.QTest.keyClicks(widget, char)
             self.wait(per_key)
 
+    def hold_dialog(self, answer, hold, log=None, done=None, within=None):
+        """Hold the next message box up for *hold* seconds, on camera, then click its *answer* button. Called before the
+        click that opens it (the box runs a modal loop of its own); *log* ``(event, **data)`` is told what it said,
+        *done* ``(answered)`` is called once it is answered, or once *within* seconds pass with no box. A scenario's
+        own :meth:`Scenario.hold_dialog` pauses its auto-answer for it."""
+        deadline = None if within is None else time.monotonic() + within
+
+        def handle():
+            box = next((w for w in QtWidgets.QApplication.topLevelWidgets()
+                        if isinstance(w, QtWidgets.QMessageBox) and w.isVisible()), None)
+            if box is None:
+                if deadline is not None and time.monotonic() > deadline:
+                    if done:
+                        done(False)
+                    return
+                QtCore.QTimer.singleShot(80, handle)
+                return
+            self._grabbed = None  # the press that opened it is spent
+            if log:
+                log("dialog_held", text=box.text()[:400], buttons=[b.text() for b in box.buttons()],
+                    geometry=[box.x(), box.y(), box.width(), box.height()])
+            self.add(box)
+            try:
+                self.settle(0.2)
+                self.wait(hold)
+                if not box.buttons():  # a passive report, which closes itself: read, then gone
+                    box.close()
+                    return
+                # *answer*, else its default: a box left open would hold the run until it timed out.
+                button = next((b for b in box.buttons() if b.text().replace("&", "") == answer), None)
+                if button is None:
+                    if log:
+                        log("dialog_unanswered", answer=answer)
+                    button = box.defaultButton() or box.buttons()[0]
+                self.click(button, seconds=0.5, hold=0)
+            finally:
+                self.windows.remove(box)
+                if done:
+                    done(True)
+
+        QtCore.QTimer.singleShot(120, handle)
+
+    def keep_inside(self, window):
+        """Slide a top-level *window* into the stage, as the screen holds it: the stage is the frame a clip shows."""
+        frame = window.frameGeometry()
+        x = min(max(frame.x(), self.rect.left()), self.rect.right() - frame.width())
+        y = min(max(frame.y(), self.rect.top()), self.rect.bottom() - frame.height())
+        if (x, y) != (frame.x(), frame.y()):
+            window.move(x, y)
+
+    def fill_form(self, values, hold=0.6, log=None):
+        """Answer the next uitk ``FormPanel`` to open, on camera: each field of *values* (``{name: text}``) cleared and
+        typed, then its accept button pressed. Called before the click that opens the form, which runs a modal loop of
+        its own (``exec_panel``); *log* ``(event, **data)`` is told what the form held."""
+
+        def handle():
+            form = next((w for w in QtWidgets.QApplication.topLevelWidgets()
+                         if type(w).__name__ == "FormPanel" and w.isVisible()), None)
+            if form is None:
+                QtCore.QTimer.singleShot(80, handle)
+                return
+            self._grabbed = None  # the press that opened it is spent
+            self.add(form)
+            try:
+                self.settle(0.3)  # its first show's fit
+                self.keep_inside(form)
+                for name, text in values.items():
+                    field = form.editor(name)
+                    self.click(field, seconds=0.4, hold=0.05)
+                    field.selectAll()
+                    self.type_text(field, text)
+                self.wait(hold)
+                if log:
+                    log("form", values=form.values())
+                self.click(form._ok_btn, seconds=0.5, hold=0)
+            finally:
+                if form in self.windows:
+                    self.windows.remove(form)
+
+        QtCore.QTimer.singleShot(120, handle)
+
     def _any_window(self):
         for widget in self._qt_windows():
             return widget
@@ -457,6 +543,8 @@ class Scenario:
         for widget in QtWidgets.QApplication.topLevelWidgets():
             if isinstance(widget, QtWidgets.QMessageBox) and widget.isVisible():
                 buttons = widget.buttons()
+                if not buttons:
+                    continue  # a passive report: it closes itself
                 self.log("dialog", text=widget.text()[:400], buttons=[b.text() for b in buttons])
                 if self.INSTALL.search(widget.text()):
                     no = (QtWidgets.QMessageBox.RejectRole, QtWidgets.QMessageBox.NoRole)
@@ -469,6 +557,21 @@ class Scenario:
                     continue
                 chosen = [b for b in buttons if b.text().strip("&") in self.AFFIRM]
                 (chosen[0] if chosen else (widget.defaultButton() or buttons[0])).click()
+
+    def hold_dialog(self, answer, hold, then=()):
+        """The next message box held on camera and answered *answer* (:meth:`Stage.hold_dialog`), the auto-answer
+        paused until then: called before the click that opens it. *then*: ``(answer, hold)`` for each box that may
+        follow it, each held in turn when it opens within a few seconds of the last."""
+        self._watcher.stop()
+        follow = list(then)
+
+        def done(answered):
+            if answered and follow:
+                self.stage.hold_dialog(*follow.pop(0), log=self.log, done=done, within=4.0)
+            else:
+                self._watcher.start(250)
+
+        self.stage.hold_dialog(answer, hold, log=self.log, done=done)
 
     def start(self):
         self._watcher.start(250)

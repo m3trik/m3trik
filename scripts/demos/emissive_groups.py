@@ -1,7 +1,8 @@
 # coding=utf-8
 """The Emissive Groups demo, one GIF for its guide (``tentacle/docs/tools/emissive_groups.md``): the controller's two
-status lights, each a group (``example.led_states``), switched by their states and dimmed by a weight scrub, on the
-example's flat look with the unit's door open.
+status lights, each a group (``example.led_states``), on the example's flat look with the unit's door open. Their
+states keyed from the table's menu at frame 1, picked again at frame 40 (a keyed group keys each pick), the timeline
+played through the switch, then a weight scrubbed.
 """
 import os
 
@@ -67,29 +68,71 @@ def _pick_state(run, group, state):
     run.log("state", group=group, now=now.currentText() if now is not None else None)
 
 
+def _table_menu(run, item):
+    """Right-click the table below its rows (no row highlighted: the menu acts on every group) and click its *item*."""
+    stage, table = run.stage, run.state["ui"].tbl000
+    table.clearSelection()
+    port = table.viewport()
+    spot = QtCore.QPoint(port.width() // 2, port.height() - 24)
+    table.menu.hide_on_leave = False  # it opens at the desktop's own pointer, which the recording never moves
+    stage.click(port, (spot.x(), spot.y()), button=Qt.RightButton, seconds=0.5, hold=0)
+    if not table.menu.isVisible():
+        table.customContextMenuRequested.emit(spot)  # what a person's right-click raises
+    table.menu.move(port.mapToGlobal(spot))
+    stage.settle(0.3)
+    stage.wait(0.7)
+    stage.click(getattr(table.menu, item), seconds=0.5, hold=0.1)
+    stage.settle(0.3)
+    table.menu.hide()  # as the pointer leaving it would
+
+
+def _play(run, first, last, step=2):
+    """The timeline played from *first* to *last*, a frame on camera per *step*."""
+    import maya.cmds as cmds
+
+    for frame in range(first, last + 1, step):
+        cmds.currentTime(frame)
+        MayaHost.idle(0.05, redraw=True)
+        run.stage.frame()
+
+
 def s_emissive_groups(run):
+    import maya.cmds as cmds
+
     stage, ui, slots = run.stage, run.state["ui"], run.state["slots"]
     table = ui.tbl000
+    cmds.playbackOptions(minTime=1, maxTime=60)
+    cmds.currentTime(1)
     stage.begin("emissive_groups", "Emissive Groups")
-    stage.say("Emissive Groups: each status light a group whose glow plays on its own")
+    stage.say("Emissive Groups: each status light a group whose glow the engine plays as it shows here")
     stage.cursor_visible = False
-    stage.wait(1.3)
+    stage.wait(1.2)
     stage.cursor_visible = True
-    stage.say("An indicator's State: the fault light goes out")
-    _pick_state(run, "FAULT_LED_IND", "off")
+    stage.say("Frame 1: the fault light red. Key States @ Current Frame, from the table's menu")
+    run.hold_dialog("OK", 1.6)  # its report says what was keyed
+    _table_menu(run, "key_states")
     stage.wait(0.6)
-    stage.say("and the OK light comes on green")
+    cmds.currentTime(40)
+    MayaHost.idle(0.2, redraw=True)
+    stage.say("Frame 40: pick new states, and a keyed group keys each pick itself")
+    _pick_state(run, "FAULT_LED_IND", "off")
+    stage.wait(0.4)
     _pick_state(run, "OK_LED_IND", "green")
+    stage.wait(0.8)
+    stage.say("Play: each light switches at its key, no fade between, as the engine plays it")
+    _play(run, 1, 60)
     stage.wait(1.0)
+    run.log("keyed", states={g: cmds.keyframe(g + "_MAT", query=True, timeChange=True) for g in ("FAULT_LED", "OK_LED")
+                             if cmds.objExists(g + "_MAT")})
     stage.say("Scrub a group's Weight with the middle button: its glow follows")
     cell = table.visualItemRect(table.item(_row(table, "OK_LED_IND"), slots.WEIGHT_COL)).center()
     port = table.viewport()
     stage.drag(port, (cell.x(), cell.y()), (cell.x() - 110, cell.y()), seconds=0.8, button=Qt.MiddleButton)
     stage.settle(0.4)
-    stage.wait(1.0)
+    stage.wait(0.8)
     stage.drag(port, (cell.x(), cell.y()), (cell.x() + 150, cell.y()), seconds=0.8, button=Qt.MiddleButton)
     stage.settle(0.4)
-    stage.wait(1.2)
+    stage.wait(1.0)
     run.log("weights", rows=[[table.item(r, c).text() if table.item(r, c) else "" for c in (0, 1)]
                              for r in range(table.rowCount())])
 

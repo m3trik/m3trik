@@ -36,7 +36,10 @@ class MayaHost:
         cmds.modelEditor(panel, edit=True, displayAppearance="smoothShaded", displayTextures=True, grid=False,
                          headsUpDisplay=False, manipulators=False, selectionHiliteDisplay=False, cameras=False,
                          locators=False, handles=False, nurbsCurves=False, joints=False, lights=False,
-                         displayLights="all", shadows=True, rendererName="vp2Renderer")  # the scene's own lights
+                         displayLights="all", shadows=False, rendererName="vp2Renderer")
+        # The scene's own lights, no shadow maps: a lens spot's is as wide as its cone, and VP2 drew it as blocky
+        # steps (the cart on the wall, the filter on the tray; USER 11-29: "make sure all shadow artifacts are
+        # resolved"). Ambient occlusion keeps the contact; a shadow a tool makes (Shadow Rig's) is a mesh.
         cmds.showWindow(window)
         cmds.window(window, edit=True, topLeftCorner=(y, x), widthHeight=(width, height))
         # The light limit: the room's six spots, its bounce and its fill are the default eight, none to spare.

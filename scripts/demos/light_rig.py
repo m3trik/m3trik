@@ -1,14 +1,16 @@
 # coding=utf-8
-"""The Light Rigs demo, one GIF for its guide (``tentacle/docs/tools/light_rig.md``): a saved rig applied and swapped
-back on the example's room, in its flat look.
+"""The Light Rigs demo, one GIF for its guide (``tentacle/docs/tools/light_rig.md``): the tool's features on the
+example's room, in its flat look.
 
 Off camera, two rigs go into the library (a sandbox's, never a person's): *Room*, the scene's lights as built, and
 *Inspection*, a work lamp on the unit with the room's fixtures dimmed by its overrides (lights the rig does not own).
-On camera, the dropdown picks Inspection, **Apply** relights the room and **Swap Back** returns to Room.
+On camera: the list, each rig with its lights; **Apply** relights the room; the lamp changed in the scene, and the
+footer says the scene's rig was edited since it went in; **＋** saves the change as a rig of its own; **Swap Back**
+returns to Room.
 """
 import os
 
-from qtpy import QtCore
+from qtpy import QtCore, QtWidgets
 
 from demos.maya_host import MayaHost
 from demos.stage import Scenario, Stage
@@ -65,21 +67,40 @@ def s_setup(run):
 
 
 def s_light_rig(run):
+    import maya.cmds as cmds
+
     stage, ui = run.stage, run.state["ui"]
     stage.begin("light_rig", "Light Rigs")
-    stage.say("Light Rigs: the scene's lights saved as named rigs, Room in the scene now")
+    stage.say("Light Rigs: lighting saved as named rigs, swapped in and out of any scene")
     stage.cursor_visible = False
-    stage.wait(1.4)
+    stage.wait(1.2)
     stage.cursor_visible = True
-    stage.say("Pick a rig: the dropdown only shows it")
+    stage.say("The library: every rig with its lights; picking one only shows it")
     run.log("picked", how=stage.pick(ui.cmb000, "Inspection"), now=ui.cmb000.currentText())
     stage.wait(0.8)
-    stage.say("Apply: a work lamp on the unit, the room's fixtures dimmed by its overrides")
+    stage.say("Apply: a work lamp on the unit, and the room's own fixtures dimmed by the rig's overrides")
     stage.click(ui.b000, None, seconds=0.5, hold=0.15)
     stage.settle(0.5)
-    stage.wait(1.8)
+    stage.wait(1.6)
     run.log("applied", rig=run.state["rig"].applied())
-    stage.say("Swap Back returns to the rig Apply replaced, exactly")
+    stage.say("Turn the lamp up in the scene: the panel knows its rig was edited since it went in")
+    lamp = cmds.listRelatives(LAMP["name"], shapes=True)[0]
+    for value in (1.7, 2.1, 2.6, 3.0):
+        cmds.setAttr(lamp + ".intensity", value)
+        MayaHost.idle(0.2, redraw=True)
+        stage.wait(0.25)
+    stage.click(ui.header.buttons["refresh"], None, seconds=0.5, hold=0.1)
+    stage.settle(0.4)
+    stage.wait(1.4)
+    run.log("edited", footer=ui.footer.text() if hasattr(ui.footer, "text") else None)
+    stage.say("＋ saves it as a rig of its own, named and described")
+    save = next(b for b in ui.findChildren(QtWidgets.QAbstractButton) if b.toolTip().startswith("Save the scene's rig"))
+    stage.fill_form({"name": "Inspection Bright", "description": "The work lamp at 3.0"}, log=run.log)
+    stage.click(save, None, seconds=0.5, hold=0.1)
+    stage.settle(0.5)
+    stage.wait(1.2)
+    run.log("saved", names=run.state["rig"].names())
+    stage.say("Swap Back returns to Room, exactly as it was")
     stage.click(ui.b001, None, seconds=0.5, hold=0.15)
     stage.settle(0.5)
     stage.wait(1.6)

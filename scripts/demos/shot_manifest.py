@@ -314,31 +314,6 @@ class Beats:
             watchdog.stop()
 
     @staticmethod
-    def hold_dialog(run, answer, hold):
-        """Hold the next message box up for *hold* seconds, then click *answer* on it."""
-        stage = run.stage
-
-        def handle():
-            box = next((w for w in QtWidgets.QApplication.topLevelWidgets()
-                        if isinstance(w, QtWidgets.QMessageBox) and w.isVisible()), None)
-            if box is None:
-                QtCore.QTimer.singleShot(80, handle)
-                return
-            stage._grabbed = None  # the press that opened it is spent
-            run.log("dialog_held", text=box.text()[:400], buttons=[b.text() for b in box.buttons()],
-                    geometry=[box.x(), box.y(), box.width(), box.height()])
-            stage.add(box)
-            try:
-                stage.settle(0.2)
-                stage.wait(hold)
-                button = next(b for b in box.buttons() if b.text().replace("&", "") == answer)
-                stage.click(button, seconds=0.5, hold=0)
-            finally:
-                stage.windows.remove(box)
-
-        QtCore.QTimer.singleShot(120, handle)
-
-    @staticmethod
     def menu_under(menu, anchor):
         """Stand a cursor-placed menu under *anchor* and keep it open while it is used.
 
@@ -386,7 +361,7 @@ def s_setup(run):
     work = run.work
     # The run's folder the workspace first: the scene's images are copied into its sourceimages as it is built.
     MayaHost.workspace(work)
-    example.build_scene(gasket=False)
+    example.build_scene(gasket=False, look="flat")
     scene = os.path.join(work, "scene", example.NAME + ".ma")
     os.makedirs(os.path.dirname(scene), exist_ok=True)
     cmds.file(rename=scene)
@@ -659,10 +634,8 @@ def s_stays_current(run):
         stage.glide(table.port, spot, 0.4)
         Beats.tip(stage, table.port, spot, 1.5)
     stage.say("Build asks before it moves the shots after it")
-    run._watcher.stop()
-    Beats.hold_dialog(run, "Insert", 1.4)
+    run.hold_dialog("Insert", 1.4)
     stage.click(ui.b003, seconds=0.4, hold=0)
-    run._watcher.start(250)
     Beats.frame_all(run.state["sequencer"])
     stage.say("A02 lands after A01; the later shots move with their keys")
     stage.settle(0.3)

@@ -166,6 +166,53 @@ class ScenarioDialogTest(unittest.TestCase):
 
         self.assertEqual(self._answered("Webxr Preview needs extapps. Install it now?"), QtWidgets.QMessageBox.No)
 
+    def _held(self, opened):
+        """``Scenario.hold_dialog("Fix All", then=[("Bake All", ...)])`` over a stage that reports each box *opened*
+        (``True``: it opened and was answered): the holds asked for, and whether the auto-answer ran during each."""
+        from demos.stage import Scenario
+
+        run = Scenario(self.folder.name, [])
+        calls, outcomes = [], iter(opened)
+
+        class Stage:
+            def hold_dialog(self, answer, hold, log=None, done=None, within=None):
+                calls.append((answer, within, run._watcher.isActive()))
+                done(next(outcomes))
+
+        run.stage = Stage()
+        run._watcher.start(250)
+        run.hold_dialog("Fix All", 2.0, then=[("Bake All", 2.0)])
+        return calls, run._watcher.isActive()
+
+    def test_a_held_chain_holds_each_box_that_follows_then_answers_again(self):
+        """Fix All's plan, then the question an atlas that re-packs whole asks: the second was answered Cancel by the
+        auto-answer while the first was held (2026-11-30)."""
+        calls, resumed = self._held([True, True])
+        self.assertEqual(calls, [("Fix All", None, False), ("Bake All", 4.0, False)])
+        self.assertTrue(resumed)
+
+    def test_a_follow_up_that_never_opens_gives_the_auto_answer_back(self):
+        calls, resumed = self._held([True, False])
+        self.assertEqual([c[0] for c in calls], ["Fix All", "Bake All"])
+        self.assertTrue(resumed)
+
+    def test_a_window_is_kept_inside_the_stage(self):
+        """A form opened over a panel at the stage's top stood above the frame a clip shows (2026-11-30)."""
+        from types import SimpleNamespace
+
+        from qtpy import QtCore, QtWidgets
+
+        from demos.stage import Stage
+
+        window = QtWidgets.QWidget()
+        self.addCleanup(window.deleteLater)
+        window.setGeometry(1100, -100, 400, 300)
+        window.show()
+        stage = SimpleNamespace(rect=QtCore.QRect(40, 40, 1280, 720))
+        Stage.keep_inside(stage, window)
+        frame = window.frameGeometry()
+        self.assertTrue(stage.rect.contains(frame), (frame, stage.rect))
+
 
 class HostOfTest(unittest.TestCase):
     def test_a_scenario_names_its_host(self):

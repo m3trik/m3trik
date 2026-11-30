@@ -281,7 +281,7 @@ def s_setup(run):
     from demos import example
 
     TestSandbox.activate()
-    made = MayaHost.build_example(run.work)
+    made = MayaHost.build_example(run.work, look="flat")
     made["ui"].hide()
     run.log("built", takes=made["takes"], keyed=made["keyed"], shots=made["shots"],
             statuses=[(r.step_id, r.status, [o.name + ":" + o.status for o in r.objects if o.status != "valid"])

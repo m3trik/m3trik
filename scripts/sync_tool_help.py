@@ -12,10 +12,10 @@ help*). A tool is its Slots module's name (an app's ``slots.py``: its folder's).
     python m3trik/scripts/sync_tool_help.py            # write the blocks
     python m3trik/scripts/sync_tool_help.py --check    # exit 1 on a block that differs or cannot be drawn
 
-A repo's guide index (``docs/tools/README.md``) holds ``<!-- help:index -->``: the list of its guides, each by its
-card's title and first sentence, so no hand-kept list goes stale. A package that declares its tools' categories
-(:data:`CATEGORY_TABLES`) gets the whole list there instead: every tool under its category, its guide linked where it
-has one. That list is the one a front-page README links, so no README keeps a tool list of its own.
+A repo's tool list (``docs/tools/README.md``) holds ``<!-- help:index -->``: every tool under its category (the
+package's ``CATEGORIES``, :data:`CATEGORY_TABLES`), each by its card's title and first sentence, its guide linked
+where it has one. It is the one list a front-page README links, so no README keeps a tool list of its own and no
+hand-kept list goes stale.
 
 Each also fails the check, as drift does: a card over :data:`CARD_WORDS` words, a spec that is no literal, a guide its
 panel links that is missing, has no block, is titled otherwise than its card or runs over :data:`GUIDE_LINES` lines;
@@ -40,11 +40,11 @@ GENERIC_MODULES = {"slots", "_slots", "_panel_slots", "header_menu"}
 CARD_WORDS = 150
 #: A guide holds the card, a GIF, what sets the tool apart and links (DOCS_STANDARD's template).
 GUIDE_LINES = 150
-#: A repo's guide index, and the block name that lists its guides.
+#: A repo's tool list, and the block name that fills it.
 INDEX_FILE, INDEX = "docs/tools/README.md", "index"
 #: Where a package declares its tools' categories: ``CATEGORIES``, a literal ``{heading: (row, ...)}`` in the list's
 #: order, beside the tools it names. A row is a tool's name, or ``(tool, title, sentence)`` for a tool whose card is
-#: computed at runtime, so no literal says it. A package that declares none lists its guides alone.
+#: computed at runtime, so no literal says it.
 CATEGORY_TABLES = {"tentacle": "tentacle/tentacle/slots/tools/__init__.py"}
 MARKER = re.compile(r"<!--\s*(/?)\s*help\s*:\s*(.*?)\s*-->")
 GUIDE_URL = re.compile(r"https://github\.com/m3trik/([^/]+)/blob/[^/]+/(.+)")
@@ -145,18 +145,6 @@ def _summary(panel: Panel) -> Tuple[str, str]:
         TooltipFormat.markdown(body=spec.get("title", panel.tool)).strip(),
         TooltipFormat.markdown(body=first).strip(),
     )
-
-
-def index(guide_index: Path, linked: Dict[Path, List[Panel]]) -> str:
-    """The list of the guides under *guide_index*'s folder: ``- [title](guide): its card's first sentence``."""
-    lines = []
-    for guide, owners in linked.items():
-        if guide.parent != guide_index.parent:
-            continue
-        for panel in owners:
-            title, first = _summary(panel)
-            lines.append((title.lower(), f"- [{title}]({guide.name}): {first}"))
-    return "".join(line + "\n" for _, line in sorted(lines))
 
 
 def catalog(guide_index: Path, groups: Dict[str, Sequence], declared: Dict[str, Panel]) -> str:
@@ -283,12 +271,14 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
         table = CATEGORY_TABLES.get(package)
         groups = _declared(workspace / table, "CATEGORIES", {}) if table else {}
         beside = f"{Path(table).parent.as_posix()}/" if table else ""
-        declared = {tool: panel for tool, panel in by_tool.items() if groups and panel.where.startswith(beside)}
+        declared = {tool: panel for tool, panel in by_tool.items() if table and panel.where.startswith(beside)}
 
-        def listed(tool: str, at=guide_index, groups=groups, declared=declared) -> str:
+        def listed(tool: str, at=guide_index, groups=groups, declared=declared, package=package) -> str:
             if tool != INDEX:
                 return card(tool)
-            return catalog(at, groups, declared) if groups else index(at, guides)
+            if not groups:
+                raise ValueError(f"{package} declares no CATEGORIES to list its tools by")
+            return catalog(at, groups, declared)
 
         fill(guide_index, listed)
     for guide, linked in sorted(guides.items()):

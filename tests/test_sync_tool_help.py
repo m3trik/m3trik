@@ -85,12 +85,13 @@ class SyncToolHelpTest(unittest.TestCase):
         self.assertTrue(any("names no panel" in line for line in failing), failing)
         self.assertTrue(any("span" in line for line in failing), failing)
 
-    def test_the_repos_guide_index_lists_each_guide_by_its_card(self):
+    def test_a_tool_list_needs_its_packages_categories(self):
+        """The list is every tool by category, so one whose package declares none cannot be drawn."""
         index = self.guide.parent / "README.md"
-        index.write_text("# Tool guides\n\n<!-- help:index -->\n<!-- /help:index -->\n")
-        wanted = sth.plan(self.root)[0]
-        self.assertIn("- [Light Rigs](light_rig.md): Saves a scene's lights as a **rig** in its rig group.\n",
-                      wanted[index])
+        index.write_text("# Tools\n\n<!-- help:index -->\n<!-- /help:index -->\n")
+        wanted, failing, _ = sth.plan(self.root)
+        self.assertNotIn(index, wanted)
+        self.assertTrue(any("declares no CATEGORIES" in line for line in failing), failing)
 
     def _categorized(self, table: str) -> Path:
         """A second panel with no guide, the package's category *table*, and an empty index; the index's path."""

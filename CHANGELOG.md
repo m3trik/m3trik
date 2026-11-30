@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-11-29 -- The guide index is the whole tool list where a package declares its categories (`scripts/sync_tool_help.py` new `catalog`, `CATEGORY_TABLES`; `docs/DOCS_STANDARD.md`).** A package's `CATEGORIES` table (tentacle's, beside its tools) turns `<!-- help:index -->` from the list of guides into every tool under its category, by its card's title and first sentence, its guide linked where it has one; a tool whose card is computed gives its title and sentence in its row. The check fails for a tool in no category, named twice or naming no panel, so a front-page README links one list and keeps none. A package with no table lists its guides as before.
+  - Test(s): `tests/test_sync_tool_help.py` new `test_a_package_with_categories_lists_every_tool_under_its_heading`, `test_a_category_table_that_disagrees_with_the_panels_fails_the_check` (red first); 8 passed; `--check` passes on the workspace.
+
 - **2026-11-29 -- `docs/HEADER_HELP_INVENTORY.md` parked in the workspace archive (removed here; a copy in `.archive/m3trik_docs/`).** It was the plan for moving the panels' help into the header's `?`; every panel now declares its help as `HELP_SPEC` and the rule is CODE_STANDARD section 15 and DOCS_STANDARD's *A tool guide shares its panel's help*, so the report goes as DOCS_STANDARD asks of one acted on. Older CHANGELOG lines still link it, as they may.
   - Test(s): `check_docs.py --workspace .` passes.
 

@@ -43,7 +43,7 @@ These are emitted by tooling; the sweep never lints them (but links *from* them 
 | `m3trik/docs/workspace_repo_inventory.md` | `m3trik/scripts/generate_workspace_inventory.py` |
 | `server/docs/README.md` | `server/tests/run-tests.ps1 -UpdateReadme` (templates: `ReadmeTemplates.ps1`) |
 | `<!-- diagram:<name> -->` blocks in any README; `m3trik/docs/diagrams/*.svg` | `m3trik/scripts/generate_readme_diagrams.py` (`--check` in CI) |
-| `<!-- help:<tool> -->` blocks in a tool guide; `<!-- help:index -->` in a repo's `docs/tools/README.md` | `m3trik/scripts/sync_tool_help.py`, from each panel's `HELP_SPEC` (`--check` in CI) |
+| `<!-- help:<tool> -->` blocks in a tool guide; `<!-- help:index -->` in a repo's `docs/tools/README.md` (its guides; where the package declares `CATEGORIES`, every tool by category: the one tool list a front page links) | `m3trik/scripts/sync_tool_help.py`, from each panel's `HELP_SPEC` (`--check` in CI) |
 
 **Diagrams.** A README picture of how parts relate is a generated diagram: place a `<!-- diagram:<name> -->` marker pair and run the generator, which draws it from the declared facts (the ecosystem from `workspace.json` and the pyprojects, a flow from its `FLOWS`) as light and dark SVGs. Never Mermaid or a hand-drawn image in a README that ships to PyPI: PyPI shows Mermaid as code, and a drawing drifts. Mermaid stays fine in a doc only GitHub renders.
 

@@ -13,10 +13,13 @@ help*). A tool is its Slots module's name (an app's ``slots.py``: its folder's).
     python m3trik/scripts/sync_tool_help.py --check    # exit 1 on a block that differs or cannot be drawn
 
 A repo's guide index (``docs/tools/README.md``) holds ``<!-- help:index -->``: the list of its guides, each by its
-card's title and first sentence, so no hand-kept list goes stale.
+card's title and first sentence, so no hand-kept list goes stale. A package that declares its tools' categories
+(:data:`CATEGORY_TABLES`) gets the whole list there instead: every tool under its category, its guide linked where it
+has one. That list is the one a front-page README links, so no README keeps a tool list of its own.
 
 Each also fails the check, as drift does: a card over :data:`CARD_WORDS` words, a spec that is no literal, a guide its
-panel links that is missing, has no block, is titled otherwise than its card or runs over :data:`GUIDE_LINES` lines.
+panel links that is missing, has no block, is titled otherwise than its card or runs over :data:`GUIDE_LINES` lines;
+and a category table that disagrees with the panels (a tool in no category, named twice, or naming no panel).
 Only said: a panel with no guide (most have none; their card is their help).
 """
 import argparse
@@ -39,6 +42,10 @@ CARD_WORDS = 150
 GUIDE_LINES = 150
 #: A repo's guide index, and the block name that lists its guides.
 INDEX_FILE, INDEX = "docs/tools/README.md", "index"
+#: Where a package declares its tools' categories: ``CATEGORIES``, a literal ``{heading: (row, ...)}`` in the list's
+#: order, beside the tools it names. A row is a tool's name, or ``(tool, title, sentence)`` for a tool whose card is
+#: computed at runtime, so no literal says it. A package that declares none lists its guides alone.
+CATEGORY_TABLES = {"tentacle": "tentacle/tentacle/slots/tools/__init__.py"}
 MARKER = re.compile(r"<!--\s*(/?)\s*help\s*:\s*(.*?)\s*-->")
 GUIDE_URL = re.compile(r"https://github\.com/m3trik/([^/]+)/blob/[^/]+/(.+)")
 GENERATED = "<!-- Generated from the panel's HELP_SPEC by m3trik/scripts/sync_tool_help.py: change the panel, never this block. -->"
@@ -56,15 +63,19 @@ class Panel:
     problem: str = ""
 
 
+def _declared(module: Path, name: str, default):
+    """The literal *module* assigns to *name* at its top level (*default* where it declares none)."""
+    if not module.is_file():
+        return default
+    for node in ast.parse(module.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == name for t in node.targets):
+            return ast.literal_eval(node.value)
+    return default
+
+
 def _base_url(workspace: Path, package: str, folder: str) -> str:
     """*package*'s ``DOCS_BASE_URL``, read from its ``__init__`` ("" where it declares none)."""
-    init = workspace / folder / "__init__.py"
-    if not init.is_file():
-        return ""
-    for node in ast.parse(init.read_text(encoding="utf-8")).body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "DOCS_BASE_URL" for t in node.targets):
-            return ast.literal_eval(node.value)
-    return ""
+    return _declared(workspace / folder / "__init__.py", "DOCS_BASE_URL", "")
 
 
 def _url(node: ast.AST, base: str) -> str:
@@ -124,20 +135,64 @@ def markdown(panel: Panel) -> str:
     return TooltipFormat.markdown(**spec)
 
 
-def index(guide_index: Path, linked: Dict[Path, List[Panel]]) -> str:
-    """The list of the guides under *guide_index*'s folder: ``- [title](guide): its card's first sentence``."""
+def _summary(panel: Panel) -> Tuple[str, str]:
+    """*panel*'s card as a list says it: ``(its title, its first sentence)``, as markdown."""
     from pythontk import TooltipFormat
 
+    spec = TooltipFormat.fill(panel.spec, panel.terms)
+    first = re.split(r"(?<=[.!?])\s", spec.get("body", "").strip(), maxsplit=1)[0]
+    return (
+        TooltipFormat.markdown(body=spec.get("title", panel.tool)).strip(),
+        TooltipFormat.markdown(body=first).strip(),
+    )
+
+
+def index(guide_index: Path, linked: Dict[Path, List[Panel]]) -> str:
+    """The list of the guides under *guide_index*'s folder: ``- [title](guide): its card's first sentence``."""
     lines = []
     for guide, owners in linked.items():
         if guide.parent != guide_index.parent:
             continue
         for panel in owners:
-            spec = TooltipFormat.fill(panel.spec, panel.terms)
-            first = re.split(r"(?<=[.!?])\s", spec.get("body", "").strip(), maxsplit=1)[0]
-            title = TooltipFormat.markdown(body=spec.get("title", panel.tool)).strip()
-            lines.append((title.lower(), f"- [{title}]({guide.name}): {TooltipFormat.markdown(body=first).strip()}"))
+            title, first = _summary(panel)
+            lines.append((title.lower(), f"- [{title}]({guide.name}): {first}"))
     return "".join(line + "\n" for _, line in sorted(lines))
+
+
+def catalog(guide_index: Path, groups: Dict[str, Sequence], declared: Dict[str, Panel]) -> str:
+    """Every tool under its category: *groups* is the package's ``CATEGORIES``, *declared* its panels by tool.
+
+    A tool with a guide beside *guide_index* is linked to it; one without is named in bold. Raises ``ValueError``
+    naming every way the table and the panels disagree, so a tool cannot go unlisted.
+    """
+    from pythontk import TooltipFormat
+
+    sections, seen, problems = [], [], []
+    for heading, rows in groups.items():
+        lines = []
+        for row in rows:
+            tool = row if isinstance(row, str) else row[0]
+            seen.append(tool)
+            panel = declared.get(tool)
+            if isinstance(row, str):
+                if panel is None or panel.spec is None:
+                    problems.append(f"{tool}: no panel declares a card of that name")
+                    continue
+                title, first = _summary(panel)
+            elif panel is not None:
+                problems.append(f"{tool}: its panel declares its card, so its row is its name alone")
+                continue
+            else:  # written as a card is: the same tags, drawn as markdown
+                title, first = (TooltipFormat.markdown(body=text).strip() for text in row[1:])
+            guide = panel.guide if panel and panel.guide and panel.guide.is_file() else None
+            name = f"[{title}]({guide.name})" if guide and guide.parent == guide_index.parent else f"**{title}**"
+            lines.append(f"- {name}: {first}\n")
+        sections.append(f"## {heading}\n\n" + "".join(lines))
+    problems += [f"{tool}: named more than once" for tool in sorted({t for t in seen if seen.count(t) > 1})]
+    problems += [f"{tool}: in no category" for tool in sorted(set(declared) - set(seen))]
+    if problems:
+        raise ValueError("its categories and its panels disagree: " + "; ".join(problems))
+    return "\n".join(sections)
 
 
 def blocks(text: str, where: str) -> List[Tuple[int, int, str]]:
@@ -223,8 +278,19 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
 
     for package, folder in PANEL_ROOTS:
         guide_index = workspace / folder.split("/")[0] / INDEX_FILE
-        if guide_index.is_file():
-            fill(guide_index, lambda tool, at=guide_index: index(at, guides) if tool == INDEX else card(tool))
+        if not guide_index.is_file():
+            continue
+        table = CATEGORY_TABLES.get(package)
+        groups = _declared(workspace / table, "CATEGORIES", {}) if table else {}
+        beside = f"{Path(table).parent.as_posix()}/" if table else ""
+        declared = {tool: panel for tool, panel in by_tool.items() if groups and panel.where.startswith(beside)}
+
+        def listed(tool: str, at=guide_index, groups=groups, declared=declared) -> str:
+            if tool != INDEX:
+                return card(tool)
+            return catalog(at, groups, declared) if groups else index(at, guides)
+
+        fill(guide_index, listed)
     for guide, linked in sorted(guides.items()):
         where = guide.relative_to(workspace).as_posix()
         text, named = fill(guide, card)

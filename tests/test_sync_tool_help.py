@@ -92,6 +92,50 @@ class SyncToolHelpTest(unittest.TestCase):
         self.assertIn("- [Light Rigs](light_rig.md): Saves a scene's lights as a **rig** in its rig group.\n",
                       wanted[index])
 
+    def _categorized(self, table: str) -> Path:
+        """A second panel with no guide, the package's category *table*, and an empty index; the index's path."""
+        tools = self.panel.parent
+        second = PANEL.replace("LightRigSlots", "TubeRigSlots").replace("Light Rigs", "Tube Rig")
+        (tools / "tube_rig.py").write_text(second.replace('    DOCS_URL = DOCS_BASE_URL + "docs/tools/light_rig.md"\n', ""))
+        (tools / "__init__.py").write_text(table)
+        index = self.guide.parent / "README.md"
+        index.write_text("# Tools\n\n<!-- help:index -->\n<!-- /help:index -->\n")
+        return index
+
+    def test_a_package_with_categories_lists_every_tool_under_its_heading(self):
+        """The whole list, never the guides alone: each tool by its card under its category, in the table's order,
+        its guide linked where it has one, and a tool whose card is computed by its row's own title and sentence."""
+        index = self._categorized(
+            "CATEGORIES = {\n"
+            '    "Rigging": ("tube_rig",),\n'
+            '    "Lighting": (("dcc_bridge", "DCC Bridge", "Sends the selection to the <b>other</b> DCC."), "light_rig"),\n'
+            "}\n"
+        )
+        wanted, failing, _ = sth.plan(self.root)
+        self.assertEqual(failing, [])
+        self.assertIn(
+            "## Rigging\n\n"
+            "- **Tube Rig**: Saves a scene's lights as a **rig** in its rig group.\n\n"
+            "## Lighting\n\n"
+            "- **DCC Bridge**: Sends the selection to the **other** DCC.\n"
+            "- [Light Rigs](light_rig.md): Saves a scene's lights as a **rig** in its rig group.\n"
+            "<!-- /help:index -->",
+            wanted[index],
+        )
+
+    def test_a_category_table_that_disagrees_with_the_panels_fails_the_check(self):
+        """A tool left out of the list is the drift this guards: a new panel must take a category to pass."""
+        self._categorized(
+            "CATEGORIES = {\n"
+            '    "Lighting": ("light_rig", "light_rig", "gone", ("light_rig", "Light Rigs", "Said twice.")),\n'
+            "}\n"
+        )
+        failing = " | ".join(sth.plan(self.root)[1])
+        self.assertIn("tube_rig: in no category", failing)
+        self.assertIn("light_rig: named more than once", failing)
+        self.assertIn("gone: no panel declares a card of that name", failing)
+        self.assertIn("light_rig: its panel declares its card", failing)
+
     def test_a_card_over_a_glance_fails_the_check(self):
         """Every card is a glance since 2026-11-29: one grown past it fails, where it was only said."""
         self.assertFalse(any("words" in line for line in sth.plan(self.root)[1]))

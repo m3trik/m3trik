@@ -156,6 +156,7 @@ class SyncToolHelpTest(unittest.TestCase):
             '    "Lighting": (("dcc_bridge", "DCC Bridge", "Sends the selection to the <b>other</b> DCC."), "light_rig"),\n'
             "}\n"
         )
+        (self.panel.parent / "dcc_bridge.py").write_text("class DccBridgeSlots:\n    pass\n")
         wanted, failing, _ = sth.plan(self.root)
         self.assertEqual(failing, [])
         self.assertIn(
@@ -180,6 +181,48 @@ class SyncToolHelpTest(unittest.TestCase):
         self.assertIn("light_rig: named more than once", failing)
         self.assertIn("gone: no panel declares a card of that name", failing)
         self.assertIn("light_rig: its panel declares its card", failing)
+
+    def test_a_package_with_categories_fails_without_its_tool_list(self):
+        """Bug: the category gate ran only inside the list's block, so a README without one, or no README, let a
+        tool in no category pass. Fixed: 2026-11-29."""
+        index = self._categorized('CATEGORIES = {"Lighting": ("light_rig",)}\n')
+        for text in ("# Tools\n", None):
+            if text is None:
+                index.unlink()
+            else:
+                index.write_text(text)
+            with self.subTest(index="missing" if text is None else "no block"):
+                failing = " | ".join(sth.plan(self.root)[1])
+                self.assertIn("declares CATEGORIES", failing)
+
+    def test_a_computed_cards_row_names_a_panel_module(self):
+        """Bug: a ``(tool, title, sentence)`` row was never checked against a panel, so it outlived its tool.
+        Fixed: 2026-11-29. Its module must exist beside the table, as ``dcc_bridge.py`` does."""
+        table = 'CATEGORIES = {"Lighting": (("dcc_bridge", "DCC Bridge", "Sends."), "light_rig", "tube_rig")}\n'
+        self._categorized(table)
+        self.assertIn("dcc_bridge: no panel module", " | ".join(sth.plan(self.root)[1]))
+        (self.panel.parent / "dcc_bridge.py").write_text("class DccBridgeSlots:\n    pass\n")
+        self.assertEqual(sth.plan(self.root)[1], [])
+
+    def test_a_row_or_card_it_cannot_draw_is_named_never_a_crash(self):
+        """Bug: a spec key ``fmt`` lacks raised an uncaught TypeError, a row of the wrong length an unpacking error,
+        and a list line's error named no tool. Fixed: 2026-11-29."""
+        self._categorized('CATEGORIES = {"Lighting": (("dcc_bridge", "DCC Bridge"), "light_rig", "tube_rig")}\n')
+        (self.panel.parent / "dcc_bridge.py").write_text("class DccBridgeSlots:\n    pass\n")
+        self.panel.write_text(PANEL.replace('"title": "Light Rigs",', '"title": "Light Rigs", "bogus": "y",'))
+        failing = " | ".join(sth.plan(self.root)[1])
+        self.assertIn("light_rig: ", failing)
+        self.assertIn("bogus", failing)
+        self.assertIn("dcc_bridge: a computed card's row is (tool, title, sentence)", failing)
+
+    def test_a_list_line_ends_at_the_first_sentence_outside_a_tag(self):
+        """Bug: the cut split inside a tag (``Run <b>pack. now</b>`` wrote ``Run **pack.``). Fixed: 2026-11-29."""
+        self.panel.write_text(PANEL.replace(
+            "Saves a scene's lights as a <b>rig</b> in its {group}.",
+            "Run <b>pack. now</b> first. Then more.",
+        ))
+        index = self._categorized('CATEGORIES = {"Lighting": ("light_rig", "tube_rig")}\n')
+        self.assertIn("- [Light Rigs](light_rig.md): Run **pack. now** first.\n", sth.plan(self.root)[0][index])
 
     def test_a_card_over_a_glance_fails_the_check(self):
         """Every card is a glance since 2026-11-29: one grown past it fails, where it was only said."""

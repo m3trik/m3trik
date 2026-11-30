@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-11-29 -- The tool-list check holds in every case it names (`scripts/sync_tool_help.py`).** A package that declares CATEGORIES fails without its list (the gate ran only inside the list's block, so a README without one let a tool in no category pass); a computed card's row must name a panel module beside the table and have three items; a spec key `fmt` lacks is named, not a crash; a list line ends at the first sentence outside a tag.
+  - Test(s): `tests/test_sync_tool_help.py` four new tests (red first); the module, 15 passed; `--check` passes on the workspace.
+
 - **2026-11-29 -- The docs standard names each repo's front door as it now is (`docs/DOCS_STANDARD.md`, *Per-repo shape*).** uitk's two landings are the same page; extapps' front page is its root `README.md`, which its `readme` setting names, and its `docs/README.md` is the usage guide.
   - Test(s): docs only; `check_docs.py --workspace .` passes.
 

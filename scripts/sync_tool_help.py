@@ -136,23 +136,41 @@ def markdown(panel: Panel) -> str:
     return TooltipFormat.markdown(**spec)
 
 
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s")
+_TAG = re.compile(r"<(/?)([a-zA-Z]+)[^>]*>")
+
+
+def _first_sentence(body: str) -> str:
+    """*body* up to its first sentence end outside a tag (a period inside ``<b>...</b>`` ends nothing)."""
+    body = body.strip()
+    for end in _SENTENCE_END.finditer(body):
+        head = body[: end.start()]
+        tags = [tag for tag in _TAG.finditer(head) if tag.group(2).lower() != "br"]
+        if sum(-1 if tag.group(1) else 1 for tag in tags) == 0:
+            return head
+    return body
+
+
 def _summary(panel: Panel) -> Tuple[str, str]:
     """*panel*'s card as a list says it: ``(its title, its first sentence)``, as markdown."""
     from pythontk import TooltipFormat
 
     spec = TooltipFormat.fill(panel.spec, panel.terms)
-    first = re.split(r"(?<=[.!?])\s", spec.get("body", "").strip(), maxsplit=1)[0]
+    first = _first_sentence(spec.get("body", ""))
     return (
         TooltipFormat.markdown(body=spec.get("title", panel.tool)).strip(),
         TooltipFormat.markdown(body=first).strip(),
     )
 
 
-def catalog(guide_index: Path, groups: Dict[str, Sequence], declared: Dict[str, Panel]) -> str:
-    """Every tool under its category: *groups* is the package's ``CATEGORIES``, *declared* its panels by tool.
+def catalog(
+    guide_index: Path, groups: Dict[str, Sequence], declared: Dict[str, Panel], modules: Sequence[str] = ()
+) -> str:
+    """Every tool under its category: *groups* is the package's ``CATEGORIES``, *declared* its panels by tool,
+    *modules* the Slots modules beside the table (a computed card's row must name one).
 
     A tool with a guide beside *guide_index* is linked to it; one without is named in bold. Raises ``ValueError``
-    naming every way the table and the panels disagree, so a tool cannot go unlisted.
+    naming every way the table and the panels disagree, so a tool cannot go unlisted, and every row it cannot draw.
     """
     from pythontk import TooltipFormat
 
@@ -160,19 +178,29 @@ def catalog(guide_index: Path, groups: Dict[str, Sequence], declared: Dict[str, 
     for heading, rows in groups.items():
         lines = []
         for row in rows:
-            tool = row if isinstance(row, str) else row[0]
+            tool = row if isinstance(row, str) else (row[0] if row else "?")
             seen.append(tool)
             panel = declared.get(tool)
-            if isinstance(row, str):
-                if panel is None or panel.spec is None:
-                    problems.append(f"{tool}: no panel declares a card of that name")
+            try:
+                if isinstance(row, str):
+                    if panel is None or panel.spec is None:
+                        problems.append(f"{tool}: no panel declares a card of that name")
+                        continue
+                    title, first = _summary(panel)
+                elif panel is not None:
+                    problems.append(f"{tool}: its panel declares its card, so its row is its name alone")
                     continue
-                title, first = _summary(panel)
-            elif panel is not None:
-                problems.append(f"{tool}: its panel declares its card, so its row is its name alone")
+                elif len(row) != 3:
+                    problems.append(f"{tool}: a computed card's row is (tool, title, sentence), not {len(row)} items")
+                    continue
+                elif tool not in modules:
+                    problems.append(f"{tool}: no panel module of that name beside the table")
+                    continue
+                else:  # written as a card is: the same tags, drawn as markdown
+                    title, first = (TooltipFormat.markdown(body=text).strip() for text in row[1:])
+            except (TypeError, ValueError) as error:
+                problems.append(f"{tool}: {error}")
                 continue
-            else:  # written as a card is: the same tags, drawn as markdown
-                title, first = (TooltipFormat.markdown(body=text).strip() for text in row[1:])
             guide = panel.guide if panel and panel.guide and panel.guide.is_file() else None
             name = f"[{title}]({guide.name})" if guide and guide.parent == guide_index.parent else f"**{title}**"
             lines.append(f"- {name}: {first}\n")
@@ -224,9 +252,12 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
             continue
         try:
             markdown(panel)  # every card stays one a guide can share, whether one does yet or not
-        except ValueError as error:
+        except (TypeError, ValueError) as error:  # a key fmt lacks is a TypeError, as Header refuses it
             failing.append(f"{panel.where}: {panel.tool}: {error}")
-        words = len(TooltipFormat._visible_text(TooltipFormat.fmt(**panel.spec)).split())
+        try:
+            words = len(TooltipFormat._visible_text(TooltipFormat.fmt(**panel.spec)).split())
+        except TypeError:  # a key fmt lacks: named just above
+            words = 0
         if words > CARD_WORDS:  # every card is a glance (2026-11-29): a card grown past one fails
             failing.append(f"{panel.where}: {panel.tool}: its card is {words} words (a glance: {CARD_WORDS} at most)")
         if panel.guide is None and panel.docs_url is not None:
@@ -251,7 +282,7 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
         for start, end, tool in pairs:
             try:
                 body = body_of(tool)
-            except ValueError as error:
+            except (TypeError, ValueError) as error:
                 failing.append(f"{where}: <!-- help:{tool} -->: {error}")
                 continue
             new += [text[cursor:start], f"<!-- help:{tool} -->\n{GENERATED}\n\n{body}<!-- /help:{tool} -->"]
@@ -269,21 +300,26 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
 
     for package, folder in PANEL_ROOTS:
         guide_index = workspace / folder.split("/")[0] / INDEX_FILE
-        if not guide_index.is_file():
-            continue
         table = CATEGORY_TABLES.get(package)
         groups = _declared(workspace / table, "CATEGORIES", {}) if table else {}
         beside = f"{Path(table).parent.as_posix()}/" if table else ""
         declared = {tool: panel for tool, panel in by_tool.items() if table and panel.where.startswith(beside)}
+        modules = sorted(p.stem for p in (workspace / table).parent.glob("*.py") if p.stem != "__init__") if table else []
+        if not guide_index.is_file():
+            if groups:  # the list is where the categories are checked: without it, nothing would be
+                failing.append(f"{package} declares CATEGORIES, and {INDEX_FILE} holding its list is missing")
+            continue
 
-        def listed(tool: str, at=guide_index, groups=groups, declared=declared, package=package) -> str:
+        def listed(tool: str, at=guide_index, groups=groups, declared=declared, package=package, modules=modules) -> str:
             if tool != INDEX:
                 return card(tool)
             if not groups:
                 raise ValueError(f"{package} declares no CATEGORIES to list its tools by")
-            return catalog(at, groups, declared)
+            return catalog(at, groups, declared, modules)
 
-        fill(guide_index, listed)
+        _, filled = fill(guide_index, listed)
+        if groups and INDEX not in filled:
+            failing.append(f"{package} declares CATEGORIES, and {INDEX_FILE} has no <!-- help:{INDEX} --> list")
     for guide, linked in sorted(guides.items()):
         where = guide.relative_to(workspace).as_posix()
         text, named = fill(guide, card)

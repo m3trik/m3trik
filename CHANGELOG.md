@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-11-29 -- A help card over 150 words fails the tool-help check (`scripts/sync_tool_help.py` `plan`; `docs/DOCS_STANDARD.md`, *A tool guide shares its panel's help*).** Every card the check reads is a glance now (the last 31 trimmed today), so one grown past it fails `--check` in CI, as drift does, where it was only said.
+  - Test(s): `tests/test_sync_tool_help.py` new `test_a_card_over_a_glance_fails_the_check` (red first); 6 passed; `--check` passes on the workspace.
+
 - **2026-11-29 -- The WebXR Preview demo; the example's lights carry Arnold's exposure (new `scripts/demos/webxr_preview.py`; `demos/example.py` `_Lights.ARNOLD_STOPS`; `demos/maya_host.py` new `MayaHost.app`; `demos/page_view.py` new `PageView.route_browser`, `drag`).** The panel opened from Maya as tentacle opens it, the room (its lightmaps baked off camera) pushed to the page, orbited, then its door opened in Maya and pushed again, the open page swapping to it. The fixtures' spots get 3 stops of Arnold exposure in the example itself, not in one demo: the viewport and the FBX read the intensity alone. The page's routing and orbit are `PageView`'s, which both page demos call.
   - Test(s): affected, 101 passed (81 subtests) and the Unity end-to-end 7; recorded with no step error, its frames judged.
 

@@ -15,9 +15,9 @@ help*). A tool is its Slots module's name (an app's ``slots.py``: its folder's).
 A repo's guide index (``docs/tools/README.md``) holds ``<!-- help:index -->``: the list of its guides, each by its
 card's title and first sentence, so no hand-kept list goes stale.
 
-Reported, not yet failing (the guides move to the template one by one): a spec that is no literal, a panel with no
-guide or a guide with no block, a guide whose title is not its card's, a card over :data:`CARD_WORDS` words, a
-guide over :data:`GUIDE_LINES` lines.
+A card over :data:`CARD_WORDS` words fails the check as drift does. Reported, not yet failing (the guides move to the
+template one by one): a spec that is no literal, a panel with no guide or a guide with no block, a guide whose title is
+not its card's, a guide over :data:`GUIDE_LINES` lines.
 """
 import argparse
 import ast
@@ -183,8 +183,8 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
         except ValueError as error:
             reported.append(f"{panel.where}: {panel.tool}: {error}")
         words = len(TooltipFormat._visible_text(TooltipFormat.fmt(**panel.spec)).split())
-        if words > CARD_WORDS:
-            reported.append(f"{panel.where}: {panel.tool}: its card is {words} words (a glance: {CARD_WORDS} at most)")
+        if words > CARD_WORDS:  # every card is a glance (2026-11-29): a card grown past one fails
+            failing.append(f"{panel.where}: {panel.tool}: its card is {words} words (a glance: {CARD_WORDS} at most)")
         if panel.guide is None:
             reported.append(f"{panel.where}: {panel.tool}: no DOCS_URL in its package's repo")
         elif not panel.guide.is_file():

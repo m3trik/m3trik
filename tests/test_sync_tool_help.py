@@ -92,6 +92,14 @@ class SyncToolHelpTest(unittest.TestCase):
         self.assertIn("- [Light Rigs](light_rig.md): Saves a scene's lights as a **rig** in its rig group.\n",
                       wanted[index])
 
+    def test_a_card_over_a_glance_fails_the_check(self):
+        """Every card is a glance since 2026-11-29: one grown past it fails, where it was only said."""
+        self.assertFalse(any("words" in line for line in sth.plan(self.root)[1]))
+        long = " ".join(["word"] * (sth.CARD_WORDS + 1))
+        self.panel.write_text(PANEL.replace('"Pick a rig."', '"%s"' % long))
+        failing = sth.plan(self.root)[1]
+        self.assertTrue(any("its card is" in line and "words" in line for line in failing), failing)
+
     def test_a_guide_titled_otherwise_than_its_card_is_said(self):
         self.guide.write_text(GUIDE.replace("# Light Rigs", "# Light rigs: swap and restore"))
         reported = sth.plan(self.root)[2]

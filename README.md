@@ -22,7 +22,7 @@
 
 ## How it's built
 
-Every unit, from the workspace down to a single class, has the same shape: one purpose, a small public surface, a host-free core with a thin adapter for each host, and checks that hold its rules. Everything below follows from that.
+Every unit, from the workspace down to a single class, has the same shape: one purpose, a small public surface, host-free logic under a thin adapter for each host, parts that depend only downward, and a check for each rule. Everything below follows from it.
 
 ### One API behind every caller
 
@@ -33,41 +33,43 @@ Every unit, from the workspace down to a single class, has the same shape: one p
 </p>
 <!-- /diagram:one-api -->
 
-Every operation is a public library function that panels only call, so anything an artist can do, a script, a test or an AI agent can do too.
+Every operation is a public library function, and a panel only calls it: CI rejects a panel that imports Maya or Blender itself.
 
-- **The whole API, searchable.** `api.search` finds any public function or class across the packages, C# included, with its signature, its docs and its host. It reads the source and imports nothing.
-- **Built for AI agents.** The search, a console in each host and the codebase's own upkeep are served over MCP and the command line. An agent's calls run in a Maya, Blender or Unity instance launched for it, never in a session a person has open.
+- **The whole API, searchable.** `api.search` finds any public function or class across the packages, C# included, with its signature, its docs and its host. It answers from a bare copy of the source, with nothing installed.
 - **Plan, then apply.** An operation that changes anything returns its plan from one MCP server and makes the change on a second, so a client can allow every plan and still ask before each change. A result lists what changed, and a problem can name the call that fixes it.
-- **Yours too.** `pip install "pythontk[mcp]" mayatk` and two `claude mcp add` lines give your agent the same tools in any project.
+- **In any project.** `pip install "pythontk[mcp]" mayatk` and two `claude mcp add` lines give your own agent the search, and a console in each host whose library is installed ([setup](docs/AGENT_INSTRUCTIONS.md#elsewhere)).
 
 ### One toolset, two hosts
 
-- **Mirrored by name and behavior.** mayatk and blendertk expose the same operations under the same names, so tentacle's menus and every one of its tool panels are shared. A control one host can't support is hidden there, never left as a dead button, and CI fails when a shared panel calls anything one library lacks ([the scorecard](https://github.com/m3trik/tentacle/blob/main/docs/PARITY_AUDIT.md)).
-- **Name it, and it connects.** uitk turns a Qt Designer file and a Python class into a working tool: each widget calls the method that shares its name, its state persists and the theme applies, with no glue code.
-- **Hosts are adapters.** Whatever a host does differently sits behind a small adapter with a plain-Python default, so shared logic runs and is tested with no DCC, and tentacle needs one launcher with no per-host fork.
+- **Mirrored by name and behavior.** mayatk and blendertk expose the same operations under the same names, so tentacle's menus and all 49 of its tool panels are shared. A control one host can't support is hidden there, never left as a dead button, and CI fails when a shared panel calls anything one library lacks ([the scorecard](https://github.com/m3trik/tentacle/blob/main/docs/PARITY_AUDIT.md)). Before the mirror, each host kept its own copy of a panel, and the copies had drifted apart in 87 functions.
+- **Written once, tested without a DCC.** Logic both hosts need lives in pythontk, and what a host does differently sits behind a small adapter with a plain-Python default. It is tested with no DCC running, and writing it twice fails the build.
 
 ### One contract, every runtime
 
-- **Declared once, generated everywhere.** Scene records are declared in pythontk and read by Maya, Blender, Unity and the WebXR viewer, whose C# and JavaScript types are generated from that declaration and held to it in CI.
+- **Declared once, generated everywhere.** The records an export carries are declared in pythontk. Maya and Blender write them; Unity and the WebXR viewer read them through C# and JavaScript types generated from that declaration and held to it in CI.
 - **Every port held to its reference.** A model that also runs in C# or JavaScript must reproduce cases its Python reference generates at test time, so no port is measured against a stale copy. The height-field shadow shader is one GLSL source for every engine.
 - **Plug-and-play export.** A deliverable is the authored scene written by a stock exporter in an open format, with glTF output tested against the Khronos reference validator. Previews only layer over authored values, and saved fingerprints fail any refactor that changes an export.
 
+### New work lands as an addition
+
+- **Names do the wiring.** uitk turns a Qt Designer file and a Python class into a working tool: each widget calls the method that shares its name, and its state persists, with no glue code.
+- **Registered, never wired in.** A standalone app is one entry-point line, and tentacle's menus open it by name. A texture-map type, a scene record and an agent operation are each one registration, added without editing the code that loads it.
+- **The general tool, configured by data.** A tool answers the general problem, and the job that prompted it arrives as data. The Shot Manifest builds shots from a spreadsheet, and the columns and words a sheet may use are a template file: a new sheet format is a new template, not a new tool.
+
 ### A design that enforces itself
 
-- **Dependencies point one way.** Each package declares the order of its parts, and CI fails any new import, or even a name, that reaches up a layer; older exceptions are frozen and worked down. No library imports a product, and importing a library loads only its declarations, which its tests prove in a fresh interpreter.
-- **Written once.** Logic both hosts share lives in pythontk behind a small adapter each host implements, and CI fails when the same logic is written twice.
-- **Every check actually runs.** A test fails if any check script is wired to nothing: no CI job, release step or scheduled task.
-- **Workarounds with an expiry.** A patch to code we don't own carries a probe that reproduces the bug, so the upstream fix fails a test naming the patch to delete.
-- **Names that say where they went.** A moved name's error gives its new home, even under `from package import name`, and a deprecation carries a version and a date that CI enforces.
-- **Tested where it counts.** More than 30,000 tests run across the packages, and every bug gets a failing test before its fix. A change runs only the tests it reaches, C# ports included.
-- **Releases that prove themselves.** The release script measures each API change against the published version and refuses a removal shipped as a patch. It publishes only code with a review and a full test run recorded against that exact source tree, and it stops at the source-line ceiling, so growth is a deliberate decision.
+- **Dependencies point one way.** No library imports a product, and pythontk needs no Qt and no DCC, so each library is useful without the ones above it. Each package declares the order of its parts, and the build refuses new code that imports, or even names, a part above its own.
+- **Names are contracts.** The names a scene, a preset or a panel's settings store are public API: a renamed or merged panel carries its users' values with it, and a stored name that would stop loading fails a check. A public name that moves raises an error giving its new home, and a deprecation carries a version and a date that CI enforces.
+- **Rules are checks.** The structural rules are scripts that fail the build, and a test fails if one of those scripts is run by no CI job, release step or scheduled task. A patch to code we don't own carries a probe that reproduces the bug, so the upstream fix fails a test naming the patch to delete.
+- **Test-driven.** Every bug is reproduced as a failing test before it is fixed, and the test stays. More than 35,000 tests run across the packages, inside Maya and Blender where the code runs there; a change runs only the tests it reaches, C# ports included.
+- **Releases gated on evidence.** The release script compares each API change with the published version and refuses a removal shipped as a patch. It publishes only code with a review and a full test run recorded against that exact source tree, and it stops at a ceiling on total source lines, so growth is a deliberate decision.
 
 The rules, each with its reasoning, are in the [code standard](docs/CODE_STANDARD.md); the [codebase manifest](docs/CODEBASE_MANIFEST.md) records the architecture and the decisions that shaped it.
 
 ## This repo
 
 - **[`push.ps1`](push.ps1)** releases the chained packages in dependency order. Every phase is idempotent, so running it again finishes whatever an interrupted run left.
-- **[`scripts/`](scripts/)** holds the checks, generators and parity sweeps.
+- **[`scripts/`](scripts/)** holds the checks, generators and parity sweeps; [`setup_workspace.py`](scripts/setup_workspace.py) builds the whole workspace around a clone of this repo.
 - **Agent tooling**: rule packs and the workspace's own rules ([`agents/`](agents/)), size-budgeted and drift-checked, and a Claude Code plugin ([`claude/`](claude/README.md)). [Setup and use](docs/AGENT_INSTRUCTIONS.md).
 - **[`docs/`](docs/)** holds the standards for [code](docs/CODE_STANDARD.md), [docs](docs/DOCS_STANDARD.md), the [context budget](docs/CONTEXT_BUDGET.md) and [test badges](docs/TEST_BADGE_STANDARD.md).
 

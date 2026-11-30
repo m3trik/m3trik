@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-11-30 -- Tests: the demo recorder is exempt from the gate-wiring check, with its reason (`tests/test_gate_wiring.py` `WIRING_EXEMPT`).** It is a generator a person runs in hosts no runner has, and nothing invoked it, so the check failed on every run since it landed.
+  - Test(s): `test_gate_wiring.py` passes; the whole folder, 1,258 passed.
+
 - **2026-11-29 -- `SheetWords.g.cs` says which words play a take, and holds the chip of every row with a Clip (`scripts/sync_unity_contracts.py` `render_words`).** `SheetWord.Take` is pythontk's `take`, which unitytk's `SheetWords.Chip` reads, as pythontk's chip now does; the cases with a Clip cover every word whose row has one (`show`, `highlight` and `hide` too, whose chips name no take), where they covered the take words alone.
   - Test(s): `sync_unity_contracts.py` rewrote `SheetWords.g.cs` (11 new cases); unitytk's `ManifestLinesTests` runs every case (red first on its old chip: "Highlight A01_1").
 

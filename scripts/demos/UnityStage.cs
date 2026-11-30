@@ -143,7 +143,7 @@ namespace M3trik.Demos
     public sealed class DemoStage
     {
         public readonly string OutDir;
-        public readonly RectInt Rect;  // the stage, in desktop pixels
+        public RectInt Rect { get; private set; }  // the stage, in desktop pixels (Reframe changes it)
         public readonly int Fps;
         public readonly List<EditorWindow> Windows = new List<EditorWindow>();  // bottom first
         public Vector2 Cursor;  // desktop pixels
@@ -159,22 +159,43 @@ namespace M3trik.Demos
         int _index;
         string _lastFile;
         Color32[] _last;
-        readonly Texture2D _canvas;
-        readonly Color32[] _pixels;
+        Texture2D _canvas;
+        Color32[] _pixels;
 
         const string IndexKey = "m3trik.demo.frameIndex";
 
         public DemoStage(string outDir, RectInt rect, int fps = 20)
         {
             OutDir = outDir;
-            Rect = rect;
             Fps = fps;
             Directory.CreateDirectory(outDir);
             _index = SessionState.GetInt(IndexKey, 0);
+            Reframe(rect);
+        }
+
+        /// <summary>
+        /// The stage from here: <paramref name="rect"/> and, where given, the <paramref name="windows"/> on it (bottom
+        /// first). A segment shows the scene only while something happens in it (USER 11-30): one where nothing does is
+        /// reframed on the tool's window alone, and its clip is that rectangle's size. Called right after
+        /// <see cref="Begin"/>, before the segment's first frame: a segment is one size (the encoder refuses one that is
+        /// not). A pointer left outside the new frame starts at its middle.
+        /// </summary>
+        public void Reframe(RectInt rect, params EditorWindow[] windows)
+        {
+            Rect = rect;
+            if (_canvas != null) UnityEngine.Object.DestroyImmediate(_canvas);
             // Kept through a build's unloading of unused assets: only this stage holds it.
             _canvas = new Texture2D(rect.width, rect.height, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
             _pixels = new Color32[rect.width * rect.height];
-            Cursor = new Vector2(rect.x + rect.width / 2f, rect.y + rect.height / 2f);
+            _last = null;  // a frame of another size is never the same frame
+            _lastFile = null;
+            if (windows != null && windows.Length > 0)
+            {
+                Windows.Clear();
+                Windows.AddRange(windows);
+            }
+            if (Cursor.x < rect.x || Cursor.y < rect.y || Cursor.x >= rect.xMax || Cursor.y >= rect.yMax)
+                Cursor = new Vector2(rect.x + rect.width / 2f, rect.y + rect.height / 2f);
         }
 
         // ---- recording ------------------------------------------------------------------------------------------

@@ -3,8 +3,10 @@
 
 A recording is bare frames and ``frames.jsonl`` (``stage.py``). Here each frame gets the pointer, a ring
 while a button is down, and a strip under the stage holding the modifier keys held and the caption.
-Each segment becomes ``<demo>_<segment>.gif`` for its doc section; all of them, each led by its title,
-become ``<demo>.mp4``. Nothing here needs the host: reword a caption in the log and encode again.
+Each segment becomes ``<demo>_<segment>.gif`` for its doc section, at its own frames' size (a segment's
+stage is its own: a scene beside its panel, or the panel alone); all of them, each led by its title,
+become ``<demo>.mp4`` at the largest. Nothing here needs the host: reword a caption in the log and
+encode again.
 """
 import json
 import os
@@ -46,6 +48,8 @@ TITLES = {
 
 FPS = 20
 STRIP = 48  # the caption strip under the stage, in pixels
+#: A caption's size, and the smallest a line too long for its strip is set at (a panel alone is a narrow frame).
+CAPTION, CAPTION_FLOOR = 20, 13
 GIF_WIDTH = 1280
 #: How a segment's GIF is drawn: at :data:`GIF_WIDTH`, half the beat rate, on one palette of up to 256 colours counted
 #: over every whole frame. Counted over what changes between frames (``diff``) it starved what holds still, the scene in
@@ -79,6 +83,25 @@ def _font(size, bold=False):
         except OSError:
             continue
     return ImageFont.load_default()
+
+
+def caption_font(text, room):
+    """The caption's font: :data:`CAPTION`, or the largest size down to :data:`CAPTION_FLOOR` at which *text* fits
+    *room* pixels."""
+    for size in range(CAPTION, CAPTION_FLOOR, -1):
+        font = _font(size, True)
+        if font.getlength(text) <= room:
+            return font
+    return _font(CAPTION_FLOOR, True)
+
+
+def fit(image, size):
+    """*image* centered on a canvas of *size*: a narrower segment's frame in the joined clip."""
+    if image.size == tuple(size):
+        return image
+    canvas = Image.new("RGB", tuple(size), PAPER)
+    canvas.paste(image, ((size[0] - image.width) // 2, (size[1] - image.height) // 2))
+    return canvas
 
 
 def read(frames_dir):
@@ -139,7 +162,9 @@ def draw(frames_dir, record, fonts, keys=True):
         left += 66
     caption = record.get("caption") or ""
     if caption:
-        pen.text((left + (14 if keys else 4), top + 10), caption, font=fonts["caption"], fill=INK + (255,))
+        at = left + (14 if keys else 4)
+        font = caption_font(caption, width - at - 10)
+        pen.text((at, top + 10 + (CAPTION - font.size) // 2), caption, font=font, fill=INK + (255,))
     return canvas
 
 
@@ -205,13 +230,23 @@ def encode(frames_dir, demo, workspace, gif_width=GIF_WIDTH):
         return []
     target = os.path.join(workspace, *TARGETS.get(demo, "m3trik/docs/demos").split("/"))
     os.makedirs(target, exist_ok=True)
-    size = draw(frames_dir, segments[0]["frames"][0], fonts).size
+    # A segment's size is its own stage's; the joined clip's is the largest, a narrower segment centered in it.
+    sizes = {segment["name"]: draw(frames_dir, segment["frames"][0], fonts).size for segment in segments}
+    size = (max(width for width, _ in sizes.values()), max(height for _, height in sizes.values()))
+    for segment in segments:  # one size a segment: a stage is reframed as a segment begins, never inside one
+        first = Image.open(os.path.join(frames_dir, segment["frames"][0]["file"])).size
+        for record in segment["frames"]:
+            own = Image.open(os.path.join(frames_dir, record["file"])).size
+            if own != first:
+                raise ValueError("segment %r changes size at %s (%dx%d after %dx%d): reframe the stage right after the "
+                                 "next segment begins" % ((segment["name"], record["file"]) + own + first))
 
-    def shown(segment, tail=FPS):
+    def shown(segment, tail=FPS, within=None):
         frames = segment["frames"]
         keys = any(record.get("mods") for record in frames)  # the keys' chips, where the segment holds one
         for index, record in enumerate(frames):
-            yield draw(frames_dir, record, fonts, keys), record["hold"] + (tail if index == len(frames) - 1 else 0)
+            drawn = draw(frames_dir, record, fonts, keys)
+            yield (fit(drawn, within) if within else drawn), record["hold"] + (tail if index == len(frames) - 1 else 0)
 
     written = []
     for name, file in stills(frames_dir):
@@ -221,20 +256,22 @@ def encode(frames_dir, demo, workspace, gif_width=GIF_WIDTH):
     alone = len(segments) == 1  # a tool's one GIF (its guide leads with it): named for the tool, and no joined MP4
     for segment in segments:
         path = os.path.join(target, "%s.gif" % demo if alone else "%s_%s.gif" % (demo, segment["name"]))
-        widest = gif_look(demo, segment["name"], gif_width)["width"]
-        for narrower in range(0, max(1, widest - GIF_FLOOR + 1), GIF_STEP):
-            _write(path, size, shown(segment), ["-vf", gif_filter(demo, segment["name"], gif_width, narrower), "-loop", "0"])
+        own = sizes[segment["name"]]
+        look = gif_look(demo, segment["name"], gif_width)["width"]
+        first = max(0, look - own[0])  # never drawn wider than its frames: a panel alone keeps its pixels
+        for narrower in range(first, max(first + 1, look - GIF_FLOOR + 1), GIF_STEP):
+            _write(path, own, shown(segment), ["-vf", gif_filter(demo, segment["name"], gif_width, narrower), "-loop", "0"])
             if os.path.getsize(path) <= GIF_LIMIT:
                 break
         else:  # still over at its floor: said, never passed off as fitting
-            print("over the limit (%d bytes) at its narrowest, %d wide: %s" % (GIF_LIMIT, widest - narrower, path), flush=True)
+            print("over the limit (%d bytes) at its narrowest, %d wide: %s" % (GIF_LIMIT, look - narrower, path), flush=True)
         written.append(path)
 
     def joined():
         for segment in segments:
             if segment["title"]:
                 yield card(size, demo, segment["title"], fonts), round(FPS * 1.4)
-            for item in shown(segment, tail=round(FPS * 0.6)):
+            for item in shown(segment, tail=round(FPS * 0.6), within=size):
                 yield item
 
     if alone:

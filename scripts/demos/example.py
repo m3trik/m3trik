@@ -576,8 +576,8 @@ class _Lights:
     #: exposure of its own shows as it is (the real light's own intensity is Arnold's radiance for its baked course).
     WORK_LIGHT = 1.3
     #: The light the room's surfaces bounce, which neither the viewport nor an engine's real-time lights work out,
-    #: stood in for by two lights of the viewport's own (beside the delivery, not in it; white, as a camera balances
-    #: to its lamps and as Unity's demo bakes its own, ``UnityManifestDemo.BakeLighting``): a flat ambient term
+    #: stood in for by two lights of the viewport's own (beside the delivery, not in it, and no part of its bake,
+    #: :func:`bake_lightmaps`; white, as a camera balances to its lamps): a flat ambient term
     #: (``BOUNCE``), so no surface the lenses miss reads as a void, and a wide soft spot with no decay (``FILL``,
     #: :data:`FILL` times the work light, from :data:`FILL_AT` in the room onto the unit, casting no shadow), which
     #: gives the unit's wall and its face the light a lit room's far side throws back. On the ambient alone, in the
@@ -591,6 +591,12 @@ class _Lights:
     #: an engine read the intensity alone, and at the real light's the Lightmap Baker's floor map averaged 0.07 and the
     #: bake warned it was essentially unlit.
     ARNOLD_STOPS = 3.0
+    #: Stops more in the photo look: its photographed concrete is far darker than the flat look's plain colors, and lit
+    #: alike its baked room stood dim (the walls a dark olive, the cabinet's inside near black: the Unity demo's first
+    #: frames lit by the delivery, 2026-11-30). Arnold's alone, so the maps and the probe a bake captures both hold it;
+    #: the viewport and the delivery's real-time lights read the intensity, unchanged. A stop and a half lit the walls
+    #: well and washed what no map lights (the orange door went pale yellow under the probe's brighter light): one stop.
+    PHOTO_STOPS = 1.0
     #: How far past the services' run overhead (``example_models.services``: out to its tray's far edge) a spot stands
     #: at least. A lens spans the run where its fixture hangs over it; its spots spread over the rest of the lens only.
     #: Spread over all of it, one spot of each fixture shone down through the pipes and the tray, 49% of its light
@@ -646,7 +652,8 @@ class _Lights:
                         cmds.setAttr(shape + "." + attribute, value)
                 cmds.setAttr(shape + ".dmapResolution", _Lights.SHADOW_MAP)
                 if cmds.attributeQuery("aiExposure", node=shape, exists=True):  # Arnold's, where it is loaded
-                    cmds.setAttr(shape + ".aiExposure", settings.get("aiExposure", 0.0) + _Lights.ARNOLD_STOPS)
+                    stops = _Lights.ARNOLD_STOPS + (_Lights.PHOTO_STOPS if _Parts.look == "photo" else 0.0)
+                    cmds.setAttr(shape + ".aiExposure", settings.get("aiExposure", 0.0) + stops)
                 lamp = cmds.parent(lamp, node)[0]
                 low, high = _Lights.lens_span(at[0], length, z)
                 cmds.setAttr(lamp + ".translate", low + (high - low) * (k + 0.5) / _Lights.SPOTS, at[1], at[2])
@@ -897,6 +904,54 @@ def combine_textures():
     result = mtk.TextureCombine().combine(parts, name=TEXTURE_SET, map_size=TEXTURE_SET_SIZE, lightmaps=False)
     cmds.select(clear=True)
     return result
+
+
+#: What stands still through the whole job: the room, its services and fixtures, the unit's shell, the filter's slot
+#: and the cart. A bake of the room's light gives these their maps; what a step moves (the door, the filters, the
+#: screws, the tools) is left out of the render and lit, as it moves, by the room the maps were baked in.
+STILL = ("WALL", "FLOOR", "CEILING", "SERVICES", "LIGHT_1", "LIGHT_2", "LIGHT_3", "UNIT", "FILTER_SLOT", "CART")
+
+
+def bake_lightmaps(preset="mobile"):
+    """The room's light baked into lightmaps by the Lightmap Baker's engine (Arnold), as its panel bakes a selection
+    of :data:`STILL` and the fixtures' own lights: a delivery exported after it arrives lit (USER 11-30: the Unity
+    demo's room is "Lit by the delivery", never by a bake a demo runs in Unity). The viewport's stand-ins for bounce
+    (``BOUNCE``, ``FILL``) light nothing of it: a bake works the bounce out. Returns the bake's result."""
+    import maya.cmds as cmds
+    import mayatk as mtk
+
+    missing = [name for name in STILL if not cmds.objExists(name)]
+    if missing:
+        raise RuntimeError("the scene has no %s to bake" % ", ".join(missing))
+    lights = sorted(cmds.ls("LIGHT_*_spot*", type="transform") or [])
+    if not lights:
+        raise RuntimeError("the scene has no fixture lights to bake by")
+    # Lit by what the bake is handed alone (the Scope's own lights): the fixtures' spots.
+    baker = mtk.LightmapBaker.from_preset(preset, include_scene_lights=False)
+    return baker.bake(list(STILL) + lights)
+
+
+def texture_tools():
+    """The key set and the screwdriver in their own maps (base color, normal, metallic, roughness: a file each), in a
+    scene built in the flat look: what a demo of a texture conversion converts. Returns the material's shading group."""
+    import maya.cmds as cmds
+
+    group = _Parts.textured("TOOLS", _Tools.images(), _Tools.MAPS)
+    for node in ("KEY", "SCREWDRIVER"):
+        cmds.sets(node, edit=True, forceElement=group)
+    return group
+
+
+def constrain_gasket():
+    """The new gasket following the new filter by a parent constraint (it is built as the filter's child): the rigged
+    part a demo of an export's bake bakes. It keeps its place, and rides the filter into the slot as before. Returns
+    the gasket."""
+    import maya.cmds as cmds
+
+    gasket = cmds.parent("GASKET", ROOT)[0]
+    cmds.parentConstraint("NEW_FILTER", gasket, maintainOffset=True)
+    cmds.select(clear=True)
+    return gasket
 
 
 def add_gasket(parent="NEW_FILTER"):

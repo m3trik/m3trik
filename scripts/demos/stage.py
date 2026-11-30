@@ -124,6 +124,20 @@ class Stage:
         self.caption = ""
         self._write({"event": "segment", "segment": segment, "title": title})
 
+    def reframe(self, rect, windows=None, gpu_windows=None):
+        """The stage from here: *rect* ``(x, y, width, height)`` and, where given, the *windows* and *gpu_windows* on
+        it. A segment shows the scene only while something happens in it (USER 11-30): one where nothing does is
+        reframed on the tool's panel alone, and its clip is that rectangle's size (``compose.encode``). Called right
+        after ``begin``, before the segment's first frame (a segment is one size, and the encoder refuses one that is
+        not); a pointer left outside the new frame starts at its middle."""
+        self.rect = QtCore.QRect(*rect)
+        if windows is not None:
+            self.windows = list(windows)
+        if gpu_windows is not None:
+            self.gpu_windows = list(gpu_windows)
+        if not self.rect.contains(self.cursor):
+            self.cursor = QtCore.QPoint(self.rect.center())
+
     def say(self, text):
         """The caption under the frames from here."""
         self.caption = text

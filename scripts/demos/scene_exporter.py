@@ -8,7 +8,8 @@ nothing is happening in the scene, show only the tool panel").
 Segments follow ``mayatk/docs/scene_exporter.md``: the panel set up for a target (a versioned file name, a format
 Maya does not write itself, the target's texture layout, the checks, all saved as a preset); an export a check
 stops, its dialog and its log naming the shape, the fix, and the export that passes; then that run's log, read for
-what it changed for the file alone and put back.
+what it changed for the file alone and put back. Each segment starts from what the one before it left (the panel as
+set up, the run to read), so a part of the demo is recorded from its start: ``--steps panel,checks``.
 
 The export button blocks the event loop for the whole run, so its frames are taken where the run hands control back:
 each tick of the ``progress_callback`` the panel's ``b000`` passes, and the check-failure dialog's own modal loop.
@@ -505,19 +506,20 @@ def s_export(run):
     stage.wait(1.0)
     stage.cursor_visible = True
     fbx = [name for name in state.get("written") or [] if name.lower().endswith(".fbx")]
-    takes = []
-    if fbx:
-        path = os.path.join(state["export_dir"], fbx[0])
-        try:
-            found = Scene.read_back(path)
-        except Exception as error:  # noqa: BLE001 - logged; the caption then says nothing it did not read
-            found = {"error": str(error)}
-        run.log("read_back", path=path, size=os.path.getsize(path), **found)
-        takes = found.get("takes") or []
+    if not fbx:  # recorded alone (--steps export): there is no run to read
+        raise RuntimeError("the export segment reads the log of the run the checks segment made: record panel and "
+                           "checks with it (--steps panel,checks,export)")
+    path = os.path.join(state["export_dir"], fbx[0])
+    try:
+        found = Scene.read_back(path)
+    except Exception as error:  # noqa: BLE001 - logged; the caption then says nothing it did not read
+        found = {"error": str(error)}
+    run.log("read_back", path=path, size=os.path.getsize(path), **found)
+    takes = found.get("takes") or []
     # Read from the written FBX: the tools' metallic and roughness maps ship as the one map the template packs, and
     # no packed copy lands beside the scene's own four.
     packed = "TOOLS_Metallic_Smoothness.png"
-    with open(os.path.join(state["export_dir"], fbx[0]), "rb") as handle:
+    with open(path, "rb") as handle:
         embedded = packed.encode("ascii") in handle.read()
     sources = sorted(os.listdir(os.path.join(run.work, "sourceimages")))
     run.log("packed", name=packed, in_fbx=embedded, beside_sources=packed in sources)

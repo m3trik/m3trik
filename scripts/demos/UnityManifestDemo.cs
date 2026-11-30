@@ -412,28 +412,36 @@ namespace M3trik.Demos
                 yield return new DemoPause(0.3);
             }
             stage.Windows.Add(settings);
-            stage.Say($"Its settings for {EditObject} alone, over the sheet's and the kit's");
-            yield return Settle(0.3);
-            stage.Wait(1.6);
-            Toggle neutral = settings.rootVisualElement.Query<Toggle>().ToList().FirstOrDefault(t => t.label == EditSetting);
-            if (neutral == null)
-                throw new InvalidOperationException("the settings window has no '" + EditSetting + "': " +
-                    string.Join(", ", settings.rootVisualElement.Query<Label>().ToList().Select(l => l.text).Where(t => t.Length > 0)));
-            stage.Say($"{EditSetting}: a red handle glows the cue's blue, not pink");
-            // On its box: a click in the empty run of its row beside the box changes nothing, as in an Inspector.
-            VisualElement box = neutral.Q(className: "unity-toggle__checkmark") ?? neutral.Q(className: "unity-toggle__input") ?? neutral;
-            Log("settings_geometry", "view", DemoStage.ViewRect(settings), "position", settings.position,
-                "root", settings.rootVisualElement.worldBound, "toggle", neutral.worldBound, "box", box.worldBound,
-                "under", settings.rootVisualElement.panel.Pick(DemoStage.PointOf(box))?.GetType().Name ?? "nothing");
-            yield return stage.Click(settings, box, null, 0.6, 0.3);
-            yield return Settle(0.9);  // kept once a person pauses
-            if (!neutral.value)
-                throw new InvalidOperationException("the click on '" + EditSetting + "' did not tick it: see settings_geometry");
-            stage.Wait(0.8);
-            Log("edited", "setting", EditSetting, "value", neutral.value, "summary", Summary, "build", FootButton("build").text,
-                "chips", ChipsOf(EditStep, EditObject));
-            stage.Windows.Remove(settings);
-            settings.Close();
+            try
+            {
+                stage.Say($"Its settings for {EditObject} alone, over the sheet's and the kit's");
+                yield return Settle(0.3);
+                stage.Wait(1.6);
+                Toggle neutral = settings.rootVisualElement.Query<Toggle>().ToList().FirstOrDefault(t => t.label == EditSetting);
+                if (neutral == null)
+                    throw new InvalidOperationException("the settings window has no '" + EditSetting + "': " +
+                        string.Join(", ", settings.rootVisualElement.Query<Label>().ToList().Select(l => l.text).Where(t => t.Length > 0)));
+                stage.Say($"{EditSetting}: a red handle glows the cue's blue, not pink");
+                // On its box: a click in the empty run of its row beside the box changes nothing, as in an Inspector.
+                VisualElement box = neutral.Q(className: "unity-toggle__checkmark") ?? neutral.Q(className: "unity-toggle__input") ?? neutral;
+                Log("settings_geometry", "view", DemoStage.ViewRect(settings), "position", settings.position,
+                    "root", settings.rootVisualElement.worldBound, "toggle", neutral.worldBound, "box", box.worldBound,
+                    "under", settings.rootVisualElement.panel.Pick(DemoStage.PointOf(box))?.GetType().Name ?? "nothing");
+                yield return stage.Click(settings, box, null, 0.6, 0.3);
+                yield return Settle(0.9);  // kept once a person pauses
+                if (!neutral.value)
+                    throw new InvalidOperationException("the click on '" + EditSetting + "' did not tick it: see settings_geometry");
+                stage.Wait(0.8);
+                Log("edited", "setting", EditSetting, "value", neutral.value, "summary", Summary, "build", FootButton("build").text,
+                    "chips", ChipsOf(EditStep, EditObject));
+            }
+            finally
+            {
+                // Off the stage and closed whatever happened in it: left open by a failed beat, it stood over the Scene
+                // view through every later segment.
+                stage.Windows.Remove(settings);
+                if (settings != null) settings.Close();
+            }
             yield return Settle(0.4);
             stage.Say("Kept as an edit: its chip is edged, the sheet untouched, every build goes by it");
             yield return stage.Glide(Window, DemoStage.PointOf(Chip(Row(EditStep, EditObject), "Highlight")), 0.6);

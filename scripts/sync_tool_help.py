@@ -15,9 +15,9 @@ help*). A tool is its Slots module's name (an app's ``slots.py``: its folder's).
 A repo's guide index (``docs/tools/README.md``) holds ``<!-- help:index -->``: the list of its guides, each by its
 card's title and first sentence, so no hand-kept list goes stale.
 
-A card over :data:`CARD_WORDS` words fails the check as drift does. Reported, not yet failing (the guides move to the
-template one by one): a spec that is no literal, a panel with no guide or a guide with no block, a guide whose title is
-not its card's, a guide over :data:`GUIDE_LINES` lines.
+Each also fails the check, as drift does: a card over :data:`CARD_WORDS` words, a spec that is no literal, a guide its
+panel links that is missing, has no block, is titled otherwise than its card or runs over :data:`GUIDE_LINES` lines.
+Only said: a panel with no guide (most have none; their card is their help).
 """
 import argparse
 import ast
@@ -176,19 +176,19 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
     guides: Dict[Path, List[Panel]] = {}
     for panel in by_tool.values():
         if panel.problem:
-            reported.append(f"{panel.where}: {panel.tool}: {panel.problem}")
+            failing.append(f"{panel.where}: {panel.tool}: {panel.problem}")
             continue
         try:
             markdown(panel)  # every card stays one a guide can share, whether one does yet or not
         except ValueError as error:
-            reported.append(f"{panel.where}: {panel.tool}: {error}")
+            failing.append(f"{panel.where}: {panel.tool}: {error}")
         words = len(TooltipFormat._visible_text(TooltipFormat.fmt(**panel.spec)).split())
         if words > CARD_WORDS:  # every card is a glance (2026-11-29): a card grown past one fails
             failing.append(f"{panel.where}: {panel.tool}: its card is {words} words (a glance: {CARD_WORDS} at most)")
         if panel.guide is None:
             reported.append(f"{panel.where}: {panel.tool}: no DOCS_URL in its package's repo")
         elif not panel.guide.is_file():
-            reported.append(f"{panel.where}: {panel.tool}: its guide {panel.guide.relative_to(workspace).as_posix()} is missing")
+            failing.append(f"{panel.where}: {panel.tool}: its guide {panel.guide.relative_to(workspace).as_posix()} is missing")
         else:
             guides.setdefault(panel.guide, []).append(panel)
 
@@ -231,14 +231,14 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
         new_text = wanted.get(guide, text)
         for panel in linked:
             if panel.tool not in named:
-                reported.append(f"{where}: no <!-- help:{panel.tool} --> block for its panel ({panel.where})")
+                failing.append(f"{where}: no <!-- help:{panel.tool} --> block for its panel ({panel.where})")
             heading = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
             title = panel.spec.get("title", "")
             if title and heading != title:
-                reported.append(f"{where}: its title {heading!r} is not its card's {title!r}")
+                failing.append(f"{where}: its title {heading!r} is not its card's {title!r}")
         lines = len(new_text.splitlines())
         if lines > GUIDE_LINES:
-            reported.append(f"{where}: {lines} lines (the template's guide: {GUIDE_LINES} at most)")
+            failing.append(f"{where}: {lines} lines (the template's guide: {GUIDE_LINES} at most)")
     return wanted, failing, reported
 
 

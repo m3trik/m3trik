@@ -74,10 +74,10 @@ class SyncToolHelpTest(unittest.TestCase):
         self.assertIn("Pick a rig in the dropdown.", wanted[self.guide])
 
     def test_what_cannot_be_shared_is_said(self):
-        # A spec built at run time cannot be read without importing the panel: reported, never guessed.
+        # A spec built at run time cannot be read without importing the panel: it fails, never guessed.
         self.panel.write_text(PANEL.replace('"Pick a rig."', 'f"Pick a {1} rig."'))
         _, failing, reported = sth.plan(self.root)
-        self.assertTrue(any("not a literal" in line for line in reported), reported)
+        self.assertTrue(any("not a literal" in line for line in failing), failing)
         # A block naming no panel, and a tag with no markdown form, fail the check.
         self.panel.write_text(PANEL.replace("<b>rig</b>", "<span style='color:red'>rig</span>"))
         self.guide.write_text(GUIDE + "\n<!-- help:nothing -->\n<!-- /help:nothing -->\n")
@@ -100,10 +100,19 @@ class SyncToolHelpTest(unittest.TestCase):
         failing = sth.plan(self.root)[1]
         self.assertTrue(any("its card is" in line and "words" in line for line in failing), failing)
 
-    def test_a_guide_titled_otherwise_than_its_card_is_said(self):
+    def test_a_guide_off_the_template_fails_the_check(self):
+        """Every linked guide is on the template since 2026-11-29: its title, its block and its length are held."""
         self.guide.write_text(GUIDE.replace("# Light Rigs", "# Light rigs: swap and restore"))
-        reported = sth.plan(self.root)[2]
-        self.assertTrue(any("is not its card's" in line for line in reported), reported)
+        self.assertTrue(any("is not its card's" in line for line in sth.plan(self.root)[1]))
+        self.guide.write_text(GUIDE.replace("<!-- help:light_rig -->\n<!-- /help:light_rig -->\n", ""))
+        self.assertTrue(any("no <!-- help:light_rig --> block" in line for line in sth.plan(self.root)[1]))
+        self.guide.write_text(GUIDE + "\n".join(["Line."] * sth.GUIDE_LINES))
+        self.assertTrue(any("lines (the template's guide" in line for line in sth.plan(self.root)[1]))
+        # A panel with no guide is only said: most panels have none, their card is their help.
+        self.panel.write_text(PANEL.replace('    DOCS_URL = DOCS_BASE_URL + "docs/tools/light_rig.md"\n', ""))
+        failing, reported = sth.plan(self.root)[1:]
+        self.assertFalse(any("DOCS_URL" in line for line in failing), failing)
+        self.assertTrue(any("no DOCS_URL" in line for line in reported), reported)
 
 
 if __name__ == "__main__":

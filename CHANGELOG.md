@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-11-29 -- A guide off the template fails the tool-help check (`scripts/sync_tool_help.py` `plan`; `docs/DOCS_STANDARD.md`).** Every guide a panel links is on the template now, so its title (the card's), its help block and its length (150 lines) fail `--check` in CI, as does a spec that is no literal or a linked guide that is missing. Only a panel with no guide is still said: most have none, their card being their help.
+  - Test(s): `tests/test_sync_tool_help.py` new `test_a_guide_off_the_template_fails_the_check` (was `test_a_guide_titled_otherwise_than_its_card_is_said`), `test_what_cannot_be_shared_is_said` (the literal now fails); red first, 6 passed; `--check` passes on the workspace.
+
 - **2026-11-29 -- A help card over 150 words fails the tool-help check (`scripts/sync_tool_help.py` `plan`; `docs/DOCS_STANDARD.md`, *A tool guide shares its panel's help*).** Every card the check reads is a glance now (the last 31 trimmed today), so one grown past it fails `--check` in CI, as drift does, where it was only said.
   - Test(s): `tests/test_sync_tool_help.py` new `test_a_card_over_a_glance_fails_the_check` (red first); 6 passed; `--check` passes on the workspace.
 

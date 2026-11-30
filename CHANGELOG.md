@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-11-29 -- `docs/HEADER_HELP_INVENTORY.md` parked in the workspace archive (removed here; a copy in `.archive/m3trik_docs/`).** It was the plan for moving the panels' help into the header's `?`; every panel now declares its help as `HELP_SPEC` and the rule is CODE_STANDARD section 15 and DOCS_STANDARD's *A tool guide shares its panel's help*, so the report goes as DOCS_STANDARD asks of one acted on. Older CHANGELOG lines still link it, as they may.
+  - Test(s): `check_docs.py --workspace .` passes.
+
 - **2026-11-29 -- A guide off the template fails the tool-help check (`scripts/sync_tool_help.py` `plan`; `docs/DOCS_STANDARD.md`).** Every guide a panel links is on the template now, so its title (the card's), its help block and its length (150 lines) fail `--check` in CI, as does a spec that is no literal or a linked guide that is missing. Only a panel with no guide is still said: most have none, their card being their help.
   - Test(s): `tests/test_sync_tool_help.py` new `test_a_guide_off_the_template_fails_the_check` (was `test_a_guide_titled_otherwise_than_its_card_is_said`), `test_what_cannot_be_shared_is_said` (the literal now fails); red first, 6 passed; `--check` passes on the workspace.
 

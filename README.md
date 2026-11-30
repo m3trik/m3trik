@@ -41,7 +41,7 @@ Every operation is a public library function, and a panel only calls it.
 
 ### One toolset, two hosts
 
-- **Mirrored by name and behavior.** mayatk and blendertk expose the same operations under the same names, so tentacle's menus and all 49 of its tool panels are shared. A control one host can't support is hidden there, and CI fails when a shared panel calls anything one library lacks ([the scorecard](https://github.com/m3trik/tentacle/blob/main/docs/PARITY_AUDIT.md)).
+- **Mirrored by name and behavior.** mayatk and blendertk expose the same operations under the same names, so tentacle's menus and all 50 of its tool panels are shared. A control one host can't support is hidden there, and CI fails when a shared panel calls anything one library lacks ([the scorecard](https://github.com/m3trik/tentacle/blob/main/docs/PARITY_AUDIT.md)).
 - **Written once.** Logic both hosts need lives in pythontk, and each host supplies only a small adapter for what it does differently. The same logic written twice fails the build.
 
 ### One contract, every runtime

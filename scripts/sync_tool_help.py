@@ -14,8 +14,7 @@ help*). A tool is its Slots module's name (an app's ``slots.py``: its folder's).
 
 A repo's tool list (``docs/tools/README.md``) holds ``<!-- help:index -->``: every tool under its category (the
 package's ``CATEGORIES``, :data:`CATEGORY_TABLES`), each by its card's title and first sentence, its guide linked
-where it has one. It is the one list a front-page README links, so no README keeps a tool list of its own and no
-hand-kept list goes stale.
+where it has one. It is the one tool list: no README keeps one of its own, so no hand-kept list goes stale.
 
 Each also fails the check, as drift does: a card over :data:`CARD_WORDS` words, a spec that is no literal, a guide its
 panel links that is missing, has no block, is titled otherwise than its card or runs over :data:`GUIDE_LINES` lines;

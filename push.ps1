@@ -3000,21 +3000,25 @@ if ($reposToProcess.Count -gt 0) {
 # m3trik's OWN gates render, m3trik's CI (it clones the siblings' dev) reads red until the
 # sibling lands, then clears on a re-run -- ~40 min measured 2026-09-20, no repair needed.
 # Runs BEFORE the review gate: it is cheaper, and its remedy (push m3trik) precedes preflight.
+# scripts/demos/ is left out: its scenarios are record_demos.py's alone, no release gate reads
+# one, and a session recording clips holds them uncommitted for hours (a tentacle release held,
+# 2026-11-30).
 # ------------------------------------------------------------------------------------------------
 if ($Merge -and $Strict -and -not $SkipReview) {
     $m3trikPath = Join-Path $ROOT "m3trik"
     if ((Test-Path (Join-Path $m3trikPath "scripts")) -and (Test-Path (Join-Path $m3trikPath ".git"))) {
         $m3trikDrift = $false
         $originMain = $null
+        $gateScripts = @('scripts', ':(exclude)scripts/demos')
         Push-Location $m3trikPath
         try {
             git fetch origin main --quiet 2>&1 | Out-Null
             $originMain = git rev-parse --verify -q origin/main 2>$null
             if ($originMain) {
-                git diff --quiet origin/main -- scripts 2>$null
+                git diff --quiet origin/main -- @gateScripts 2>$null
                 if ($LASTEXITCODE -ne 0) { $m3trikDrift = $true }
                 if (-not $m3trikDrift) {
-                    $untrackedScripts = git ls-files --others --exclude-standard -- scripts 2>$null
+                    $untrackedScripts = git ls-files --others --exclude-standard -- @gateScripts 2>$null
                     if ($untrackedScripts) { $m3trikDrift = $true }
                 }
             }

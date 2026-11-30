@@ -73,10 +73,10 @@ class SyncToolHelpTest(unittest.TestCase):
         wanted = sth.plan(self.root)[0]
         self.assertIn("Pick a rig in the dropdown.", wanted[self.guide])
 
-    def test_what_cannot_be_shared_is_said(self):
+    def test_what_cannot_be_shared_fails_the_check(self):
         # A spec built at run time cannot be read without importing the panel: it fails, never guessed.
         self.panel.write_text(PANEL.replace('"Pick a rig."', 'f"Pick a {1} rig."'))
-        _, failing, reported = sth.plan(self.root)
+        _, failing, _ = sth.plan(self.root)
         self.assertTrue(any("not a literal" in line for line in failing), failing)
         # A block naming no panel, and a tag with no markdown form, fail the check.
         self.panel.write_text(PANEL.replace("<b>rig</b>", "<span style='color:red'>rig</span>"))
@@ -84,6 +84,50 @@ class SyncToolHelpTest(unittest.TestCase):
         _, failing, _ = sth.plan(self.root)
         self.assertTrue(any("names no panel" in line for line in failing), failing)
         self.assertTrue(any("span" in line for line in failing), failing)
+
+    def test_a_docs_url_that_names_no_guide_fails_the_check(self):
+        """Bug: a DOCS_URL that did not parse (a mistyped owner) read as none, a note, and its guide went unchecked.
+        Fixed: 2026-11-29."""
+        mistyped = '"https://github.com/m3trk/tentacle/blob/main/docs/tools/light_rig.md"'
+        self.panel.write_text(PANEL.replace('DOCS_BASE_URL + "docs/tools/light_rig.md"', mistyped))
+        _, failing, reported = sth.plan(self.root)
+        self.assertTrue(any("light_rig: its DOCS_URL" in line and "m3trk/" in line for line in failing), failing)
+        self.assertEqual(reported, [])
+        self.panel.write_text(PANEL.replace('    DOCS_URL = DOCS_BASE_URL + "docs/tools/light_rig.md"\n', ""))
+        _, failing, reported = sth.plan(self.root)
+        self.assertEqual(failing, [])
+        self.assertTrue(any("light_rig: no DOCS_URL" in line for line in reported), reported)
+
+    def test_a_panel_in_its_tools_private_folder_is_named_for_the_tool(self):
+        """``slots/tools/_light_rig/header_menu.py`` is the Light Rigs panel's: the folder names it, not the module
+        (the Shot Manifest's help sits there)."""
+        private = self.panel.parent / "_light_rig"
+        private.mkdir()
+        (private / "header_menu.py").write_text(PANEL.replace("class LightRigSlots(Slots)", "class HeaderMenuMixin"))
+        self.panel.unlink()
+        self.assertEqual([panel.tool for panel in sth.panels(self.root)], ["light_rig"])
+
+    def test_the_check_names_the_generator_only_for_what_it_writes(self):
+        import contextlib
+        import io as _io
+        from unittest import mock
+
+        guide = sth.plan(self.root)[0][self.guide]
+        self.guide.write_text(guide)
+        long_card = PANEL.replace('"Pick a rig."', '"' + "word " * 160 + '"')
+        self.panel.write_text(long_card)
+        self.guide.write_text(sth.plan(self.root)[0].get(self.guide, guide))
+        out = _io.StringIO()
+        with mock.patch.object(sth, "WORKSPACE", self.root), contextlib.redirect_stdout(out):
+            self.assertEqual(sth.main(["--check"]), 1)
+        self.assertIn("FAIL", out.getvalue())
+        self.assertNotIn("Run: python", out.getvalue(), "the generator cannot fix a card too long")
+        self.panel.write_text(PANEL)
+        out = _io.StringIO()
+        with mock.patch.object(sth, "WORKSPACE", self.root), contextlib.redirect_stdout(out):
+            self.assertEqual(sth.main(["--check"]), 1)
+        self.assertIn("DRIFT", out.getvalue())
+        self.assertIn("Run: python", out.getvalue())
 
     def test_a_tool_list_needs_its_packages_categories(self):
         """The list is every tool by category, so one whose package declares none cannot be drawn."""

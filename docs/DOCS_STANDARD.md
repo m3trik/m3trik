@@ -68,7 +68,7 @@ The sections above keep docs wired; this one keeps them worth reading. An entry 
 
 ### A tool guide shares its panel's help
 
-The panel is the source. Its help card is `HELP_SPEC` on its Slots class (`TooltipFormat.fmt`'s keywords, a literal), and each control's tooltip says what that control does. The guide restates neither: `sync_tool_help.py` writes the card into it between `<!-- help:<tool> -->` markers, and its `--check` fails where the two differ, where a card passes 150 words (a glance), and where a guide leaves the template (its title, its block, 150 lines). The guide adds only what a page can show and a card cannot:
+The panel is the source. Its help card is `HELP_SPEC` on its Slots class (`TooltipFormat.fmt`'s keywords, a literal), and each control's tooltip says what that control does. The guide restates neither: `sync_tool_help.py` writes the card into it between `<!-- help:<tool> -->` markers, and its `--check` fails where the two differ, where a card passes 150 words (a glance) or is no literal, where a `DOCS_URL` names no file in the workspace, and where a guide leaves the template (its title, its block, 150 lines). The guide adds only what a page can show and a card cannot:
 
 ```
 # <the card's title>

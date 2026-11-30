@@ -43,16 +43,24 @@ class PageView:
         self.window.setWindowFlags(QtCore.Qt.Window | QtCore.Qt.FramelessWindowHint)
         self.window.setStyleSheet("background:#16181c;")
         self.window.setGeometry(*rect)
+        # The launcher's Python, not the host's: the host's own PYTHONHOME / PYTHONSTARTUP would start it as the host's.
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONHOME", "PYTHONSTARTUP")}
+        self.log = os.path.join(folder, "page_helper.log")
+        self._stderr = open(self.log, "w", encoding="utf-8")
         self._process = subprocess.Popen([python, "-u", os.path.abspath(__file__), str(rect[2]), str(rect[3])],
-                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._stderr,
+                                         text=True, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self._shots = 0
         self._ask({"op": "wait", "seconds": 0})  # the browser has started
 
     def _ask(self, request):
         self._process.stdin.write(json.dumps(request) + "\n")
         self._process.stdin.flush()
-        answer = json.loads(self._process.stdout.readline() or '{"error": "the page helper ended"}')
+        line = self._process.stdout.readline()
+        if not line:  # it ended: Playwright or Edge missing, most often, which its log says
+            raise RuntimeError("the page helper ended (it needs Playwright and Edge in %s): see %s" % (
+                self._process.args[0], self.log))
+        answer = json.loads(line)
         if answer.get("error"):
             raise RuntimeError("page helper: %s" % answer["error"])
         return answer
@@ -126,6 +134,7 @@ class PageView:
             except (OSError, RuntimeError, ValueError):
                 pass
             self._process.wait(timeout=30)
+        self._stderr.close()
         self.window.close()
 
 

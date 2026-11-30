@@ -591,6 +591,23 @@ class _Lights:
     #: an engine read the intensity alone, and at the real light's the Lightmap Baker's floor map averaged 0.07 and the
     #: bake warned it was essentially unlit.
     ARNOLD_STOPS = 3.0
+    #: How far past the services' run overhead (``example_models.services``: out to its tray's far edge) a spot stands
+    #: at least. A lens spans the run where its fixture hangs over it; its spots spread over the rest of the lens only.
+    #: Spread over all of it, one spot of each fixture shone down through the pipes and the tray, 49% of its light
+    #: blocked, and striped the baked floor with their shadows.
+    CLEAR = 10.0
+
+    @staticmethod
+    def lens_span(at_x, length, z):
+        """The part of a lens a spot may stand on, ``(low, high)`` in its fixture's X (which runs along world -Z: the
+        fixture is turned 90 degrees): the lens, *length* long about *at_x*, less what hangs over the services' run
+        for a fixture centered at world *z*; the whole lens when nothing of it is clear."""
+        from demos import example_models as models
+
+        run_edge = ROOM[2] + models.ROOM_WALL / 2.0 + models.TRAY[2]  # the back wall's face, out to the tray's far edge
+        low, high = at_x - length / 2.0, at_x + length / 2.0
+        clear = min(high, z - run_edge - _Lights.CLEAR)
+        return (low, clear) if clear > low else (low, high)
 
     @staticmethod
     def hang(tools, spots=FIXTURES, ceiling=ROOM[4]):
@@ -628,10 +645,11 @@ class _Lights:
                     else:
                         cmds.setAttr(shape + "." + attribute, value)
                 cmds.setAttr(shape + ".dmapResolution", _Lights.SHADOW_MAP)
-                cmds.setAttr(shape + ".aiExposure", settings.get("aiExposure", 0.0) + _Lights.ARNOLD_STOPS)
+                if cmds.attributeQuery("aiExposure", node=shape, exists=True):  # Arnold's, where it is loaded
+                    cmds.setAttr(shape + ".aiExposure", settings.get("aiExposure", 0.0) + _Lights.ARNOLD_STOPS)
                 lamp = cmds.parent(lamp, node)[0]
-                along = length * ((k + 0.5) / _Lights.SPOTS - 0.5)
-                cmds.setAttr(lamp + ".translate", at[0] + along, at[1], at[2])
+                low, high = _Lights.lens_span(at[0], length, z)
+                cmds.setAttr(lamp + ".translate", low + (high - low) * (k + 0.5) / _Lights.SPOTS, at[1], at[2])
                 cmds.setAttr(lamp + ".rotate", -90.0, 0.0, 0.0)  # a light shines along its -Z: down
             cmds.xform(node, translation=(x, ceiling, z), rotation=(0, 90, 0), worldSpace=True)
             _Lights.shade(node)
@@ -645,7 +663,10 @@ class _Lights:
         lamp = cmds.spotLight(intensity=_Lights.FILL * _Lights.WORK_LIGHT, coneAngle=_Lights.FILL_CONE, penumbra=20.0,
                               dropOff=0.0, decayRate=0)
         fill = cmds.rename(cmds.listRelatives(lamp, parent=True)[0], "FILL")
-        cmds.setAttr(cmds.listRelatives(fill, shapes=True)[0] + ".useDepthMapShadows", 0)
+        fill_shape = cmds.listRelatives(fill, shapes=True)[0]
+        cmds.setAttr(fill_shape + ".useDepthMapShadows", 0)  # the viewport's shadow,
+        if cmds.attributeQuery("aiCastShadows", node=fill_shape, exists=True):  # and Arnold's: a fill casts none
+            cmds.setAttr(fill_shape + ".aiCastShadows", 0)
         cmds.xform(fill, translation=_Lights.FILL_AT, worldSpace=True)
         target = cmds.spaceLocator()[0]
         cmds.xform(target, translation=(0.0, UNIT_Y - 20.0, 0.0), worldSpace=True)

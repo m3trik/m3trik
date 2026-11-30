@@ -60,6 +60,7 @@ class Panel:
     spec: Optional[dict] = None
     terms: Dict[str, str] = field(default_factory=dict)
     guide: Optional[Path] = None
+    docs_url: Optional[str] = None  # as declared (``DOCS_BASE_URL`` put in); ``None``: it declares none
     problem: str = ""
 
 
@@ -119,9 +120,10 @@ def panels(workspace: Path = WORKSPACE) -> List[Panel]:
                     panel.problem = "its HELP_SPEC (or HELP_TERMS) is not a literal: a guide cannot share it"
                 if "DOCS_URL" in declared:
                     try:
-                        matched = GUIDE_URL.fullmatch(_url(declared["DOCS_URL"], base))
+                        panel.docs_url = _url(declared["DOCS_URL"], base)
                     except ValueError:
-                        matched = None
+                        panel.docs_url = "a value this cannot read"
+                    matched = GUIDE_URL.fullmatch(panel.docs_url)
                     panel.guide = workspace / matched.group(1) / matched.group(2) if matched else None
                 found.append(panel)
     return found
@@ -228,8 +230,10 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
         words = len(TooltipFormat._visible_text(TooltipFormat.fmt(**panel.spec)).split())
         if words > CARD_WORDS:  # every card is a glance (2026-11-29): a card grown past one fails
             failing.append(f"{panel.where}: {panel.tool}: its card is {words} words (a glance: {CARD_WORDS} at most)")
-        if panel.guide is None:
-            reported.append(f"{panel.where}: {panel.tool}: no DOCS_URL in its package's repo")
+        if panel.guide is None and panel.docs_url is not None:
+            failing.append(f"{panel.where}: {panel.tool}: its DOCS_URL ({panel.docs_url}) names no m3trik repo's file")
+        elif panel.guide is None:
+            reported.append(f"{panel.where}: {panel.tool}: no DOCS_URL")
         elif not panel.guide.is_file():
             failing.append(f"{panel.where}: {panel.tool}: its guide {panel.guide.relative_to(workspace).as_posix()} is missing")
         else:
@@ -323,7 +327,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     for line in reported:
         print(f"note    {line}")
     if args.check and (changed or failing):
-        print("Run: python m3trik/scripts/sync_tool_help.py")
+        if changed:  # what the generator writes; a failure is the panel's or its guide's to fix
+            print("Run: python m3trik/scripts/sync_tool_help.py")
         return 1
     print(f"Tool help: {len(panels(WORKSPACE))} panels declare it; {len(reported)} notes.")
     return 1 if failing else 0

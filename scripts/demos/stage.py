@@ -15,6 +15,7 @@ desktop. The host's other windows are left out, wherever they stand.
 """
 import ctypes
 import json
+import re
 import os
 from ctypes import wintypes
 
@@ -431,6 +432,9 @@ class Scenario:
     """
 
     AFFIRM = ("Insert", "Yes", "OK", "Build", "Override All")
+    #: A box that offers to install software is declined, never answered: a run that let tentacle's app handler
+    #: pip-install extapps put a copy into the Python user site a person's own Maya reads.
+    INSTALL = re.compile(r"\binstall", re.IGNORECASE)
 
     def __init__(self, work, steps):
         import demos
@@ -453,8 +457,17 @@ class Scenario:
         for widget in QtWidgets.QApplication.topLevelWidgets():
             if isinstance(widget, QtWidgets.QMessageBox) and widget.isVisible():
                 buttons = widget.buttons()
-                chosen = [b for b in buttons if b.text().strip("&") in self.AFFIRM]
                 self.log("dialog", text=widget.text()[:400], buttons=[b.text() for b in buttons])
+                if self.INSTALL.search(widget.text()):
+                    no = (QtWidgets.QMessageBox.RejectRole, QtWidgets.QMessageBox.NoRole)
+                    declined = [b for b in buttons if widget.buttonRole(b) in no]
+                    self.log("declined", text=widget.text()[:200])
+                    if declined:
+                        declined[0].click()
+                    else:
+                        widget.reject()
+                    continue
+                chosen = [b for b in buttons if b.text().strip("&") in self.AFFIRM]
                 (chosen[0] if chosen else (widget.defaultButton() or buttons[0])).click()
 
     def start(self):

@@ -88,7 +88,7 @@ class MayaHost:
         import maya.utils
         from qtpy import QtTest
 
-        for _ in range(max(1, int(seconds / 0.1))):
+        for _ in range(max(1, round(seconds / 0.1))):
             maya.utils.processIdleEvents()
             if redraw:
                 cls.refresh()

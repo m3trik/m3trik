@@ -57,20 +57,11 @@ def _row(table, group):
 
 
 def _pick_state(run, group, state):
-    """Click *group*'s State box and its *state* row, as a person picks it."""
-    stage, table = run.stage, run.state["ui"].tbl000
+    """Click *group*'s State box and its *state* row, as a person picks it: the clip shows the list open."""
+    table = run.state["ui"].tbl000
     box = table.cellWidget(_row(table, group), run.state["slots"].STATE_COL)
-    stage.click(box, None, seconds=0.5, hold=0.1)
-    stage.settle(0.3)
-    view = box.view()
-    index = box.findText(state)
-    if not view.isVisible() or index < 0:
-        raise RuntimeError("%s's State list did not open, or holds no %r" % (group, state))
-    port = view.viewport()
-    row = view.visualRect(view.model().index(index, 0))
-    run.log("state_list", width=port.width(), height=port.height(), row=[row.x(), row.y(), row.width(), row.height()])
-    stage.click(port, (port.width() // 2, row.center().y()), seconds=0.4, hold=0.1)
-    stage.settle(0.4)
+    if run.stage.pick(box, state) != "clicked":
+        raise RuntimeError("%s's State list did not open" % group)
     # The panel builds the row's box again on a change: read the new one.
     now = table.cellWidget(_row(table, group), run.state["slots"].STATE_COL)
     run.log("state", group=group, now=now.currentText() if now is not None else None)

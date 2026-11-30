@@ -403,7 +403,11 @@ def render_words() -> str:
             if row_of(together + [child]) is not None:
                 together.append(child)
         picks = [[c] for c in kids] + [[a, b] for i, a in enumerate(kids) for b in kids[i + 1:]] + [together]
-        for row in filter(None, map(row_of, picks)):
+        made = list(filter(None, map(row_of, picks)))
+        if declared.get("take"):  # a row that plays a take says it: the block alone, and each child's row, with a Clip
+            made += [{"settings": dict(r["settings"]), "cells": dict(r["cells"], clip="A01_1")}
+                     for r in [{"settings": {}, "cells": {}}] + [row_of([c]) for c in kids]]
+        for row in made:
             settings, cells = row["settings"], row["cells"]
             key = (word, tuple(sorted(settings.items())), tuple(sorted(cells.items())))
             if key in seen:

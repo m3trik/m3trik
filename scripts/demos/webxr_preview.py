@@ -43,6 +43,9 @@ def s_setup(run):
     os.makedirs(os.path.join(run.work, "scene"), exist_ok=True)
     cmds.file(rename=os.path.join(run.work, "scene", "webxr_demo.ma"))
     view = MayaHost.viewport(VIEW, camera=example.camera(name="user_pos"))  # the page opens through user_pos
+    # The door swings open on camera: it bakes in a pass of its own (the Lightmap Baker's Isolate set), out of the
+    # cabinet's render. Baked closed with the rest, it shut every light out and the cabinet's inside baked black.
+    mtk.LightmapIsolateSet.define(["DOOR"])
     meshes = mtk.LightmapBaker.scope_meshes("visible")
     lights = mtk.LightmapBaker.scope_lights("visible") or []
     baked = mtk.LightmapBaker.from_preset("preview").bake(list(meshes) + [x for x in lights if x not in meshes],

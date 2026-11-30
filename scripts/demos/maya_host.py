@@ -60,9 +60,39 @@ class MayaHost:
             ui.setGeometry(*rect)
         return ui
 
+    @classmethod
+    def app(cls, name, engine=None, rect=None):
+        """Open the extapps app *name* as tentacle opens it from a host's menu: through the external-app handler,
+        handed the host's bridge class *engine* (``mtk.WebXrPreview``) before it shows; placed at *rect* when given."""
+        if cls._mm is None:
+            from tentacle.tcl import Tcl
+
+            cls._mm = Tcl.build(key_show="Z")
+        ui = cls._mm.sb.handlers.external_app.launch(name, show=False)
+        if engine is not None:
+            ui.slots.engine = engine
+        ui.show()
+        if rect:
+            ui.setGeometry(*rect)
+        return ui
+
     @staticmethod
     def refresh():
         cmds.refresh(force=True)
+
+    @classmethod
+    def idle(cls, seconds, redraw=False):
+        """Let Maya's idle queue run for *seconds* (its scene events, SelectionChanged, a debounced redraw, the
+        textures it streams), no frame taken: a scenario's step holds Maya's own loop. *redraw* refreshes the
+        viewport between."""
+        import maya.utils
+        from qtpy import QtTest
+
+        for _ in range(max(1, round(seconds / 0.1))):
+            maya.utils.processIdleEvents()
+            if redraw:
+                cls.refresh()
+            QtTest.QTest.qWait(100)
 
     @staticmethod
     def workspace(work):
@@ -74,12 +104,13 @@ class MayaHost:
         cmds.workspace(saveWorkspace=True)
 
     @classmethod
-    def build_example(cls, work, gasket=True, animate=True):
+    def build_example(cls, work, gasket=True, animate=True, look="photo"):
         """The example as a person would make it: the scene, its shots built from the sheet by the
         Shot Manifest panel (narration keyed), then each take animated and the scene built again.
 
-        The sheet and its narration are the launcher's (``<work>/sheets``). Returns what was made:
-        the panel, its controller, the takes' spans and the shots.
+        The sheet and its narration are the launcher's (``<work>/sheets``); *look* is the scene's
+        (``example.LOOKS``). Returns what was made: the panel, its controller, the takes' spans and
+        the shots.
         """
         import os
 
@@ -89,7 +120,7 @@ class MayaHost:
 
         # The run's folder the workspace first: the scene's images are copied into its sourceimages as it is built.
         cls.workspace(work)
-        example.build_scene(gasket=gasket)
+        example.build_scene(gasket=gasket, look=look)
         scene = os.path.join(work, "scene", example.NAME + ".ma")
         os.makedirs(os.path.dirname(scene), exist_ok=True)
         cmds.file(rename=scene)

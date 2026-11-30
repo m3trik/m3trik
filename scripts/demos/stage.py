@@ -15,6 +15,7 @@ desktop. The host's other windows are left out, wherever they stand.
 """
 import ctypes
 import json
+import re
 import os
 from ctypes import wintypes
 
@@ -337,6 +338,25 @@ class Stage:
         if hold:
             self.wait(hold)
 
+    def pick(self, combo, text):
+        """Open *combo* by a click and click its row *text*. Returns how it went: ``"clicked"``, or ``"set"`` where its
+        list did not open on the click (the row is then set, and the clip shows the combo change without its list)."""
+        self.click(combo, None, seconds=0.5, hold=0.1)
+        self.settle(0.3)
+        index = combo.findText(text) if hasattr(combo, "findText") else -1
+        if index < 0:
+            raise ValueError("%r has no row %r" % (combo.objectName(), text))
+        view = combo.view() if hasattr(combo, "view") else None
+        if view is not None and view.isVisible():
+            rect = view.visualRect(view.model().index(index, 0))
+            self.click(view.viewport(), rect.center(), seconds=0.4, hold=0.1)
+            how = "clicked"
+        else:
+            combo.setCurrentIndex(index)
+            how = "set"
+        self.settle(0.3)
+        return how
+
     def double_click(self, widget, pos=None, seconds=0.5):
         self.click(widget, pos, seconds=seconds, hold=0)
         local = self._point(widget, pos)
@@ -412,6 +432,9 @@ class Scenario:
     """
 
     AFFIRM = ("Insert", "Yes", "OK", "Build", "Override All")
+    #: A box that offers to install software is declined, never answered: a run that let tentacle's app handler
+    #: pip-install extapps put a copy into the Python user site a person's own Maya reads.
+    INSTALL = re.compile(r"\binstall", re.IGNORECASE)
 
     def __init__(self, work, steps):
         import demos
@@ -434,8 +457,17 @@ class Scenario:
         for widget in QtWidgets.QApplication.topLevelWidgets():
             if isinstance(widget, QtWidgets.QMessageBox) and widget.isVisible():
                 buttons = widget.buttons()
-                chosen = [b for b in buttons if b.text().strip("&") in self.AFFIRM]
                 self.log("dialog", text=widget.text()[:400], buttons=[b.text() for b in buttons])
+                if self.INSTALL.search(widget.text()):
+                    no = (QtWidgets.QMessageBox.RejectRole, QtWidgets.QMessageBox.NoRole)
+                    declined = [b for b in buttons if widget.buttonRole(b) in no]
+                    self.log("declined", text=widget.text()[:200])
+                    if declined:
+                        declined[0].click()
+                    else:
+                        widget.reject()
+                    continue
+                chosen = [b for b in buttons if b.text().strip("&") in self.AFFIRM]
                 (chosen[0] if chosen else (widget.defaultButton() or buttons[0])).click()
 
     def start(self):

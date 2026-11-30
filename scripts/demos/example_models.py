@@ -709,6 +709,61 @@ def gasket(at, material):
     return _Mesh.join("GASKET", pieces, at)
 
 
+def _rod(start, end, radius, shade, sides=24, bevel=0.1):
+    """A cylinder from *start* to *end*."""
+    axis = tuple(b - a for a, b in zip(start, end))
+    length = math.sqrt(sum(c * c for c in axis))
+    return _Mesh.cylinder(radius, length, tuple((a + b) / 2.0 for a, b in zip(start, end)), shade, axis=axis,
+                          sides=sides, bevel=bevel)
+
+
+#: The desk lamp's joints in its own space (its base's middle on the ground, its arm reaching along +X):
+#: the base's turn and tilt, the elbow, the head's ball.
+LAMP_TILT, LAMP_ELBOW = (0.0, 7.5, 0.0), (0.0, 32.0, 0.0)
+LAMP_REACH = (0.8, 0.6, 0.0)  # the upper arm's line from the elbow (a unit vector), 28 long
+LAMP_BALL = tuple(e + r * 28.9 for e, r in zip(LAMP_ELBOW, LAMP_REACH))  # the arm's end cap is its edge
+
+
+def desk_lamp(at, material, turn=0.0):
+    """``LAMP``: a desk lamp of four rigid parts, a group standing on *at*, turned *turn* degrees about Y, for the
+    Articulated Rig demo. The parts read as its analysis wants them: ``LOWER_ARM``'s housing turns on
+    ``LAMP_BASE``'s post with a knob on it (a universal), ``UPPER_ARM`` hinges on a knob off the arm's plane, and
+    ``LAMP_HEAD`` sits on a ball, its shade the longest piece. Each part's transform stands at its joint."""
+    import maya.cmds as cmds
+
+    mesh = _Mesh
+    dark, rail, enamel = material("DARK"), material("RAIL"), material("LAMP")
+    reach = LAMP_REACH
+    end = tuple(e + r * 28.0 for e, r in zip(LAMP_ELBOW, reach))
+    neck = (LAMP_BALL[0] + 2.2, LAMP_BALL[1], LAMP_BALL[2])
+    # The shade and its bulb, built along +Z, then hung down and forward from the neck.
+    head = [mesh.turned([(0.0, 0.0), (1.5, 0.0, 0.4), (1.7, 2.0), (6.2, 10.5, 0.4), (5.9, 10.5), (1.35, 2.3),
+                         (0.0, 2.3)], (0, 0, 0), enamel),
+            mesh.ball(2.2, (0, 0, 7.2), material("DIFFUSER"))]
+    for piece in head:
+        cmds.rotate(90, -20, 0, piece, pivot=(0, 0, 0), relative=True)
+        cmds.rotate(0, 0, -20, piece, pivot=(0, 0, 0), relative=True)
+        cmds.move(neck[0], neck[1], neck[2], piece, relative=True)
+    head += [mesh.ball(0.9, LAMP_BALL, dark), _rod(LAMP_BALL, neck, 0.45, dark)]
+    # A knob is a wing nut's round head standing off the arm's plane, against the part it turns on.
+    knob = (1.6, 1.0)
+    parts = [
+        mesh.join("LAMP_BASE", [mesh.cylinder(7.0, 1.0, (0, 0.5, 0), enamel, axis=(0, 1, 0), sides=48, bevel=0.3),
+                                _rod((0, 1.0, 0), (0, 7.0, 0), 2.0, rail)], (0, 0, 0)),
+        mesh.join("LOWER_ARM", [_rod((0, 4.0, 0), (0, 10.0, 0), 2.5, dark),
+                                _rod((0, 10.0, 0), LAMP_ELBOW, 2.0, rail),
+                                mesh.cylinder(knob[0], knob[1], (0, LAMP_TILT[1], 3.0), dark, sides=24, bevel=0.2)],
+                  LAMP_TILT),
+        mesh.join("UPPER_ARM", [_rod(tuple(e - r * 1.0 for e, r in zip(LAMP_ELBOW, reach)), end, 2.0, rail),
+                                mesh.cylinder(knob[0], knob[1], (0, LAMP_ELBOW[1], 2.9), dark, sides=24, bevel=0.2)],
+                  LAMP_ELBOW),
+        mesh.join("LAMP_HEAD", head, LAMP_BALL),
+    ]
+    group = cmds.group(parts, name="LAMP")
+    cmds.xform(group, translation=at, rotation=(0, turn, 0), worldSpace=True)
+    return group
+
+
 def status_led(name, at, material):
     """``FAULT_LED`` or ``OK_LED``: a status LED (:data:`LED_RADIUS`), its lens alone, of its own material (*name*,
     whose emission is its state), standing out of the controller's lid along +Z from *at* (a :data:`LED_SPOTS` spot),

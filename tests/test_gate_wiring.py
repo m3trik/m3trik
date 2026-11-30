@@ -46,6 +46,12 @@ SIBLINGS = (
 # Scripts that legitimately run on demand rather than on a gate.  Each entry is
 # a REASON, not a name: "it isn't wired yet" is not one.
 WIRING_EXEMPT = {
+    "record_demos": (
+        "A generator a person runs, not a gate: it records each tool's demo clips in a host it "
+        "launches hidden (Maya, Unity, a Qt process), which no CI runner has (no DCC, no licence, "
+        "no desktop). Its clips are committed and judged by eye; tests/test_record_demos.py holds "
+        "its scenarios and compose step without a host."
+    ),
     "affected_tests": (
         "A local test planner, not a gate: it maps a working tree's uncommitted "
         "edits to the tests they reach and runs them headless (CODE_STANDARD "

@@ -92,6 +92,7 @@ MATERIALS = {
     "FAULT_LED": ((0.30, 0.02, 0.02), 0.15, 0.0),  # the controller's status lights: lenses, emissive by state
     "OK_LED": ((0.02, 0.22, 0.04), 0.15, 0.0),
     "DIFFUSER": ((0.95, 0.95, 0.93), 0.50, 0.0),  # a fixture's lens, emissive in its light's colour (_Lights)
+    "LAMP": ((0.08, 0.30, 0.28), 0.40, 0.0),  # the desk lamp's teal enamel (``example_models.desk_lamp``)
 }
 
 UNIT_Y = 143.0  # the unit's middle: its door swings clear over the cart's handles (91.5) by 6.5, its filter at reach
@@ -135,14 +136,24 @@ def prepare_tools(folder):
     return _Tools.prepare(folder)
 
 
+#: How the example's surfaces read (``build_scene(look=)``; USER 11-29: "One scene, two looks"): ``photo``, the room and
+#: the unit in photographed materials, the tools in their own textures and the printed labels on (the played task, the
+#: tools about textures); ``flat``, every part in its own plain color from :data:`MATERIALS` and no image at all, so a
+#: tool's procedure reads without the surfaces' detail.
+LOOKS = ("photo", "flat")
+
+
 class _Parts:
     """The example's materials, shaded by name, and what the build reads off a part."""
+
+    #: The look the scene is being built in (:data:`LOOKS`).
+    look = "photo"
 
     @classmethod
     def material(cls, name):
         import maya.cmds as cmds
 
-        if name in _Tools.SURFACES and not cmds.objExists(name + "_MAT"):
+        if cls.look == "photo" and name in _Tools.SURFACES and not cmds.objExists(name + "_MAT"):
             folder = os.path.join(cmds.workspace(query=True, rootDirectory=True), "sourceimages")
             maps = _Tools.SURFACES[name]
             missing = [f for f in maps.values() if not os.path.isfile(os.path.join(folder, f))]
@@ -576,6 +587,27 @@ class _Lights:
     #: across the cabinet's inside in the Scene Exporter's close view.
     BOUNCE = 0.28
     FILL, FILL_AT, FILL_CONE = 0.45, (60.0, 230.0, 460.0), 110.0
+    #: Stops of Arnold exposure a spot gets over the real light's: Arnold reads its own exposure where the viewport and
+    #: an engine read the intensity alone, and at the real light's the Lightmap Baker's floor map averaged 0.07 and the
+    #: bake warned it was essentially unlit.
+    ARNOLD_STOPS = 3.0
+    #: How far past the services' run overhead (``example_models.services``: out to its tray's far edge) a spot stands
+    #: at least. A lens spans the run where its fixture hangs over it; its spots spread over the rest of the lens only.
+    #: Spread over all of it, one spot of each fixture shone down through the pipes and the tray, 49% of its light
+    #: blocked, and striped the baked floor with their shadows.
+    CLEAR = 10.0
+
+    @staticmethod
+    def lens_span(at_x, length, z):
+        """The part of a lens a spot may stand on, ``(low, high)`` in its fixture's X (which runs along world -Z: the
+        fixture is turned 90 degrees): the lens, *length* long about *at_x*, less what hangs over the services' run
+        for a fixture centered at world *z*; the whole lens when nothing of it is clear."""
+        from demos import example_models as models
+
+        run_edge = ROOM[2] + models.ROOM_WALL / 2.0 + models.TRAY[2]  # the back wall's face, out to the tray's far edge
+        low, high = at_x - length / 2.0, at_x + length / 2.0
+        clear = min(high, z - run_edge - _Lights.CLEAR)
+        return (low, clear) if clear > low else (low, high)
 
     @staticmethod
     def hang(tools, spots=FIXTURES, ceiling=ROOM[4]):
@@ -613,9 +645,11 @@ class _Lights:
                     else:
                         cmds.setAttr(shape + "." + attribute, value)
                 cmds.setAttr(shape + ".dmapResolution", _Lights.SHADOW_MAP)
+                if cmds.attributeQuery("aiExposure", node=shape, exists=True):  # Arnold's, where it is loaded
+                    cmds.setAttr(shape + ".aiExposure", settings.get("aiExposure", 0.0) + _Lights.ARNOLD_STOPS)
                 lamp = cmds.parent(lamp, node)[0]
-                along = length * ((k + 0.5) / _Lights.SPOTS - 0.5)
-                cmds.setAttr(lamp + ".translate", at[0] + along, at[1], at[2])
+                low, high = _Lights.lens_span(at[0], length, z)
+                cmds.setAttr(lamp + ".translate", low + (high - low) * (k + 0.5) / _Lights.SPOTS, at[1], at[2])
                 cmds.setAttr(lamp + ".rotate", -90.0, 0.0, 0.0)  # a light shines along its -Z: down
             cmds.xform(node, translation=(x, ceiling, z), rotation=(0, 90, 0), worldSpace=True)
             _Lights.shade(node)
@@ -629,7 +663,10 @@ class _Lights:
         lamp = cmds.spotLight(intensity=_Lights.FILL * _Lights.WORK_LIGHT, coneAngle=_Lights.FILL_CONE, penumbra=20.0,
                               dropOff=0.0, decayRate=0)
         fill = cmds.rename(cmds.listRelatives(lamp, parent=True)[0], "FILL")
-        cmds.setAttr(cmds.listRelatives(fill, shapes=True)[0] + ".useDepthMapShadows", 0)
+        fill_shape = cmds.listRelatives(fill, shapes=True)[0]
+        cmds.setAttr(fill_shape + ".useDepthMapShadows", 0)  # the viewport's shadow,
+        if cmds.attributeQuery("aiCastShadows", node=fill_shape, exists=True):  # and Arnold's: a fill casts none
+            cmds.setAttr(fill_shape + ".aiCastShadows", 0)
         cmds.xform(fill, translation=_Lights.FILL_AT, worldSpace=True)
         target = cmds.spaceLocator()[0]
         cmds.xform(target, translation=(0.0, UNIT_Y - 20.0, 0.0), worldSpace=True)
@@ -736,13 +773,19 @@ DOOR_HINGE = (-35.0, UNIT_Y, 17.0)
 COLOR_MANAGEMENT = {"renderingSpaceName": "scene-linear Rec.709-sRGB", "displayName": "sRGB", "viewName": "Un-tone-mapped"}
 
 
-def build_scene(fps="ntsc", gasket=True):
-    """A new scene holding the unit, the cart and its tools; the parts the sheet names, under ``ROOT``."""
+def build_scene(fps="ntsc", gasket=True, look="photo", combine=True):
+    """A new scene holding the unit, the cart and its tools; the parts the sheet names, under ``ROOT``, in *look*
+    (:data:`LOOKS`). *combine*: the photo look's textured parts gathered into one set (:func:`combine_textures`); off,
+    each keeps its own material (the Texture Combine's demo combines them on camera)."""
     import maya.cmds as cmds
 
     from demos import example_models as models
 
+    if look not in LOOKS:
+        raise ValueError("look must be one of %s, not %r" % (", ".join(LOOKS), look))
     parts = _Parts
+    parts.look = look
+    photo = look == "photo"
     cmds.file(new=True, force=True)
     cmds.currentUnit(time=fps)
     cmds.currentUnit(linear="cm")
@@ -798,18 +841,18 @@ def build_scene(fps="ntsc", gasket=True):
     top = parts.top(cart, CART_AT[0], CART_AT[2])
     # The key set and the screwdriver wear the course's own textures in the demo's colours, written beside the scene
     # (a run's folder names no person; the kept copies' does).
-    tools_look = parts.textured("TOOLS", _Tools.images(), _Tools.MAPS)
+    tools_look = parts.textured("TOOLS", _Tools.images(), _Tools.MAPS) if photo else None
     # The key set lies flat, its lowest point on the cart's top (its ring stands up through the keys' bows).
     key = _Tools.place(tools["KEY"], "KEY", (CART_AT[0] - 26.0, top, CART_AT[2] - 14.0), rotate=(0, 0, 90))
     cmds.move(0.0, top + 0.05 - cmds.exactWorldBoundingBox(key)[1], 0.0, key, relative=True, worldSpace=True)
-    cmds.sets(key, edit=True, forceElement=tools_look)
+    cmds.sets(key, edit=True, forceElement=tools_look or parts.material("STEEL"))
     made.append(key)
     # The screwdriver a size up (USER 11-28: "a little small"), lying as one is put down: turned off square, its handle
     # on the tray and its tip resting on it too (the shaft slopes by the handle's height over its length).
     driver = _Tools.place(tools["SCREWDRIVER"], "SCREWDRIVER", (CART_AT[0] - 4.0, top, CART_AT[2] - 18.0),
                           rotate=(-4.0, 27.0, 0.0), scale=SCREWDRIVER_SIZE)
     cmds.move(0.0, top + 0.02 - cmds.exactWorldBoundingBox(driver)[1], 0.0, driver, relative=True, worldSpace=True)
-    cmds.sets(driver, edit=True, forceElement=tools_look)
+    cmds.sets(driver, edit=True, forceElement=tools_look or parts.material("HANDLE"))
     made.append(driver)
     new = models.cartridge("NEW_FILTER", (0, 0, 0), parts.material, "FILTER_NEW")
     # Flange up, on its back cap (7.3 cm of it below its middle): taken, the user sees the flange and its gasket, the
@@ -818,7 +861,8 @@ def build_scene(fps="ntsc", gasket=True):
     made.append(new)
     if gasket:
         add_gasket(parent=new)
-    _Decals.place(parts)  # the printed labels: on the unit, the door and both filters, as each now stands
+    if photo:
+        _Decals.place(parts)  # the printed labels: on the unit, the door and both filters, as each now stands
     view = cmds.spaceLocator(name="VIEW_FRONT")[0]
     cmds.xform(view, translation=VIEW_AT, worldSpace=True)
     cmds.setAttr(view + ".rotateY", VIEW_TURN)
@@ -827,7 +871,8 @@ def build_scene(fps="ntsc", gasket=True):
         cmds.parent(node, root)
     cmds.select(clear=True)
     led_states()
-    combine_textures()
+    if photo and combine:
+        combine_textures()  # every textured part in one set; the flat look has none
     return root
 
 

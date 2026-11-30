@@ -14,7 +14,7 @@ How markdown is organized, wired, and kept from drifting across every repo in `_
 ## Per-repo shape
 
 - **`AGENTS.md`** — the agent front door (`CLAUDE.md` beside it is a one-line stub importing it). Small, stable, high-signal; sizes capped by [CONTEXT_BUDGET.md](CONTEXT_BUDGET.md). Its `**Nav**:` line links the repo's other front doors (including `docs/README.md` where one exists). Never log work history here.
-- **`README.md` / `docs/README.md`** — the human front door. Ecosystem packages point `pyproject.toml → readme` at `docs/README.md` (GitHub also renders it when no root README exists); uitk keeps both. Front doors are pitches with pointers — depth belongs in topic docs; what a pitch holds and how it is written is [Writing](#writing--each-doc-has-one-reader-and-one-job).
+- **`README.md` / `docs/README.md`** — the human front door. Ecosystem packages point `pyproject.toml → readme` at `docs/README.md` (GitHub also renders it when no root README exists); uitk keeps both, the same page in each. extapps' front page is its root `README.md`, which its `readme` names, and its `docs/README.md` is the usage guide. Front doors are pitches with pointers — depth belongs in topic docs; what a pitch holds and how it is written is [Writing](#writing--each-doc-has-one-reader-and-one-job).
 - **`CHANGELOG.md`** — the *only* home for work history. Entries describe the tree as it was when they landed, so their links rot by design and are **exempt from link checks** — never retro-edit history to fix a link.
 - **`docs/*.md`** — topic docs, each reachable from a hub.
 - **Co-located docs** (a format spec or tuning guide next to the code that consumes it) are encouraged — but link them from the repo's docs hub so they're discoverable. A directory-level `README.md` is self-describing in place and exempt.
@@ -43,7 +43,7 @@ These are emitted by tooling; the sweep never lints them (but links *from* them 
 | `m3trik/docs/workspace_repo_inventory.md` | `m3trik/scripts/generate_workspace_inventory.py` |
 | `server/docs/README.md` | `server/tests/run-tests.ps1 -UpdateReadme` (templates: `ReadmeTemplates.ps1`) |
 | `<!-- diagram:<name> -->` blocks in any README; `m3trik/docs/diagrams/*.svg` | `m3trik/scripts/generate_readme_diagrams.py` (`--check` in CI) |
-| `<!-- help:<tool> -->` blocks in a tool guide; `<!-- help:index -->` in a repo's `docs/tools/README.md` | `m3trik/scripts/sync_tool_help.py`, from each panel's `HELP_SPEC` (`--check` in CI) |
+| `<!-- help:<tool> -->` blocks in a tool guide; `<!-- help:index -->` in a repo's `docs/tools/README.md` (every tool by category, from the package's `CATEGORIES`: the one tool list, so no README keeps another) | `m3trik/scripts/sync_tool_help.py`, from each panel's `HELP_SPEC` (`--check` in CI) |
 
 **Diagrams.** A README picture of how parts relate is a generated diagram: place a `<!-- diagram:<name> -->` marker pair and run the generator, which draws it from the declared facts (the ecosystem from `workspace.json` and the pyprojects, a flow from its `FLOWS`) as light and dark SVGs. Never Mermaid or a hand-drawn image in a README that ships to PyPI: PyPI shows Mermaid as code, and a drawing drifts. Mermaid stays fine in a doc only GitHub renders.
 
@@ -68,7 +68,7 @@ The sections above keep docs wired; this one keeps them worth reading. An entry 
 
 ### A tool guide shares its panel's help
 
-The panel is the source. Its help card is `HELP_SPEC` on its Slots class (`TooltipFormat.fmt`'s keywords, a literal), and each control's tooltip says what that control does. The guide restates neither: `sync_tool_help.py` writes the card into it between `<!-- help:<tool> -->` markers, and its `--check` fails where the two differ. The guide adds only what a page can show and a card cannot:
+The panel is the source. Its help card is `HELP_SPEC` on its Slots class (`TooltipFormat.fmt`'s keywords, a literal), and each control's tooltip says what that control does. The guide restates neither: `sync_tool_help.py` writes the card into it between `<!-- help:<tool> -->` markers, and its `--check` fails where the two differ, where a card passes 150 words (a glance) or is no literal, where a `DOCS_URL` names no file in the workspace, and where a guide leaves the template (its title, its block, 150 lines). The guide adds only what a page can show and a card cannot:
 
 ```
 # <the card's title>

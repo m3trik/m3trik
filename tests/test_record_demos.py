@@ -94,9 +94,141 @@ class ExampleSheetTest(unittest.TestCase):
             self.assertIn('"%s"' % take, source)
 
 
+class ExampleLightsTest(unittest.TestCase):
+    def test_no_fixture_spot_stands_over_the_services_run(self):
+        """A spot over the run shone down through the pipes and the tray (49% of its light blocked) and striped the
+        baked floor with their shadows: each spot stands past the run's far edge by ``CLEAR`` at least."""
+        from demos import example_models as models
+
+        lights = example._Lights
+        run_edge = example.ROOM[2] + models.ROOM_WALL / 2.0 + models.TRAY[2]
+        at_x, length = 0.0, 358.0  # the fixture's light, as the real one sits in it (its lens: 3.58 m)
+        for _x, z in example.FIXTURES:
+            low, high = lights.lens_span(at_x, length, z)
+            for k in range(lights.SPOTS):
+                local = low + (high - low) * (k + 0.5) / lights.SPOTS
+                with self.subTest(fixture_z=z, spot=k):
+                    self.assertGreaterEqual(z - local, run_edge + lights.CLEAR)  # the fixture's X runs along world -Z
+        # A lens half over the run keeps its clear half; one wholly over it keeps its whole length rather than none.
+        self.assertEqual(lights.lens_span(0.0, 100.0, run_edge), (-50.0, -lights.CLEAR))
+        self.assertEqual(lights.lens_span(0.0, 100.0, run_edge - 100.0), (-50.0, 50.0))
+
+
+class WaitForTest(unittest.TestCase):
+    def test_a_host_that_ended_is_not_waited_out(self):
+        """An app's process that dies at import (its package missing) ended the run only at the timeout, its traceback
+        unprinted in host.log: a run sees the process end, and prints the log's tail."""
+        with tempfile.TemporaryDirectory() as folder:
+            host_log = os.path.join(folder, "host.log")
+            with open(host_log, "w", encoding="utf-8") as handle:
+                handle.write("Traceback (most recent call last):\nModuleNotFoundError: No module named 'extapps'\n")
+            ended = mock.Mock(poll=mock.Mock(return_value=1))
+            out = io.StringIO()
+            with mock.patch.object(record_demos.time, "sleep"), mock.patch("sys.stdout", out):
+                started = record_demos.time.time()
+                ok = record_demos.wait_for(os.path.join(folder, "log.jsonl"), 900, process=ended, host_log=host_log)
+            self.assertFalse(ok)
+            self.assertLess(record_demos.time.time() - started, 5)
+            self.assertIn("No module named 'extapps'", out.getvalue())
+
+
+class ScenarioDialogTest(unittest.TestCase):
+    """A step's message box is answered yes, but never one that would install software: a run that let tentacle's
+    app handler pip-install extapps put a copy into the Python user site a person's own Maya reads (2026-11-29)."""
+
+    def setUp(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from qtpy import QtWidgets
+
+        self.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+
+    def _answered(self, text):
+        from qtpy import QtWidgets
+
+        from demos.stage import Scenario
+
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Question, "Demo", text,
+                                    QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No)
+        box.show()
+        self.addCleanup(box.deleteLater)
+        Scenario(self.folder.name, [])._answer()
+        return box.standardButton(box.clickedButton())
+
+    def test_a_question_is_answered_yes(self):
+        from qtpy import QtWidgets
+
+        self.assertEqual(self._answered("Insert 1 new shot?"), QtWidgets.QMessageBox.Yes)
+
+    def test_an_offer_to_install_is_declined(self):
+        from qtpy import QtWidgets
+
+        self.assertEqual(self._answered("Webxr Preview needs extapps. Install it now?"), QtWidgets.QMessageBox.No)
+
+
 class HostOfTest(unittest.TestCase):
     def test_a_scenario_names_its_host(self):
         self.assertEqual(record_demos.host_of("shot_sequencer"), "maya")
+
+
+class QtHostTest(unittest.TestCase):
+    def test_an_apps_demo_runs_in_a_qt_process_of_its_own(self):
+        """A host-free app (extapps) records in a hidden Qt process the run starts: its bootstrap is Python for any
+        demo and work folder, and a scenario names the host."""
+        source = record_demos.QT_BOOTSTRAP.format(paths=["/a", "/b"], demo="color_swap", work="C:/runs/color_swap")
+        compile(source, "<bootstrap>", "exec")
+        self.assertIn("import demos.color_swap as D", source)
+        self.assertEqual(record_demos.host_of("color_swap"), "qt")
+        self.assertIs(record_demos.HOSTS["qt"], record_demos.record_in_qt)
+
+    def _record(self, process, waited=True, can_hide=True):
+        """``record_in_qt`` in a temp work folder, the launcher, the wait and the maps stubbed: what it asked for."""
+        import pythontk as ptk
+
+        calls = {}
+
+        def launch(*args, **kwargs):
+            calls.update(kwargs)
+            return process
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(
+            ptk.AppLauncher, "launch", side_effect=launch
+        ), mock.patch.object(ptk.AppLauncher, "can_hide", return_value=can_hide), mock.patch.object(
+            example, "prepare_tools"
+        ) as maps, mock.patch.object(record_demos, "prepare_example") as scene, mock.patch.object(
+            record_demos, "wait_for", return_value=waited
+        ) as wait:
+            calls["result"] = record_demos.record_in_qt("color_swap", work, 5)
+            calls["maps"], calls["scene"], calls["wait"] = maps.call_args, scene.called, wait.call_args
+        return calls
+
+    def test_the_qt_host_is_launched_hidden_and_ended_by_the_run(self):
+        process = mock.Mock(**{"poll.return_value": None})
+        calls = self._record(process)
+        self.assertTrue(calls["result"])
+        self.assertTrue(calls["hidden"])
+        self.assertFalse(calls["detached"])
+        process.kill.assert_called_once_with()  # still alive past the wait: this run's own, so it ends it
+        self.assertIs(calls["wait"].kwargs["process"], process)
+        self.assertTrue(calls["maps"].args[0].endswith("sourceimages"))
+        self.assertFalse(calls["scene"], "an app's demo builds no scene, sheet or narration")
+        paths = calls["env"]["PYTHONPATH"].split(os.pathsep)
+        self.assertFalse([p for p in paths if os.path.basename(p) in ("mayatk", "tentacle")], "host-free: " + str(paths))
+
+    def test_a_process_that_ended_is_left_alone(self):
+        process = mock.Mock(**{"poll.return_value": 0})
+        self._record(process, waited=False)
+        process.kill.assert_not_called()
+
+    def test_a_launch_that_fails_records_nothing(self):
+        self.assertFalse(self._record(None)["result"])
+
+    def test_off_windows_the_qt_host_draws_offscreen(self):
+        """``hidden`` hides a window on Windows alone; elsewhere the run's window would reach the person's display."""
+        process = mock.Mock(**{"poll.return_value": 0})
+        self.assertEqual(self._record(process, can_hide=False)["env"].get("QT_QPA_PLATFORM"), "offscreen")
+        self.assertEqual(self._record(process)["env"].get("QT_QPA_PLATFORM"), os.environ.get("QT_QPA_PLATFORM"))
 
 
 class PackagesTest(unittest.TestCase):
@@ -293,6 +425,30 @@ class ComposeTest(unittest.TestCase):
         self.assertEqual(names, ["m3trik/docs/demos/unlisted_demo.mp4", "m3trik/docs/demos/unlisted_demo_first.gif",
                                  "m3trik/docs/demos/unlisted_demo_second.gif"])
         self.assertTrue(all(size > 0 for size in sizes), sizes)
+
+    def test_a_one_segment_demo_is_one_gif_named_for_its_tool(self):
+        """A tool's guide leads with one GIF (USER 11-29: "One GIF per page"): a demo of one segment writes
+        ``<demo>.gif`` and no joined MP4, which would only repeat it."""
+        written_paths = []
+
+        def write(path, size, images, arguments):
+            written_paths.append(os.path.basename(path))
+            open(path, "wb").close()
+            return path
+
+        with tempfile.TemporaryDirectory() as folder:
+            frames = os.path.join(folder, "frames")
+            os.makedirs(frames)
+            _recording(frames, size=(64, 40))
+            path = os.path.join(frames, "frames.jsonl")
+            with open(path, encoding="utf-8") as handle:
+                lines = [json.loads(line) for line in handle]
+            kept = [line for line in lines if line.get("segment") != "second"]  # one segment left
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(json.dumps(line) for line in kept) + "\n")
+            with mock.patch.object(compose, "_write", write):
+                compose.encode(frames, "unlisted_demo", folder, gif_width=64)
+        self.assertEqual(written_paths, ["unlisted_demo.gif"])
 
     def test_a_marked_frame_is_written_as_its_pages_still(self):
         """A page's still is the recording's own frame (11-29: the guides led with stills hand-shot on 11-07, of a UI

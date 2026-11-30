@@ -2,11 +2,13 @@
 # coding=utf-8
 """Record the tool demos: each one a scripted run of the real tool, encoded for its docs.
 
-A demo is a scenario module under ``demos/`` (``HOST`` names the application it runs in, ``start(work)``
-runs it there). This launcher starts that application as an instance of its own, hidden (never one a
-person opened), runs the scenario, ends the instance, and hands the frames to ``demos.compose``, which
-writes the clips the scenario's segments name. Run it again after a release to bring the demos up to
-date::
+A demo is a scenario module under ``demos/`` (``HOST`` names the application it runs in: ``maya``, ``unity``, or
+``qt`` for a host-free app; ``start(work)`` runs it there). This launcher starts that application as an instance of
+its own, hidden (never one a person opened), runs the scenario, ends the instance, and hands the frames to
+``demos.compose``, which writes the clips the scenario's segments name: one segment is ``<demo>.gif`` beside the
+tool's guide, several are a GIF each and the joined MP4. A demo that shows a web page (``demos.page_view``) renders
+it in a headless Edge through Playwright, from this launcher's Python. Run it again after a release to bring the
+demos up to date::
 
     python m3trik/scripts/record_demos.py shot_sequencer
     python m3trik/scripts/record_demos.py shot_sequencer --compose-only   # encode again, no recording
@@ -24,7 +26,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORKSPACE = os.path.dirname(os.path.dirname(HERE))
 #: The packages a Maya run loads; a Unity run adds ``unitytk``.
-PACKAGES = ("pythontk", "uitk", "mayatk", "tentacle")
+PACKAGES = ("pythontk", "uitk", "mayatk", "tentacle", "extapps")  # tentacle opens extapps' apps by name
+#: What a host-free app's run loads: no host library, so an app that imported one fails here as it would ship.
+APP_PACKAGES = ("pythontk", "uitk", "extapps")
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
@@ -41,9 +45,10 @@ for p in reversed({paths!r}):
 import importlib, json, os
 import demos.{demo} as D
 importlib.reload(D)
-import pythontk, mayatk
+import pythontk, mayatk, extapps
 with open(os.path.join({work!r}, "log.jsonl"), "a", encoding="utf-8") as _log:
-    _log.write(json.dumps({{"event": "packages", "pythontk": pythontk.__file__, "mayatk": mayatk.__file__}}) + "\\n")
+    _log.write(json.dumps({{"event": "packages", "pythontk": pythontk.__file__, "mayatk": mayatk.__file__,
+                            "extapps": extapps.__file__}}) + "\\n")
 D.start({work!r})
 """
 
@@ -63,11 +68,18 @@ def use_packages(root="", names=PACKAGES):
     return paths
 
 
-def wait_for(log_path, timeout):
-    """Print a run's log as it grows; True once it says ``done`` with no failed step."""
+def wait_for(log_path, timeout, process=None, host_log=None):
+    """Print a run's log as it grows; True once it says ``done`` with no failed step. With the host's *process*, a
+    host that ends first ends the wait (its *host_log*'s tail printed: an import that failed is said there)."""
     seen, failed, deadline = 0, False, time.time() + timeout
     while time.time() < deadline:
         time.sleep(2.0)
+        if process is not None and process.poll() is not None and not _logged(log_path, "done"):
+            print("!! the host ended (exit %s) before the scenario finished" % process.poll(), flush=True)
+            if host_log and os.path.exists(host_log):
+                with open(host_log, encoding="utf-8", errors="replace") as handle:
+                    print("".join(handle.readlines()[-20:]), flush=True)
+            return False
         if not os.path.exists(log_path):
             continue
         with open(log_path, encoding="utf-8") as handle:
@@ -84,6 +96,14 @@ def wait_for(log_path, timeout):
         seen = len(lines)
     print("!! the scenario did not finish in %ss" % timeout, flush=True)
     return False
+
+
+def _logged(log_path, event):
+    """Whether *log_path* records *event*."""
+    if not os.path.exists(log_path):
+        return False
+    with open(log_path, encoding="utf-8") as handle:
+        return any(json.loads(line).get("event") == event for line in handle if line.strip())
 
 
 #: The narration's options, as the sheet's settings file names them.
@@ -158,7 +178,66 @@ def record_in_unity(demo, work, timeout):
     return UnityDemoHost.record(importlib.import_module("demos." + demo), work, timeout, WORKSPACE, record_in_maya)
 
 
-HOSTS = {"maya": record_in_maya, "unity": record_in_unity}
+#: Run in a host-free Qt process: the packages ahead of any copy, an application, the scenario, then its event loop
+#: until the scenario logs ``done``. Where the packages loaded from is logged first, as a Maya run's is.
+QT_BOOTSTRAP = """
+import json, os, sys
+for p in reversed({paths!r}):
+    if p in sys.path:
+        sys.path.remove(p)
+    sys.path.insert(0, p)
+from qtpy import QtCore, QtWidgets
+app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+import pythontk, uitk
+log = os.path.join({work!r}, "log.jsonl")
+with open(log, "a", encoding="utf-8") as _log:
+    _log.write(json.dumps({{"event": "packages", "pythontk": pythontk.__file__, "uitk": uitk.__file__}}) + "\\n")
+import demos.{demo} as D
+D.start({work!r})
+
+
+def _finished():
+    with open(log, encoding="utf-8") as handle:
+        if any(json.loads(line).get("event") == "done" for line in handle if line.strip()):
+            app.quit()
+
+
+watch = QtCore.QTimer()
+watch.timeout.connect(_finished)
+watch.start(1000)
+sys.exit(app.exec())
+"""
+
+
+def record_in_qt(demo, work, timeout):
+    """Run *demo* in a host-free Qt process this run launches hidden and ends: an app of extapps, on pythontk and uitk
+    alone, recorded as a host's panel is."""
+    import pythontk as ptk
+
+    from demos import example
+
+    example.prepare_tools(os.path.join(work, "sourceimages"))  # an app's maps: no scene, sheet or narration
+    paths = [HERE] + demos.package_paths(*APP_PACKAGES)
+    script = os.path.join(work, "_bootstrap.py")
+    with open(script, "w", encoding="utf-8") as handle:
+        handle.write(QT_BOOTSTRAP.format(paths=paths, demo=demo, work=work))
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(paths))
+    if not ptk.AppLauncher.can_hide():  # hidden=True is Windows' alone: elsewhere no window reaches the display
+        env["QT_QPA_PLATFORM"] = "offscreen"
+    print("launching a hidden Qt process ...", flush=True)
+    process = ptk.AppLauncher.launch(sys.executable, args=[script], detached=False, env=env, hidden=True,
+                                     log=os.path.join(work, "host.log"))
+    if process is None:
+        print("ERROR: could not launch the Qt process")
+        return False
+    try:
+        return wait_for(os.path.join(work, "log.jsonl"), timeout, process=process, host_log=os.path.join(work, "host.log"))
+    finally:
+        if process.poll() is None:
+            process.kill()  # this run's own process, past its timeout
+
+
+HOSTS = {"maya": record_in_maya, "unity": record_in_unity, "qt": record_in_qt}
 
 
 def work_root(ptk):
@@ -219,6 +298,7 @@ def main():
                         "optional; s_setup always runs): frames to look at, never encoded over the clips")
     args = parser.parse_args()
     use_packages(args.packages)
+    os.environ[demos.PYTHON_ENV] = sys.executable  # each host instance inherits it: what its own Python cannot run
     if args.steps:
         names = [name.strip() for name in args.steps.split(",") if name.strip()]
         steps = ["s_setup"] + ["s_" + name[2:] if name.startswith("s_") else "s_" + name for name in names]

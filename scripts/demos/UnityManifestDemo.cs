@@ -29,6 +29,9 @@ namespace M3trik.Demos
         static readonly RectInt StageRect = new RectInt(40, 80, 1280, 720);
         static readonly Rect WindowRect = new Rect(40, 80, 760, 694);  // its content; its tab above makes 720
         static readonly Rect SceneRect = new Rect(800, 80, 520, 694);
+        // The Manifest window alone, wider (a row's every chip shows): the stage of a segment in which nothing happens
+        // in the scene (USER 11-30: "When nothing is happening in the scene, show only the tool panel").
+        static readonly Rect WindowAlone = new Rect(40, 80, 1040, 694);
 
         static DemoStage _stage;
 
@@ -189,6 +192,30 @@ namespace M3trik.Demos
 
         static IEnumerator Settle(double seconds) => Stage.Settle(seconds);
 
+        /// <summary>
+        /// The stage of the segment just begun: the Manifest window alone, wide (<paramref name="alone"/>: nothing in the
+        /// scene changes in it), or the window beside the Scene view. Called right after a segment begins and before its
+        /// first frame: a segment is one size.
+        /// </summary>
+        static IEnumerator FrameOn(bool alone)
+        {
+            ManifestWindow window = Window;
+            for (int i = 0; i < 2; i++)  // a floating window takes its place a beat late
+            {
+                window.position = alone ? WindowAlone : WindowRect;
+                yield return new DemoPause(0.3);
+            }
+            TableLook();
+            if (alone)
+            {
+                Rect view = DemoStage.ViewRect(window);
+                Stage.Reframe(new RectInt(Mathf.RoundToInt(view.x), Mathf.RoundToInt(view.y), Mathf.RoundToInt(view.width),
+                                          Mathf.RoundToInt(view.height)), window);
+            }
+            else Stage.Reframe(StageRect, window, SceneWindow);
+            yield return null;
+        }
+
         static void TableLook()
         {
             // The table's columns sized for a 760-pixel window, as a person drags their dividers.
@@ -212,7 +239,7 @@ namespace M3trik.Demos
             // would bring its last run's edits.
             if (TheManifest != null) AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(TheManifest));
             Manifest manifest = ManifestsActions.Create(plan, new OpContext());
-            Lighting(manifest);
+            Delivered(manifest);
             EditorSceneManager.SaveScene(scene, manifest.scene);
             // The task's own choices over the kit's defaults: a page on the placard for every step (its voice line), and
             // no debug tools (their F1 panel would be in frame).
@@ -229,6 +256,9 @@ namespace M3trik.Demos
             var sceneView = ScriptableObject.CreateInstance<SceneView>();
             sceneView.titleContent = new GUIContent("Scene");
             sceneView.Show();
+            // This view draws no sky (its own Skybox switch): an empty scene's default sky is no part of what is built,
+            // and before Build it filled the view with a blue and brown horizon.
+            sceneView.sceneViewState.showSkybox = false;
             ManifestWindow window = ManifestWindow.Open();
             window.position = WindowRect;
             sceneView.position = SceneRect;
@@ -247,253 +277,31 @@ namespace M3trik.Demos
         }
 
         /// <summary>
-        /// The scene's light is the delivery's own: its room's overhead fixtures, a spot light each along its lens,
-        /// as the FBX carries them (logged as they arrive). Until the room's light is generated (<see cref="BakeLighting"/>,
-        /// once the delivery stands in the scene) a flat ambient stands for its bounce; no sky lights or reflects in a
-        /// closed room.
+        /// The scene's light is the delivery's own (USER 11-30: "Lit by the delivery"): its room was baked where it was
+        /// made, the maps ride inside its FBX, and the Lightmap Set its import put on the model's root binds them as it
+        /// is placed, lights what moves by the room the maps were baked in (its probe) and switches off the lights the
+        /// maps already hold. Nothing here sets a light, an ambient term, a probe or a bake: this says what arrived, and
+        /// refuses a delivery that arrived unlit.
         /// </summary>
-        static void Lighting(Manifest manifest)
+        static void Delivered(Manifest manifest)
         {
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = (new Color(1f, 0.927f, 0.875f) * 0.16f).gamma;  // linear in Maya; sRGB here
-            RenderSettings.skybox = null;
-            RenderSettings.reflectionIntensity = 0.5f;
             string model = AssetDatabase.GetAssetPath(manifest.delivery);
             var importer = AssetImporter.GetAtPath(model) as ModelImporter;
-            if (importer != null && !importer.generateSecondaryUV)
-            {
-                // Lightmap UVs for the room (BakeLighting): its own UVs tile its photographed surfaces.
-                importer.generateSecondaryUV = true;
-                importer.SaveAndReimport();
-            }
-            Log("lights_import", "model", model, "importLights", importer != null && importer.importLights,
-                "lightmapUVs", importer != null && importer.generateSecondaryUV);
+            var set = manifest.delivery.GetComponent<M3trik.Unitytk.Lightmaps.LightmapSet>();
+            Log("delivered", "model", model, "generatedLightmapUVs", importer != null && importer.generateSecondaryUV,
+                "set", set != null, "maps", set != null ? set.maps.Count : 0, "receivers", set != null ? set.receivers.Count : 0,
+                "probe", set != null && set.probe != null, "environment", set != null && set.environment,
+                "environmentIntensity", set != null ? set.environmentIntensity : 0f,
+                "lightsOff", set != null && set.lightsOff, "shadowsOff", set != null && set.shadowsOff);
+            if (set == null || set.maps.Count == 0)
+                throw new InvalidOperationException("the delivery carries no lightmaps: its room was not baked where it was made (demos/example_delivery.py, s_bake)");
             foreach (Light light in manifest.delivery.GetComponentsInChildren<Light>(true))
                 Log("light", "name", light.name, "type", light.type.ToString(), "intensity", light.intensity, "range", light.range,
-                    "spot", light.spotAngle, "inner", light.innerSpotAngle, "color", light.color, "shadows", light.shadows.ToString(),
-                    "bake", light.lightmapBakeType.ToString(), "at", light.transform.position, "forward", light.transform.forward,
-                    "enabled", light.enabled);
-            Reflections(manifest);
-            var pipeline = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
-            if (pipeline != null)
-            {
-                var asset = new SerializedObject(pipeline);
-                Log("pipeline", "asset", pipeline.name,
-                    "additionalMode", asset.FindProperty("m_AdditionalLightsRenderingMode")?.intValue,
-                    "perObject", asset.FindProperty("m_AdditionalLightsPerObjectLimit")?.intValue,
-                    "additionalShadows", asset.FindProperty("m_AdditionalLightShadowsSupported")?.boolValue,
-                    "shadowAtlas", asset.FindProperty("m_AdditionalLightsShadowmapResolution")?.intValue,
-                    "shadowDistance", asset.FindProperty("m_ShadowDistance")?.floatValue);
-                foreach (string guid in AssetDatabase.FindAssets("t:ScriptableRendererData"))
-                {
-                    var data = AssetDatabase.LoadAssetAtPath<ScriptableObject>(AssetDatabase.GUIDToAssetPath(guid));
-                    SerializedProperty features = data != null ? new SerializedObject(data).FindProperty("m_RendererFeatures") : null;
-                    var names = new List<string>();
-                    for (int i = 0; features != null && i < features.arraySize; i++)
-                    {
-                        UnityEngine.Object feature = features.GetArrayElementAtIndex(i).objectReferenceValue;
-                        if (feature != null) names.Add(feature.name + ":" + feature.GetType().Name);
-                    }
-                    Log("renderer", "asset", data != null ? data.name : guid, "features", names);
-                }
-            }
+                    "spot", light.spotAngle, "color", light.color, "shadows", light.shadows.ToString(), "enabled", light.enabled);
         }
 
-        /// <summary>
-        /// What the room reflects: with no sky, a metal (the brass key and screws, the steel latch) reflects black and
-        /// reads as a dark smudge. A reflection probe over the room's box, baked once from a copy of the delivery placed
-        /// for it and taken away after, as a person sets up a scene's reflections; box projected, so a part reflects the
-        /// walls where they stand.
-        /// </summary>
-        static void Reflections(Manifest manifest)
-        {
-            var copy = (GameObject)UnityEngine.Object.Instantiate(manifest.delivery);
-            try
-            {
-                Bounds Of(params string[] names)
-                {
-                    var found = new Bounds();
-                    bool any = false;
-                    foreach (Transform part in copy.GetComponentsInChildren<Transform>())
-                        if (names.Contains(part.name))
-                            foreach (Renderer r in part.GetComponentsInChildren<Renderer>())
-                            {
-                                if (!any) found = r.bounds; else found.Encapsulate(r.bounds);
-                                any = true;
-                            }
-                    if (!any) throw new InvalidOperationException("the delivery has none of " + string.Join(", ", names) + " to set the room's reflections by");
-                    return found;
-                }
-                Bounds room = Of("WALL", "FLOOR", "CEILING"), work = Of("UNIT", "CART");
-                // A baked probe draws only what is flagged for it: unflagged, it held the clear colour alone, a blue
-                // that turned brass green.
-                foreach (Transform part in copy.GetComponentsInChildren<Transform>(true))
-                    GameObjectUtility.SetStaticEditorFlags(part.gameObject, StaticEditorFlags.ReflectionProbeStatic);
-                var probe = new GameObject("Room Reflections").AddComponent<ReflectionProbe>();
-                probe.clearFlags = UnityEngine.Rendering.ReflectionProbeClearFlags.SolidColor;  // the room closes every way
-                probe.backgroundColor = Color.black;
-                probe.transform.position = new Vector3(work.center.x, 1.4f, work.center.z);  // where the work's metals are seen from
-                probe.size = room.size;
-                probe.center = room.center - probe.transform.position;
-                probe.boxProjection = true;
-                probe.mode = UnityEngine.Rendering.ReflectionProbeMode.Custom;
-                probe.resolution = 256;
-                probe.hdr = true;
-                string path = Folder + "/RoomReflections.exr";
-                bool baked = Lightmapping.BakeReflectionProbe(probe, path);
-                AssetDatabase.ImportAsset(path);
-                probe.customBakedTexture = AssetDatabase.LoadAssetAtPath<Cubemap>(path);
-                Log("reflections", "baked", baked, "at", probe.transform.position, "room", room.center, "size", room.size,
-                    "texture", probe.customBakedTexture != null);
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(copy);
-            }
-        }
-
-        // A fixture lens's brightness over its delivered emission (1, the lamp's colour), and the share of the delivery's
-        // spot lights' strength kept real-time.
-        const float LensGlow = 17f, SpotShare = 0.25f;
-
-        // What the room's light is baked for: its shell, and what stands still in it.
+        // The room's shell: left out of what a view of the delivery frames (it spans the room).
         static readonly string[] Shell = { "WALL", "FLOOR", "CEILING" };
-        static readonly string[] Still = { "UNIT", "CART", "SERVICES", "FILTER_SLOT" };
-
-        /// <summary>
-        /// The room's light, generated as a person lights a scene once its model stands in it (Lighting > Generate
-        /// Lighting): the room and what stands still in it bounce light onto each other and shade where they meet, kept in
-        /// lightmaps; the delivery's lights stay real-time for what moves (Baked Indirect), which reads the room's light
-        /// from probes. Real-time light alone leaves a room flat: no bounce, no contact shadow (USER 11-28 night: "the
-        /// environment needs to be truly photo-real").
-        /// </summary>
-        static void BakeLighting()
-        {
-            DateTime started = DateTime.UtcNow;
-            int mapped = 0;
-            var room = new Bounds();
-            bool any = false;
-            var lenses = new HashSet<Material>();
-            foreach (MeshRenderer renderer in UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
-            {
-                string name = renderer.gameObject.name;
-                bool shell = Shell.Contains(name);
-                if (!shell && !Still.Contains(name) && !name.StartsWith("LIGHT_", StringComparison.Ordinal)) continue;
-                GameObjectUtility.SetStaticEditorFlags(renderer.gameObject, StaticEditorFlags.ContributeGI | StaticEditorFlags.ReflectionProbeStatic);
-                renderer.receiveGI = ReceiveGI.Lightmaps;
-                renderer.scaleInLightmap = shell ? 1f : 2f;
-                mapped++;
-                if (shell)
-                {
-                    if (!any) room = renderer.bounds; else room.Encapsulate(renderer.bounds);
-                    any = true;
-                }
-                // A fixture's lit lens lights the room as the area it is, at a lens's brightness (LensGlow: at 60 the room
-                // was blown out, the orange door washed yellow; at 11 it was dim; at 1, its delivered value, a cave), in
-                // white: a camera balances to its lamps, and the lamp's own warm colour turned the concrete yellow-green.
-                foreach (Material material in renderer.sharedMaterials)
-                    if (material != null && material.IsKeywordEnabled("_EMISSION") && material.HasProperty("_EmissionColor")
-                        && lenses.Add(material))
-                    {
-                        Color lens = material.GetColor("_EmissionColor");
-                        material.SetColor("_EmissionColor", Color.white * LensGlow);
-                        material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.BakedEmissive;
-                        EditorUtility.SetDirty(material);
-                        Log("bake_emissive", "renderer", name, "material", material.name, "was", lens.ToString(), "glow", LensGlow);
-                    }
-            }
-            if (!any) throw new InvalidOperationException("the scene holds no room to light: the delivery is not placed");
-            // The delivery's spot lights stay for what moves (its real-time light and shadow), at a share of their strength:
-            // the lenses' baked light is the room's, soft-edged as an area's is (at full strength the spots drew the services'
-            // shadows across the wall and the door, hard-edged).
-            foreach (Light light in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
-            {
-                light.lightmapBakeType = LightmapBakeType.Mixed;
-                light.intensity *= SpotShare;
-            }
-
-            // Where what moves reads the room's light from: a grid of probes through the room, clear of its shell.
-            var probes = new GameObject("Room Probes").AddComponent<LightProbeGroup>();
-            var spots = new List<Vector3>();
-            Vector3 lo = room.min + Vector3.one * 0.35f, hi = room.max - Vector3.one * 0.35f;
-            for (int x = 0; x < 6; x++)
-                for (int y = 0; y < 4; y++)
-                    for (int z = 0; z < 5; z++)
-                        spots.Add(new Vector3(Mathf.Lerp(lo.x, hi.x, x / 5f), Mathf.Lerp(lo.y, hi.y, y / 3f), Mathf.Lerp(lo.z, hi.z, z / 4f)));
-            // And where the work is, closer set: inside the cabinet's front, before its opening, and on the way to the eyes
-            // (the room's grid stands 1.4 m apart, none of it in the cabinet: a filter seated in it read near black beside
-            // the lit panel behind it).
-            Bounds unit = PartsBounds("UNIT");
-            GameObject viewpoint = GameObject.Find("VIEW_FRONT");
-            foreach (float x in new[] { -0.2f, 0f, 0.2f })
-                foreach (float y in new[] { unit.min.y + 0.15f, unit.center.y, unit.max.y - 0.3f })
-                {
-                    spots.Add(new Vector3(unit.center.x + x, y, unit.max.z - 0.08f));
-                    spots.Add(new Vector3(unit.center.x + x * 2.5f, y, unit.max.z + 0.25f));
-                }
-            if (viewpoint != null)
-            {
-                Vector3 eyes = viewpoint.transform.position + Vector3.up * 1.6f;
-                Vector3 opening = new Vector3(unit.center.x, unit.center.y, unit.max.z);
-                Vector3 across = Vector3.Cross(Vector3.up, (opening - eyes).normalized);
-                foreach (float along in new[] { 0.3f, 0.55f, 0.8f })
-                {
-                    Vector3 at = Vector3.Lerp(opening, eyes, along);
-                    spots.Add(at);
-                    spots.Add(at + across * 0.4f);
-                    spots.Add(at - across * 0.4f);
-                    spots.Add(at + Vector3.down * 0.45f);
-                }
-            }
-            probes.probePositions = spots.ToArray();
-
-            var settings = new LightingSettings
-            {
-                name = "Room Lighting",
-                bakedGI = true,
-                realtimeGI = false,
-                mixedBakeMode = MixedLightingMode.IndirectOnly,
-                lightmapper = LightingSettings.Lightmapper.ProgressiveGPU,
-                lightmapResolution = 30f,
-                lightmapMaxSize = 2048,
-                lightmapPadding = 4,
-                lightmapCompression = LightmapCompression.None,
-                directionalityMode = LightmapsMode.NonDirectional,
-                ao = true,
-                aoMaxDistance = 0.6f,
-                aoExponentIndirect = 1.4f,
-                aoExponentDirect = 0.5f,
-                directSampleCount = 32,
-                indirectSampleCount = 512,
-                environmentSampleCount = 128,
-                maxBounces = 4,
-                filteringMode = LightingSettings.FilterMode.Auto,
-            };
-            AssetDatabase.CreateAsset(settings, Folder + "/RoomLighting.lighting");
-            Lightmapping.lightingSettings = settings;
-            EditorSceneManager.SaveOpenScenes();
-            bool baked = Lightmapping.Bake();
-            // What the room reflects, captured again now it is lit: the probe set up with the scene saw the room by its
-            // spot lights alone, far darker than it now stands, and a metal facing the room (a seated filter's flange,
-            // the ducts) reflected that dark room.
-            ReflectionProbe mirror = UnityEngine.Object.FindFirstObjectByType<ReflectionProbe>();
-            bool mirrored = false;
-            if (mirror != null)
-            {
-                string path = Folder + "/RoomReflections.exr";
-                mirrored = Lightmapping.BakeReflectionProbe(mirror, path);
-                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
-                mirror.customBakedTexture = AssetDatabase.LoadAssetAtPath<Cubemap>(path);
-                RenderSettings.reflectionIntensity = 1f;
-            }
-            EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
-            EditorSceneManager.SaveOpenScenes();
-            Log("reflections_relit", "probe", mirror != null ? mirror.name : "none", "baked", mirrored);
-            Log("lighting_baked", "ok", baked, "seconds", (DateTime.UtcNow - started).TotalSeconds, "renderers", mapped,
-                "lightmaps", LightmapSettings.lightmaps.Length, "probes", spots.Count, "room", room.size,
-                "floor", GameObject.Find("FLOOR")?.GetComponent<MeshRenderer>()?.lightmapIndex,
-                "wall", GameObject.Find("WALL")?.GetComponent<MeshRenderer>()?.lightmapIndex);
-        }
 
         /// <summary>
         /// The Scene view on where the delivery will stand: the unit and its cart, from the front. The room and the
@@ -537,6 +345,7 @@ namespace M3trik.Demos
         {
             DemoStage stage = Stage;
             stage.Begin("assess", "The plan, assessed");
+            yield return FrameOn(true);  // nothing is in the scene yet: the window alone
             stage.CursorVisible = false;
             stage.Say("The Manifest window, open on the plan staged from the sheet and the delivery");
             stage.Wait(1.3);
@@ -565,65 +374,100 @@ namespace M3trik.Demos
             DemoStage stage = Stage;
             ClearSelection();
             stage.Begin("build", "From a sheet to a built scene");
+            yield return FrameOn(false);
             stage.Say("Build places the delivery and builds every row it can");
             yield return Click(FootButton("build"), 0.4, 0.2);
             yield return Settle(0.6);
-            BakeLighting();  // the scene's own lighting, generated now its model stands in it
-            // Said as the light lands: the lit scene and the built table read as one event, the build done.
-            stage.Say("Every row built: a check down the table, the delivery in the scene");
-            yield return Settle(0.4);
+            stage.Say("The delivery lands lit by the lightmaps baked in Maya; every row is built");
             foreach (Light light in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 Log("scene_light", "name", light.name, "type", light.type.ToString(), "intensity", light.intensity, "range", light.range,
-                    "shadows", light.shadows.ToString(), "at", light.transform.position, "active", light.isActiveAndEnabled);
+                    "shadows", light.shadows.ToString(), "at", light.transform.position, "enabled", light.enabled, "active", light.isActiveAndEnabled);
+            Log("lit", "lightmaps", LightmapSettings.lightmaps.Length, "ambientMode", RenderSettings.ambientMode.ToString(),
+                "floor", GameObject.Find("FLOOR")?.GetComponent<MeshRenderer>()?.lightmapIndex,
+                "wall", GameObject.Find("WALL")?.GetComponent<MeshRenderer>()?.lightmapIndex,
+                "door", GameObject.Find("DOOR")?.GetComponent<MeshRenderer>()?.lightmapIndex);
             if (RowOf("A01", "LATCH") == null) yield return Menu("Expand", "All");
             TableLook();
-            stage.Wait(1.8);
+            stage.Wait(2.0);
             Log("built", "summary", Summary, "build", FootButton("build").text);
             LogLines("lines_built");
-            stage.Say("Select a row: a card for each of its behaviors, with what it built");
-            yield return Click(CellOf(Row("A01", "LATCH"), "description"), 0.7, 0.3);
-            stage.Wait(1.6);
-            // The part the row's take is set off by: its target on the latch.
-            Button select = DetailButton("Select", b => b.parent.Q<Label>()?.text.StartsWith("Target", StringComparison.Ordinal) == true)
-                            ?? DetailButton("Select");
-            Detail.ScrollTo(select);
-            yield return null;
-            stage.Say("Select frames its part in the scene");
-            bool hidden = UnityEditor.Tools.hidden;
-            UnityEditor.Tools.hidden = true;  // the part framed, not the move tool's handle over it
+
+            // A behavior is edited where it shows: its chip (USER 11-30: "editing a behavior is something that is far
+            // more relevent" than selecting an object).
+            stage.Say("A behavior is edited where it shows: click its chip");
+            yield return Click(Chip(Row(EditStep, EditObject), "Highlight"), 0.7, 0.3);
+            stage.Say("Off here or everywhere, what it built, its settings, what the sheet gives it");
+            stage.Wait(2.2);
+            VisualElement own = MenuItem($"For '{EditObject}'\u2026");
+            if (own == null)
+                throw new InvalidOperationException("the chip's menu offers no settings for " + EditObject + ": " +
+                    string.Join(", ", Root.Query<Label>(className: "window-menu__text").ToList().Select(l => l.text)));
+            yield return Click(own, 0.5, 0.2);
+            yield return new DemoPause(0.5);
+            BehaviorSettingsWindow settings = Resources.FindObjectsOfTypeAll<BehaviorSettingsWindow>().FirstOrDefault();
+            if (settings == null) throw new InvalidOperationException("no settings window opened for " + EditObject);
+            for (int i = 0; i < 2; i++)  // a floating window takes its place a beat late
+            {
+                settings.position = SettingsRect;
+                yield return new DemoPause(0.3);
+            }
+            stage.Windows.Add(settings);
             try
             {
-                yield return Click(select, 0.7, 0.1);
-                yield return Settle(0.8);
-                stage.Say("Scroll back: the latch's target, on the door it opens");
-                yield return SceneScroll(6, 30f);
-                stage.Wait(1.2);
+                stage.Say($"Its settings for {EditObject} alone, over the sheet's and the kit's");
+                yield return Settle(0.3);
+                stage.Wait(1.6);
+                Toggle neutral = settings.rootVisualElement.Query<Toggle>().ToList().FirstOrDefault(t => t.label == EditSetting);
+                if (neutral == null)
+                    throw new InvalidOperationException("the settings window has no '" + EditSetting + "': " +
+                        string.Join(", ", settings.rootVisualElement.Query<Label>().ToList().Select(l => l.text).Where(t => t.Length > 0)));
+                stage.Say($"{EditSetting}: a red handle glows the cue's blue, not pink");
+                // On its box: a click in the empty run of its row beside the box changes nothing, as in an Inspector.
+                VisualElement box = neutral.Q(className: "unity-toggle__checkmark") ?? neutral.Q(className: "unity-toggle__input") ?? neutral;
+                Log("settings_geometry", "view", DemoStage.ViewRect(settings), "position", settings.position,
+                    "root", settings.rootVisualElement.worldBound, "toggle", neutral.worldBound, "box", box.worldBound,
+                    "under", settings.rootVisualElement.panel.Pick(DemoStage.PointOf(box))?.GetType().Name ?? "nothing");
+                yield return stage.Click(settings, box, null, 0.6, 0.3);
+                yield return Settle(0.9);  // kept once a person pauses
+                if (!neutral.value)
+                    throw new InvalidOperationException("the click on '" + EditSetting + "' did not tick it: see settings_geometry");
+                stage.Wait(0.8);
+                Log("edited", "setting", EditSetting, "value", neutral.value, "summary", Summary, "build", FootButton("build").text,
+                    "chips", ChipsOf(EditStep, EditObject));
             }
             finally
             {
-                UnityEditor.Tools.hidden = hidden;
+                // Off the stage and closed whatever happened in it: left open by a failed beat, it stood over the Scene
+                // view through every later segment.
+                stage.Windows.Remove(settings);
+                if (settings != null) settings.Close();
             }
+            yield return Settle(0.4);
+            stage.Say("Kept as an edit: its chip is edged, the sheet untouched, every build goes by it");
+            yield return stage.Glide(Window, DemoStage.PointOf(Chip(Row(EditStep, EditObject), "Highlight")), 0.6);
+            stage.Wait(2.0);
+            if (FootButton("build").enabledSelf && FootButton("build").text != "Build")
+            {
+                stage.Say("Build builds that one row again");
+                yield return Click(FootButton("build"), 0.6, 0.2);
+                yield return Settle(0.4);
+                stage.Wait(1.4);
+            }
+            Log("edit_built", "summary", Summary, "build", FootButton("build").text, "chips", ChipsOf(EditStep, EditObject));
         }
 
-        /// <summary>
-        /// Turn the mouse wheel over the Scene view, <paramref name="turns"/> quick turns back (<paramref name="delta"/> each,
-        /// as a fast wheel or a touchpad sends): its own zoom.
-        /// </summary>
-        static IEnumerator SceneScroll(int turns, float delta)
+        // The behavior edited on camera: the screwdriver's highlight, given a neutral base for it alone (its handle is
+        // red: the cue's blue added to it reads pink). Put back before the task is played (EnterPlay): it plays as the
+        // sheet says, every highlight the kit's default.
+        const string EditStep = "B01", EditObject = "SCREWDRIVER", EditSetting = "Highlight Neutral";
+        // Where the behavior's settings window stands: over the Scene view's lower half, the unit above it in view.
+        static readonly Rect SettingsRect = new Rect(830, 420, 460, 340);
+
+        /// <summary>The chips a line shows, as the window draws them: its words, and whether it holds an edit.</summary>
+        static List<string> ChipsOf(string step, string object_)
         {
-            DemoStage stage = Stage;
-            SceneView view = SceneWindow;
-            Vector2 middle = new Vector2(view.position.width / 2f, view.position.height / 2f);
-            yield return stage.Glide(view, SceneToPanel(view, middle), 0.5);
-            for (int i = 0; i < turns; i++)
-            {
-                view.SendEvent(new Event { type = EventType.ScrollWheel, mousePosition = middle, delta = new Vector2(0f, delta) });
-                for (int beat = 0; beat < 3; beat++)
-                {
-                    yield return new DemoPause(1.0 / stage.Fps);
-                    stage.Frame();
-                }
-            }
+            ManifestLines.Line line = Window.Lines.Where(l => l.step == step).SelectMany(l => l.rows).FirstOrDefault(r => r.description == object_);
+            return line == null ? new List<string>() : ManifestWindow.Chips(line).Select(c => c.label + (c.edited ? " (edit)" : "") + " [" + c.level + "]").ToList();
         }
 
         // ---- adjust --------------------------------------------------------------------------------------------
@@ -634,6 +478,7 @@ namespace M3trik.Demos
             Transform view = GameObject.Find("VIEW_FRONT").transform;
             FrameAround(SceneWindow, view);
             stage.Begin("adjust", "Adjusted here, kept by Build");
+            yield return FrameOn(false);
             stage.Say("IN_01 brings the user to the delivery's viewpoint in front of the unit");
             yield return Click(CellOf(RowOf("IN_01", "VIEW_FRONT"), "description"), 0.6, 0.2);
             Selection.activeTransform = view;
@@ -863,6 +708,7 @@ namespace M3trik.Demos
             DemoStage stage = Stage;
             ClearSelection();
             stage.Begin("sheet_changes", "When the sheet changes");
+            yield return FrameOn(true);  // a reworded line changes nothing a view of the scene shows: the window alone
             // The sheet's owner gives B02 placard text of its own (the sheet is a CSV beside its settings file).
             string sheet = SheetFile();
             string text = File.ReadAllText(sheet);
@@ -902,15 +748,20 @@ namespace M3trik.Demos
             ClearSelection();
             // The adjust segment turned SCREW_4's highlight off to show the switch; the task is played as the sheet says.
             ManifestLines.Line screw = Window.Lines.Where(l => l.step == "B01").SelectMany(l => l.rows).FirstOrDefault(r => r.description == "SCREW_4");
-            if (screw != null)
+            if (screw != null) Window.Assign(screw, "highlight", true);
+            // The build segment gave the screwdriver's highlight a setting of its own to show the edit: back to the sheet's.
+            ManifestLines.Line edited = Window.Lines.Where(l => l.step == EditStep).SelectMany(l => l.rows).FirstOrDefault(r => r.description == EditObject);
+            ManifestLines.Token glow = edited?.tokens.FirstOrDefault(t => t.behavior == "highlight");
+            if (glow != null) Window.RevertTune(EditStep, edited.target, "highlight", glow.added ? -1 : glow.source);
+            if (screw != null || glow != null)
             {
-                Window.Assign(screw, "highlight", true);
                 // The feature's action, not the window's Build: the window may ask a question first (the sheet changed since
                 // it was read), which no one answers on a desktop nobody sees.
                 ManifestsActions.Build(TheManifest, new OpContext());
                 yield return new DemoPause(0.5);
             }
             Log("screw_4", "highlight", Looks("SCREW_4"));
+            Log("edits_put_back", "summary", Summary, "chips", ChipsOf(EditStep, EditObject));
             // What the person who builds the task sets in the scene, as they would by hand, each kept by every build: how
             // the key set and the new filter are held (each one's Holdable), and the arrow at the new filter.
             Hold("KEY", new Pose(KeyHeldAt, KeyHeldTurn()));

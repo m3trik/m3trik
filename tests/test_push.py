@@ -1628,6 +1628,9 @@ class TestPushScriptRegressions(unittest.TestCase):
             (m3trik / "scripts").mkdir(parents=True)
             gen = m3trik / "scripts" / "check_api_surface.py"
             gen.write_text("VERSION = 1\n", encoding="utf-8")
+            demo = m3trik / "scripts" / "demos" / "tool.py"
+            demo.parent.mkdir()
+            demo.write_text("STEPS = 1\n", encoding="utf-8")
             self._git(m3trik, "init")
             self._git(m3trik, "config", "user.email", "ci@example.com")
             self._git(m3trik, "config", "user.name", "CI")
@@ -1681,6 +1684,18 @@ class TestPushScriptRegressions(unittest.TestCase):
             )
             self.assertNotIn("m3trik/scripts differs from origin/main", out2)
             self.assertIn("No review receipt", out2)
+
+            # A demo scenario edited or added (scripts/demos/: record_demos.py's alone, no
+            # release gate reads one) is not drift: a session recording clips held a tentacle
+            # release (2026-11-30).
+            demo.write_text("STEPS = 2\n", encoding="utf-8")
+            (demo.parent / "new_tool.py").write_text("STEPS = 1\n", encoding="utf-8")
+            recording = self._run(release, cwd=root, timeout=120)
+            out3 = recording.stdout + recording.stderr
+            self.assertIn(
+                "m3trik-first guard: m3trik/scripts matches origin/main", out3
+            )
+            self.assertNotIn("m3trik/scripts differs from origin/main", out3)
 
     # ------------------------------------------------------------------
     # Release-gate / PR-gate helpers

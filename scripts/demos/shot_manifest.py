@@ -2,9 +2,9 @@
 """The Shot Manifest's demo: the example's sheet becoming shots, and the panel keeping the two in line.
 
 Segments follow ``mayatk/docs/shot_manifest.md``: the sheet loaded, Assess and Build, behaviors, the
-scene and the sheet moving on, Local Edits, Export. The stage: a viewport and the Shot Sequencer's
-timeline along the top (so what Build makes is seen landing), the panel under them; for the first
-segment the sheet itself stands where they do.
+scene and the sheet moving on, Local Edits, Export. The stage: the Shot Sequencer's timeline along
+the top (so what Build makes is seen landing), the panel under it, and no viewport (nothing the panel
+does shows in one); for the first segment the sheet itself stands where the timeline does.
 """
 import os
 import shutil
@@ -20,8 +20,10 @@ Qt = QtCore.Qt
 
 ORIGIN = (40, 40)
 TOP = 281  # the strip along the top (the Shot Sequencer's least height): the viewport and the timeline
-VIEW = (ORIGIN[0], ORIGIN[1], 640, TOP)  # half the stage's width: the scene the shots are built in reads
-SEQUENCER = (ORIGIN[0] + 640, ORIGIN[1], 640, TOP)
+# The Shot Sequencer along the top, the strip's whole width: where the shots a build makes land. No viewport stands on
+# the stage (USER 11-30: "When nothing is happening in the scene, show only the tool panel"): nothing this panel does
+# shows in one, and the one part an artist adds here (a gasket behind a flange) is a few pixels of any view of the job.
+SEQUENCER = (ORIGIN[0], ORIGIN[1], 1280, TOP)
 SHEET = (ORIGIN[0], ORIGIN[1], 1280, TOP)
 PANEL = (ORIGIN[0], ORIGIN[1] + TOP, 1280, 720 - TOP)
 EXPORT = (ORIGIN[0] + 170, ORIGIN[1] + 288, 940, 426)  # over the panel, clear of the top strip
@@ -215,7 +217,6 @@ class Beats:
             for tip in [w for w in QtWidgets.QApplication.topLevelWidgets()
                         if w.isVisible() and w.windowType() == Qt.ToolTip]:
                 cls._fit(stage, tip, anchor)
-            MayaHost.refresh()
 
         stage.before_frame = fit
         try:
@@ -225,7 +226,7 @@ class Beats:
             QtWidgets.QToolTip.hideText()
             stage.frame()
         finally:
-            stage.before_frame = MayaHost.refresh
+            stage.before_frame = None
 
     @staticmethod
     def _fit(stage, tip, anchor):
@@ -370,10 +371,6 @@ def s_setup(run):
     revised = Sheet.revised(work)
     run.log("narration", status=Sheet.narrate(revised), files=os.listdir(os.path.join(work, "revised", "narration")))
 
-    # Closer and higher than the shared camera: the unit whole, and the cart's top, where the gasket is added.
-    camera = example.camera(name="manifest_cam", eye=(80.0, 205.0, 350.0), aim=(16.0, 130.0, 40.0), focal=36.0)
-    view = MayaHost.viewport(VIEW, camera=camera)
-    cmds.modelPanel(view.property("demo_panel"), edit=True, menuBarVisible=False)
     sequencer = MayaHost.panel("shot_sequencer", SEQUENCER)
     seq = sequencer.slots.controller
     seq._set_view_mode("all")
@@ -391,11 +388,8 @@ def s_setup(run):
         split.setSizes([1000, 0])  # the detail folded away: the table has the room
     sheet = SheetWindow(os.path.join(work, "sheets", example.NAME + ".csv"), SHEET)
     sheet.show()
-    run.state.update(view=view, sequencer=sequencer, manifest=manifest, sheet=sheet, table=Table(manifest),
-                     revised=revised)
-    run.stage = Stage(os.path.join(work, "frames"), ORIGIN + (1280, 720), gpu_windows=[view],
-                      windows=[sequencer, manifest, sheet])
-    run.stage.before_frame = MayaHost.refresh
+    run.state.update(sequencer=sequencer, manifest=manifest, sheet=sheet, table=Table(manifest), revised=revised)
+    run.stage = Stage(os.path.join(work, "frames"), ORIGIN + (1280, 720), windows=[sequencer, manifest, sheet])
     cmds.select(clear=True)
     run.stage.settle(0.5)
     run.log("stage", cwd=os.getcwd(), cursor=[QtGui.QCursor.pos().x(), QtGui.QCursor.pos().y()],
@@ -437,7 +431,7 @@ def s_load(run):
     stage.glide(table.port, spot, 0.4)
     Beats.tip(stage, table.port, spot, 1.6)
     run.state["sheet"].hide()
-    stage.say("Beside it, the scene and the Shot Sequencer's timeline: no shots yet")
+    stage.say("Above it, the Shot Sequencer's timeline: no shots yet")
     stage.settle(0.3)
     stage.wait(1.1)
     run.log("loaded", statuses=table.statuses(), path=field.text(),
@@ -586,8 +580,6 @@ def _markers():
 
 
 def s_stays_current(run):
-    import maya.cmds as cmds
-
     from demos import example
 
     stage, table = run.stage, run.state["table"]
@@ -602,11 +594,9 @@ def s_stays_current(run):
     tree.scrollToItem(table.step("B02"))
     stage.say("An artist adds the gasket to the scene, behind the new filter's flange")
     stage.cursor_visible = False
-    gasket = example.add_gasket()
-    cmds.select(gasket)  # selected, so the viewport outlines what was added
+    example.add_gasket()
     stage.settle(0.5)
     stage.wait(1.4)
-    cmds.select(clear=True)
     stage.cursor_visible = True
     row = table.step("B02")
     still = row is not None and "not in scene" in row.text(table.data.COL_STATUS)
@@ -729,12 +719,11 @@ def s_export(run):
         shown = getattr(ctrl, "_export_preview", None)
         if shown is not None and shown.isVisible() and shown.geometry() != QtCore.QRect(*EXPORT):
             shown.setGeometry(*EXPORT)
-        MayaHost.refresh()
 
     stage.before_frame = place
     stage.click(ui.b004, seconds=0.6, hold=0)
     stage.settle(0.3)
-    stage.before_frame = MayaHost.refresh
+    stage.before_frame = None
     preview = ctrl._export_preview
     run.log("preview", widgets={k: type(w).__name__ for k, w in preview.preview_widgets.items()},
             geometry=[preview.x(), preview.y(), preview.width(), preview.height()])

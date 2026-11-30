@@ -247,6 +247,30 @@ class ScenarioDialogTest(unittest.TestCase):
         self.assertFalse(form.exec_panel())
         self.assertIn("form_error", said)
 
+    def test_a_stage_reframed_records_its_new_rectangle(self):
+        """USER 11-30: a clip shows the scene only while something happens in it. A scenario reframes its stage on
+        the panel alone for such a segment; the frames from there are that rectangle's."""
+        from qtpy import QtGui, QtWidgets
+
+        from demos.stage import Stage
+
+        panel, view = QtWidgets.QWidget(), QtWidgets.QWidget()
+        for widget, rect in ((panel, (40, 40, 120, 90)), (view, (160, 40, 200, 90))):
+            self.addCleanup(widget.deleteLater)
+            widget.setGeometry(*rect)
+            widget.show()
+        folder = os.path.join(self.folder.name, "frames")
+        stage = Stage(folder, (40, 40, 320, 90), windows=[panel, view])
+        self.addCleanup(stage.close)
+        stage.frame()
+        stage.reframe((40, 40, 120, 90), windows=[panel])
+        stage.frame()
+        both, alone = (QtGui.QImage(os.path.join(folder, "f%05d.png" % index)) for index in (0, 1))
+        scale = both.width() / 320.0
+        self.assertEqual((alone.width(), alone.height()), (round(120 * scale), round(90 * scale)))
+        self.assertEqual(stage.windows, [panel], "what is off the stage is no longer painted")
+        self.assertTrue(stage.rect.contains(stage.cursor), "the pointer starts inside the new frame")
+
     def test_a_window_is_kept_inside_the_stage(self):
         """A form opened over a panel at the stage's top stood above the frame a clip shows (2026-11-30)."""
         from types import SimpleNamespace
@@ -527,6 +551,80 @@ class ComposeTest(unittest.TestCase):
         self.assertEqual(names, ["m3trik/docs/demos/unlisted_demo.mp4", "m3trik/docs/demos/unlisted_demo_first.gif",
                                  "m3trik/docs/demos/unlisted_demo_second.gif"])
         self.assertTrue(all(size > 0 for size in sizes), sizes)
+
+    def _two_sizes(self, frames, wide=(128, 72), narrow=(64, 72)):
+        """A recording whose first segment is *wide* and whose second is *narrow*: a scene beside its panel, then the
+        panel alone."""
+        _recording(frames, size=wide)
+        for index in (2, 3, 4):  # the second segment's frames
+            Image.new("RGB", narrow, (90, 60, 20 + index * 30)).save(os.path.join(frames, "f%05d.png" % index))
+
+    def test_a_segment_is_drawn_at_its_own_size_and_never_wider_than_its_frames(self):
+        """USER 11-30: "When nothing is happening in the scene, show only the tool panel": a segment's frames are
+        its own stage's. Drawn at the demo's first size, a panel-only clip was stretched to twice its pixels."""
+        written = {}
+
+        def write(path, size, images, arguments):
+            name = os.path.basename(path)
+            written[name] = {"size": size, "sizes": {image.size for image, _beats in images},
+                             "scale": re.search(r"scale=(\d+):", arguments[1]) if name.endswith(".gif") else None}
+            open(path, "wb").close()
+            return path
+
+        with tempfile.TemporaryDirectory() as folder:
+            frames = os.path.join(folder, "frames")
+            os.makedirs(frames)
+            self._two_sizes(frames)
+            with mock.patch.object(compose, "_write", write):
+                compose.encode(frames, "unlisted_demo", folder, gif_width=128)
+        tall = 72 + compose.STRIP
+        wide, narrow, joined = (written[name] for name in ("unlisted_demo_first.gif", "unlisted_demo_second.gif",
+                                                           "unlisted_demo.mp4"))
+        self.assertEqual((wide["size"], wide["sizes"]), ((128, tall), {(128, tall)}))
+        self.assertEqual((narrow["size"], narrow["sizes"]), ((64, tall), {(64, tall)}), "its own frames' size")
+        self.assertEqual(int(narrow["scale"].group(1)), 64, "never drawn wider than its frames")
+        self.assertEqual(int(wide["scale"].group(1)), 128)
+        # The joined clip is one size, its largest segment's: a narrower one stands centered on the paper.
+        self.assertEqual((joined["size"], joined["sizes"]), ((128, tall), {(128, tall)}))
+
+    def test_a_segment_whose_frames_change_size_is_refused_by_name(self):
+        """A stage reframed before its next segment began left six frames of the new size at the old segment's end
+        (2026-11-30): the encoder failed inside ffmpeg with a buffer size, naming neither."""
+        with tempfile.TemporaryDirectory() as folder:
+            frames = os.path.join(folder, "frames")
+            os.makedirs(frames)
+            _recording(frames, size=(128, 72))
+            Image.new("RGB", (128, 96), (0, 0, 0)).save(os.path.join(frames, "f00004.png"))  # the second's last
+            with mock.patch.object(compose, "_write", lambda path, *rest: path):
+                with self.assertRaises(ValueError) as raised:
+                    compose.encode(frames, "unlisted_demo", folder, gif_width=128)
+        said = str(raised.exception)
+        self.assertIn("second", said)
+        self.assertIn("f00004.png", said)
+        self.assertIn("128x96", said)
+
+    def test_a_narrower_segment_stands_centered_in_the_joined_clip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self._two_sizes(folder)
+            record = compose.read(folder)[1]["frames"][0]
+            fonts = {"key": compose._font(15, True), "caption": compose._font(20, True)}
+            drawn = compose.draw(folder, record, fonts, keys=False)
+            fitted = compose.fit(drawn, (128, 72 + compose.STRIP))
+        self.assertEqual(fitted.size, (128, 72 + compose.STRIP))
+        self.assertEqual(fitted.getpixel((2, 10)), compose.PAPER, "paper beside it")
+        self.assertEqual(fitted.getpixel((32 + 40, 30)), drawn.getpixel((40, 30)), "the frame, 32 pixels in")
+        self.assertIs(compose.fit(drawn, drawn.size), drawn, "a frame already that size is handed back")
+
+    def test_a_caption_wider_than_its_strip_is_set_smaller_until_it_fits(self):
+        """A panel alone is a narrow frame: a line that fit under a scene and its panel ran off the strip's edge."""
+        long = "Read back, the FBX holds the shots' takes: A01_1, A01_2, B01_1, B01_2, B01_3"
+        plain = compose.caption_font("Export", 600)
+        self.assertEqual(plain.size, compose.CAPTION, "a line that fits keeps its size")
+        fitted = compose.caption_font(long, 600)
+        self.assertLess(fitted.size, compose.CAPTION)
+        self.assertLessEqual(fitted.getlength(long), 600)
+        self.assertGreater(compose._font(fitted.size + 1, True).getlength(long), 600, "the largest size that fits")
+        self.assertEqual(compose.caption_font(long * 4, 600).size, compose.CAPTION_FLOOR, "no smaller than reads")
 
     def test_a_one_segment_demo_is_one_gif_named_for_its_tool(self):
         """A tool's guide leads with one GIF (USER 11-29: "One GIF per page"): a demo of one segment writes

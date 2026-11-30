@@ -22,7 +22,7 @@ Shared rules (packs; Claude Code loads them, other agents read them first): [doc
 
 **No Maya (cloud)? Release via the [runner](docs/RELEASE_RUNNER.md)**: review `origin/dev`, then dispatch `release.yml` on `m3trik/release-runner` with `reviewed=<pkg@sha,...>`; never bypass a gate.
 
-**Push THIS repo first when `scripts/` changed.** Each package's PR runs `check_api_surface.py <pkg> --check` against **m3trik@main**. Enforced: the Strict+Merge pre-pass fails when `m3trik/scripts` differs from `origin/main` (bypass: `-SkipReview`). This repo's CI (siblings' `dev`) reads red until the sibling lands, then clears on a re-run.
+**Push THIS repo first when `scripts/` changed.** Each package's PR runs `check_api_surface.py <pkg> --check` against **m3trik@main**. Enforced: the Strict+Merge pre-pass fails when `m3trik/scripts` (its `demos/` aside: no gate reads them) differs from `origin/main` (bypass: `-SkipReview`). This repo's CI (siblings' `dev`) reads red until the sibling lands, then clears on a re-run.
 
 ## Release preflight — release gate
 

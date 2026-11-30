@@ -309,6 +309,18 @@ def s_setup(run):
     proof(run, "setup")
 
 
+def framed(run, scene):
+    """The stage of the segment just begun: the panel under its viewport where the scene plays or a part moves in it
+    (*scene*), else the panel alone (USER 11-30: "When nothing is happening in the scene, show only the tool panel")."""
+    stage, view, panel = run.stage, run.state["view"], run.state["panel"]
+    if scene:
+        stage.reframe(ORIGIN + (1280, 720), windows=[panel], gpu_windows=[view])
+        stage.before_frame = MayaHost.refresh
+    else:
+        stage.reframe(PANEL, windows=[panel], gpu_windows=[])
+        stage.before_frame = None  # no viewport on the stage to redraw
+
+
 def s_overview(run):
     import maya.cmds as cmds
 
@@ -320,6 +332,7 @@ def s_overview(run):
     QtTest.QTest.qWait(200)
     shots = timeline.shots()
     stage.begin("overview", "Five shots, one timeline")
+    framed(run, scene=True)  # the ruler scrubbed, the scene playing above
     stage.say("Five shots built from the sheet, on one timeline")
     stage.cursor_visible = False
     stage.wait(0.75)
@@ -356,6 +369,7 @@ def s_ripple(run):
     port = timeline.port
     timeline.overlay("off")
     stage.begin("ripple", "A shot's edge carries the shots after it")
+    framed(run, scene=False)
     stage.glide(port, timeline.lane(60), 0.01)
     stage.say("Each shot carries its keys and its narration")
     stage.wait(0.52)
@@ -406,6 +420,7 @@ def s_clips(run):
                              d.data.get("shot_id"), bool(d.data.get("read_only")), bool(d.data.get("is_audio")))
                             for _i, d in timeline.clips(sub=None)][:40])
     stage.begin("clips", "Clips and keys")
+    framed(run, scene=False)
     stage.glide(port, (port.width() // 2, port.height() - 40), 0.01)
     stage.say("Each object's keys in a shot are one clip")
     stage.wait(0.47)
@@ -508,6 +523,7 @@ def s_tracks(run):
         run.log("tracks:keys", at=label, keys={plug: Scene.keys(plug) for plug in SCREW_PLUGS})
 
     stage.begin("tracks", "Keys in the track view")
+    framed(run, scene=False)
     stage.glide(port, (port.width() // 2, port.height() - 40), 0.01)
     stage.say("Double-click a track: a row per attribute, its keys a curve")
     for name in SCREWS:
@@ -636,6 +652,7 @@ def s_graph(run):
     nav = timeline.ui.cmb_shot._shot_nav_options
     editor = widget.editor("graph")
     stage.begin("graph", "The Graph view")
+    framed(run, scene=True)  # Live Update moves the door above as its curve is edited
     stage.glide(port, (port.width() // 2, port.height() // 2), 0.01)
     stage.say("The Graph view: a shot's keys as curves, here the four screws in turn")
     stage.key(timeline.view, Qt.Key_A, hold=0.7)
@@ -736,6 +753,7 @@ def s_shots(run):
     stage, timeline = run.stage, run.state["timeline"]
     prepare(run, "shots", "compact", "all", "B02", span=("IN_01", -9, "B03", 8))
     stage.begin("shots", "Shots and markers")
+    framed(run, scene=False)
     port = timeline.port
     b01 = timeline.shot("B01")
     cut = round((b01.start + b01.end) / 2.0)

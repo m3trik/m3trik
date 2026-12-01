@@ -376,9 +376,18 @@ def render_words() -> str:
             f"new (string, string)[] {{ {pairs((c.get('cells') or {}).items())} }})"
             for c in ManifestActions.children(declared)
         )
+        # Its key (distinct), each with what it is: "cell" for a cell, else the setting's type, as the shared table declares it.
+        own_settings = declared.get("settings") or {}
+        distinct = [
+            (name, "cell" if name not in own_settings
+             else (own_settings.get(name) or {}).get("type") or (ManifestActions.shared_settings().get(name) or {}).get("type") or "text")
+            for name in declared.get("distinct") or ()
+        ]
         rows.append(f"            new SheetWord({lit(word)}, {lit(ManifestActions.group_of(declared) or '')}, {lit(says)}, "
                     f"{lit(declared.get('done_by') or '')}, {'true' if declared.get('take') else 'false'}, "
-                    f"new (string, string)[] {{ {pairs(defaults)} }}, new SheetChild[] {{ {kids} }}),")
+                    f"new (string, string)[] {{ {pairs(defaults)} }}, new SheetChild[] {{ {kids} }}, "
+                    f"new (string, string)[] {{ {pairs(distinct)} }}, {lit(declared.get('made') or '')}, "
+                    f"{'true' if declared.get('hidden') else 'false'}),")
     groups = ", ".join(lit(name) for name, _, _ in ManifestActions.GROUPS)
     # What pythontk's chip says of rows that are each child, each two children and every child that can stand together:
     # the cases SheetWords.Chip (SheetWords.cs) is held to, so the window's chip of a row added there says what pythontk's says.
@@ -484,8 +493,25 @@ namespace M3trik.Unitytk.Manifests
         public readonly IReadOnlyList<(string setting, string value)> Defaults;
         /// <summary>Its children (<see cref="SheetChild"/>), in its file's order.</summary>
         public readonly IReadOnlyList<SheetChild> Children;
+        /// <summary>
+        /// Its key (pythontk's <c>distinct</c>): what tells a row of it from its line's other rows of it in a step, each with
+        /// what it is (<c>cell</c> for a cell, else the setting's type: <c>object</c>, <c>clip</c>). Empty: one row of it to an
+        /// object in a step (one to a step, where it names no object).
+        /// </summary>
+        public readonly IReadOnlyList<(string name, string type)> Distinct;
+        /// <summary>
+        /// Where its step makes its rows (pythontk's <c>made</c>: <c>placard</c>, <c>voice</c>, <c>advance</c>), what a sheet
+        /// writes instead (its step's cell); empty for a word a sheet writes in Action.
+        /// </summary>
+        public readonly string Made;
+        /// <summary>
+        /// Whether the manifests' tables leave its chips out until one needs a look (pythontk's <c>hidden</c>: a row nearly
+        /// every step has whose chip says nothing a person checks, the step going on by itself); a person shows it again.
+        /// </summary>
+        public readonly bool Hidden;
 
-        internal SheetWord(string name, string group, string says, string doneBy, bool take, (string, string)[] defaults, SheetChild[] children)
+        internal SheetWord(string name, string group, string says, string doneBy, bool take, (string, string)[] defaults, SheetChild[] children,
+                           (string, string)[] distinct, string made, bool hidden)
         {{
             Name = name;
             Group = group;
@@ -494,6 +520,9 @@ namespace M3trik.Unitytk.Manifests
             Take = take;
             Defaults = defaults;
             Children = children;
+            Distinct = distinct;
+            Made = made;
+            Hidden = hidden;
         }}
 
         /// <summary>The default it declares for <paramref name="setting"/>; null where it declares none.</summary>

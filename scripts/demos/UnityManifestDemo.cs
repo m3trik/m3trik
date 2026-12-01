@@ -241,10 +241,9 @@ namespace M3trik.Demos
             Manifest manifest = ManifestsActions.Create(plan, new OpContext());
             Delivered(manifest);
             EditorSceneManager.SaveScene(scene, manifest.scene);
-            // The task's own choices over the kit's defaults: a page on the placard for every step (its voice line), and
-            // no debug tools (their F1 panel would be in frame).
+            // The task's own choice over the kit's defaults: no debug tools (their F1 panel would be in frame). A page on every
+            // step is the plan's (its sheet read with the option), its placard rows made by the reader.
             var settings = (M3trik.Unitytk.Kits.Tasks.TaskSettings)ManifestsActions.AddSettings(manifest, typeof(M3trik.Unitytk.Kits.Tasks.TaskSettings), new OpContext());
-            settings.pages = M3trik.Unitytk.Kits.Tasks.PlacardPages.EveryStep;
             settings.debugTools = false;
             // Its highlights are the kit's defaults, the DCC tool's look (USER 11-29: "Drop it, match the DCC"): no neutral
             // base under a full glow, so the blue is added over each part's own colours, as a delivery shows it.
@@ -396,52 +395,27 @@ namespace M3trik.Demos
             // more relevent" than selecting an object).
             stage.Say("A behavior is edited where it shows: click its chip");
             yield return Click(Chip(Row(EditStep, EditObject), "Highlight"), 0.7, 0.3);
-            stage.Say("Off here or everywhere, what it built, its settings, what the sheet gives it");
-            stage.Wait(2.2);
-            VisualElement own = MenuItem($"For '{EditObject}'\u2026");
-            if (own == null)
-                throw new InvalidOperationException("the chip's menu offers no settings for " + EditObject + ": " +
-                    string.Join(", ", Root.Query<Label>(className: "window-menu__text").ToList().Select(l => l.text)));
-            yield return Click(own, 0.5, 0.2);
-            yield return new DemoPause(0.5);
-            BehaviorSettingsWindow settings = Resources.FindObjectsOfTypeAll<BehaviorSettingsWindow>().FirstOrDefault();
-            if (settings == null) throw new InvalidOperationException("no settings window opened for " + EditObject);
-            for (int i = 0; i < 2; i++)  // a floating window takes its place a beat late
-            {
-                settings.position = SettingsRect;
-                yield return new DemoPause(0.3);
-            }
-            stage.Windows.Add(settings);
-            try
-            {
-                stage.Say($"Its settings for {EditObject} alone, over the sheet's and the kit's");
-                yield return Settle(0.3);
-                stage.Wait(1.6);
-                Toggle neutral = settings.rootVisualElement.Query<Toggle>().ToList().FirstOrDefault(t => t.label == EditSetting);
-                if (neutral == null)
-                    throw new InvalidOperationException("the settings window has no '" + EditSetting + "': " +
-                        string.Join(", ", settings.rootVisualElement.Query<Label>().ToList().Select(l => l.text).Where(t => t.Length > 0)));
-                stage.Say($"{EditSetting}: a red handle glows the cue's blue, not pink");
-                // On its box: a click in the empty run of its row beside the box changes nothing, as in an Inspector.
-                VisualElement box = neutral.Q(className: "unity-toggle__checkmark") ?? neutral.Q(className: "unity-toggle__input") ?? neutral;
-                Log("settings_geometry", "view", DemoStage.ViewRect(settings), "position", settings.position,
-                    "root", settings.rootVisualElement.worldBound, "toggle", neutral.worldBound, "box", box.worldBound,
-                    "under", settings.rootVisualElement.panel.Pick(DemoStage.PointOf(box))?.GetType().Name ?? "nothing");
-                yield return stage.Click(settings, box, null, 0.6, 0.3);
-                yield return Settle(0.9);  // kept once a person pauses
-                if (!neutral.value)
-                    throw new InvalidOperationException("the click on '" + EditSetting + "' did not tick it: see settings_geometry");
-                stage.Wait(0.8);
-                Log("edited", "setting", EditSetting, "value", neutral.value, "summary", Summary, "build", FootButton("build").text,
-                    "chips", ChipsOf(EditStep, EditObject));
-            }
-            finally
-            {
-                // Off the stage and closed whatever happened in it: left open by a failed beat, it stood over the Scene
-                // view through every later segment.
-                stage.Windows.Remove(settings);
-                if (settings != null) settings.Close();
-            }
+            yield return Settle(0.4);
+            // Its component, below the table: its values at the object's level, over its row's and the kit's.
+            VisualElement component = Root.Q(className: "manifest__detail")?.Q("component-highlight");
+            if (component == null)
+                throw new InvalidOperationException("the chip's click opened no component for " + EditObject);
+            stage.Say($"Its settings for {EditObject} alone, over the sheet's and the kit's");
+            stage.Wait(1.6);
+            Toggle neutral = component.Query<Toggle>().ToList().FirstOrDefault(t => t.label == EditSetting);
+            if (neutral == null)
+                throw new InvalidOperationException("its component has no '" + EditSetting + "': " +
+                    string.Join(", ", component.Query<Label>().ToList().Select(l => l.text).Where(s => s.Length > 0)));
+            stage.Say($"{EditSetting}: a red handle glows the cue's blue, not pink");
+            // On its box: a click in the empty run of its row beside the box changes nothing, as in an Inspector.
+            VisualElement box = neutral.Q(className: "unity-toggle__checkmark") ?? neutral.Q(className: "unity-toggle__input") ?? neutral;
+            yield return Click(box, 0.6, 0.3);
+            yield return Settle(0.9);  // kept once a person pauses
+            if (!neutral.value)
+                throw new InvalidOperationException("the click on '" + EditSetting + "' did not tick it");
+            stage.Wait(0.8);
+            Log("edited", "setting", EditSetting, "value", neutral.value, "summary", Summary, "build", FootButton("build").text,
+                "chips", ChipsOf(EditStep, EditObject));
             yield return Settle(0.4);
             stage.Say("Kept as an edit: its chip is edged, the sheet untouched, every build goes by it");
             yield return stage.Glide(Window, DemoStage.PointOf(Chip(Row(EditStep, EditObject), "Highlight")), 0.6);
@@ -461,7 +435,6 @@ namespace M3trik.Demos
         // sheet says, every highlight the kit's default.
         const string EditStep = "B01", EditObject = "SCREWDRIVER", EditSetting = "Highlight Neutral";
         // Where the behavior's settings window stands: over the Scene view's lower half, the unit above it in view.
-        static readonly Rect SettingsRect = new Rect(830, 420, 460, 340);
 
         /// <summary>The chips a line shows, as the window draws them: its words, and whether it holds an edit.</summary>
         static List<string> ChipsOf(string step, string object_)
@@ -752,7 +725,8 @@ namespace M3trik.Demos
             // The build segment gave the screwdriver's highlight a setting of its own to show the edit: back to the sheet's.
             ManifestLines.Line edited = Window.Lines.Where(l => l.step == EditStep).SelectMany(l => l.rows).FirstOrDefault(r => r.description == EditObject);
             ManifestLines.Token glow = edited?.tokens.FirstOrDefault(t => t.behavior == "highlight");
-            if (glow != null) Window.RevertTune(EditStep, edited.target, "highlight", glow.added ? -1 : glow.source);
+            Manifest.Tune own = glow == null ? null : TheManifest.TuneOf(EditStep, edited.target, "highlight", glow.added ? -1 : glow.source);
+            if (own != null) ManifestsActions.DropEntry(TheManifest, own, new OpContext());
             if (screw != null || glow != null)
             {
                 // The feature's action, not the window's Build: the window may ask a question first (the sheet changed since

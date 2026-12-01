@@ -124,7 +124,7 @@ def write_sheet(folder):
     with open(sheet, "w", encoding="utf-8", newline="") as handle:
         handle.write(SHEET)
     settings = {"version": 1, "sheet": NAME + ".csv", "mapping": "interactive",
-                "deliveries": ["../export/%s.fbx" % NAME], "options": {"audio": "narrate"}}
+                "deliveries": ["../export/%s.fbx" % NAME], "options": {"audio": "narrate", "pages": "every"}}
     with open(os.path.join(folder, NAME + ".json"), "w", encoding="utf-8") as handle:
         json.dump(settings, handle, indent=1)
     return sheet

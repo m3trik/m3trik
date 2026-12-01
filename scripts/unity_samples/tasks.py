@@ -326,5 +326,6 @@ def build(out_dir) -> List[str]:
     sheet.write_bytes(SHEET.encode("utf-8"))
     model = fbx(folder / "cabinet.fbx")
     plan = folder / "cabinet.plan.json"
-    SheetPlan.from_sheet(str(sheet), str(model), mapping="interactive").write(plan)
+    # The sample's own choice: a page on the placard for every step (the course's pages option).
+    SheetPlan.from_sheet(str(sheet), str(model), mapping="interactive", options={"pages": "every"}).write(plan)
     return [sheet.name, model.name, plan.name]

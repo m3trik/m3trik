@@ -170,7 +170,7 @@ class Table:
 
     def fit_behaviors(self):
         """Widen the Behaviors column to its widest row of chips (a marker's glyph widens its chips, which were cut short),
-        taking the room from Description, whose sentence is cut first anyway."""
+        taking the room from Description, whose sentence is cut first anyway (its own column, COL_ABOUT)."""
         widest = 0
         for index in range(self.tree.topLevelItemCount()):
             step = self.tree.topLevelItem(index)
@@ -182,7 +182,7 @@ class Table:
         now = header.sectionSize(self.data.COL_BEHAVIORS)
         grow = max(0, widest + 12 - now)
         if grow:
-            header.resizeSection(self.data.COL_DESC, max(120, header.sectionSize(self.data.COL_DESC) - grow))
+            header.resizeSection(self.data.COL_ABOUT, max(120, header.sectionSize(self.data.COL_ABOUT) - grow))
             header.resizeSection(self.data.COL_BEHAVIORS, now + grow)
 
     def chip(self, item, raw):
@@ -427,7 +427,7 @@ def s_load(run):
     stage.wait(0.9)
     stage.say("Each step reads as the sentence its cells mean")
     item = table.step("A01")
-    spot = table.cell(item, table.data.COL_DESC, left=60)
+    spot = table.cell(item, table.data.COL_ABOUT, left=60)
     stage.glide(table.port, spot, 0.4)
     Beats.tip(stage, table.port, spot, 1.6)
     run.state["sheet"].hide()

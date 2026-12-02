@@ -1492,6 +1492,9 @@ def compute_api_delta(
     # A class only counts as moved if it actually appeared somewhere new. Its
     # name merely surviving proves nothing -- five bridges ship a `Parameters`.
     reappeared = {key.split("::", 1)[1] for key in added if new.get(key) == "(class)"}
+    # A module constant that turned up in another module of the package moved
+    # with it, as a class does (pythontk's USD_EXTENSIONS into usd/_usd.py).
+    reappeared_constants = {key.split("::", 1)[1] for key in added if new.get(key) == "(constant)"}
     moved: list[str] = []
     still_removed: list[str] = []
     for key in removed:
@@ -1519,6 +1522,7 @@ def compute_api_delta(
             kind = prior.get(key)
             gone = not (
                 (kind == "(class)" and symbol in reappeared)
+                or (kind == "(constant)" and symbol in reappeared_constants)
                 or (
                     kind in ("(class)", "(constant)")
                     and symbol in reexports.get(relpath, ())

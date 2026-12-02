@@ -1362,6 +1362,18 @@ class TestReexportedConstantIsMoved(unittest.TestCase):
         md = g.emit_changes_markdown(after, self._prior(before), reexports={})
         self.assertIn("## Removed", md)
 
+    def test_a_constant_that_turns_up_in_another_module_is_moved(self):
+        """pythontk's ``file_utils/usd.py`` became a package: its classes and
+        ``USD_EXTENSIONS`` moved into ``usd/_usd.py`` together, the root
+        serving both as before; the classes read as moved, the constant must too."""
+        before = _pkg("pythontk", [_mod("file_utils/usd.py", [])])
+        before.modules[0].constants = [_const("USD_EXTENSIONS")]
+        after = _pkg("pythontk", [_mod("file_utils/usd/_usd.py", [])])
+        after.modules[0].constants = [_const("USD_EXTENSIONS")]
+
+        md = g.emit_changes_markdown(after, self._prior(before), reexports={})
+        self.assertNotIn("## Removed", md, f"a moved constant read as removed:\n{md}")
+
 
 class TestHoistIsMovedNotRemoved(unittest.TestCase):
     """Hoisting a member onto a base must not read as a removal.

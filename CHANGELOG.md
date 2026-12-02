@@ -1,5 +1,7 @@
 # m3trik — Changelog
 
+- **2026-12-01 -- `line_budget` raised to 685,930 (the count read 36 over) (`workspace.json`).** The growth is the manifests' Name and Description columns, the Locked row, uitk's kept column order on an added column, and the review's fixes.
+- **2026-12-01 -- The Shot Manifest demo hovers and narrows a step's Description in its own column (`scripts/demos/shot_manifest.py`).**
 - **2026-12-01 -- `line_budget` raised to 685,894 (the count read 143 over) (`workspace.json`).** The growth is the manifests' property-grid header, in-place cell edits and one edit path (tentacle's `set_cell`, its grid), a step's title as a Local Edit, and the review's fixes.
 - **2026-12-01 -- `line_budget` raised to 685,751 (the count read 116 over) (`workspace.json`).** The growth is the manifests' no-Task-line build: unitytk's Settings panel, cell edits and Add Object, tentacle's Settings and Add Object, pythontk's Description column and added objects, and their tests.
 - **2026-12-01 -- The Tasks sample's sheet gains a Description column (`scripts/unity_samples/tasks.py`).** Its intro's prose, once its Notes, is its step's Description, as the cell format now writes it.

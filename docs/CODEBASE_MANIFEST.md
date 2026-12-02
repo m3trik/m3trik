@@ -6,6 +6,8 @@ The architecture of record for the ecosystem: what each package is for, where ea
 
 ## What we are building
 
+An open source technical art pipeline for real-time 3D production, built to seven principles: simplicity (always the search for the elegant solution), modularity, time-tested standards and best practices, rails and QA everywhere, structure and foundation, general over specific, and one source of truth. This is the concept of record: the [README](../README.md) and every pitch of the codebase are written from it ([DOCS_STANDARD](DOCS_STANDARD.md), "State the concept first").
+
 Two products of tools on four general libraries:
 
 - **tentacle**, for work inside a DCC: one set of tools (export, baking, shots, materials, rigs, bridges) that behaves the same in Maya and Blender, reached from the marking menu, a panel or a script.

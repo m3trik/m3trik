@@ -77,12 +77,14 @@ ARROW = ((0, 0), (0, 17), (4, 13), (7, 20), (10, 19), (7, 12), (12, 12))
 
 
 def _font(size, bold=False):
+    """A font at *size* pixels: the first of the named faces this machine has, else Pillow's own scalable face, so a
+    caption is measured and set at the size asked for on any machine (a runner with none of the named faces too)."""
     for name in (("seguisb.ttf", "segoeuib.ttf") if bold else ("segoeui.ttf",)) + ("arial.ttf",):
         try:
             return ImageFont.truetype(name, size)
         except OSError:
             continue
-    return ImageFont.load_default()
+    return ImageFont.load_default(size)
 
 
 def caption_font(text, room):

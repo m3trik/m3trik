@@ -626,6 +626,21 @@ class ComposeTest(unittest.TestCase):
         self.assertGreater(compose._font(fitted.size + 1, True).getlength(long), 600, "the largest size that fits")
         self.assertEqual(compose.caption_font(long * 4, 600).size, compose.CAPTION_FLOOR, "no smaller than reads")
 
+    def test_a_machine_with_none_of_the_named_fonts_still_sets_a_font_at_the_size_asked(self):
+        """A Linux runner has none of the named fonts: the fallback came at one fixed size, so a caption that fit was
+        still set at 10 pixels and no size was ever the largest that fits."""
+        real = compose.ImageFont.truetype
+
+        def named_fonts_missing(font=None, *args, **kwargs):
+            if isinstance(font, str):
+                raise OSError("cannot open resource")
+            return real(font, *args, **kwargs)
+
+        with mock.patch.object(compose.ImageFont, "truetype", side_effect=named_fonts_missing):
+            self.assertEqual(compose._font(20, True).size, 20, "the fallback is set at the size asked for")
+            self.assertEqual(compose._font(13).size, 13)
+            self.assertEqual(compose.caption_font("Export", 600).size, compose.CAPTION, "a line that fits keeps its size")
+
     def test_a_one_segment_demo_is_one_gif_named_for_its_tool(self):
         """A tool's guide leads with one GIF (USER 11-29: "One GIF per page"): a demo of one segment writes
         ``<demo>.gif`` and no joined MP4, which would only repeat it."""

@@ -3,9 +3,10 @@
 """A material there and back across each bridge, held to its source's reading.
 
 The corpus (``test_readers.py``) holds each reader and each builder alone.
-This suite holds a hand-off whole. A Maya scene of four materials (maps named
+This suite holds a hand-off whole. A Maya scene of five materials (maps named
 by their type; a packed image read by component and an inverted gloss map,
-both named after a product; a cutout read from one image's alpha) is
+both named after a product; a cutout read from one image's alpha; and one
+with no map at all, every value a hand-off carries set off its default) is
 
 * pulled into Blender, and that .blend pulled back into Maya, by FBX and USD;
 * pushed into Blender, and that .blend pushed back into Maya, by FBX and USD;
@@ -19,6 +20,12 @@ wherever the receiving shader builds a map with nodes (Blender's Principled
 BSDF, Maya's surface shaders). Maya's default, StingrayPBS, binds images its
 engine prepares: there every map must be built, prepared under its name, or
 refused by name in the log.
+
+Its values are held the same way (``props``: one name and one unit a value):
+at each stop each number the source's shader holds is compared with the one
+that stop's shader holds, within :data:`TOLERANCE`, as the two shaders show
+them (:func:`shown`). The material with no map crosses by its values alone;
+the others prove a value crosses beside a map and never in its place.
 
 Every app is one this run starts and waits on, never one a person opened. A
 test skips, saying why, where an app is missing. It lives at the workspace's
@@ -39,7 +46,13 @@ import pythontk as ptk
 #: Seconds one app's step may take.
 TIMEOUT = 900
 #: The materials of the fixture.
-MATERIALS = ("tb_named", "tb_packed", "tb_gloss", "tb_cutout")
+MATERIALS = ("tb_named", "tb_packed", "tb_gloss", "tb_cutout", "tb_flat")
+#: Two numbers within this are one: a shader's attribute is a 32-bit float,
+#: and a hop may multiply two of them (a base weight into its color, a
+#: specular level into OpenPBR's weight).
+TOLERANCE = 1e-6
+#: The values a StingrayPBS holds, of those a hand-off carries.
+GAME_VALUES = ("base_color", "metallic", "roughness", "emission_color", "emission_weight", "opacity")
 #: The fixture's images: each a corpus case's image, under the name it wears here.
 IMAGES = {
     "tb_BaseColor.png": ("whole_image", "T_BaseColor.png"),
@@ -78,7 +91,11 @@ def _listen(cls):
 
 
 def _maps(reading):
-    return {"maps": list(reading.get("maps") or ()), "unread": list(reading.get("unread") or ())}
+    return {
+        "maps": list(reading.get("maps") or ()),
+        "unread": list(reading.get("unread") or ()),
+        "props": dict(reading.get("props") or {}),
+    }
 """
 
 MAYA_HEAD = """
@@ -160,6 +177,44 @@ leaf = tex("acme_leaf.png")
 cmds.connectAttr(leaf + ".outColor", m + ".baseColor")
 for axis in "RGB":
     cmds.connectAttr(leaf + ".outAlpha", m + ".opacity" + axis)
+
+
+def values(shader, numbers=(), colors=()):
+    for attr, number in numbers:
+        cmds.setAttr(shader + "." + attr, number)
+    for attr, color in colors:
+        cmds.setAttr(shader + "." + attr, *color, type="double3")
+
+
+# 5. no map at all: every value a hand-off carries, each off its default
+values(
+    material("tb_flat", 12),
+    numbers=(
+        ("base", 0.75),
+        ("metalness", 0.35),
+        ("specularRoughness", 0.45),
+        ("emission", 2.0),
+        ("transmission", 0.15),
+        ("specular", 0.65),
+        ("specularIOR", 1.33),
+        ("coat", 0.55),
+        ("coatRoughness", 0.12),
+        ("coatIOR", 1.45),
+    ),
+    colors=(
+        ("baseColor", (0.2, 0.4, 0.6)),
+        ("emissionColor", (1.0, 0.5, 0.25)),
+        ("opacity", (0.5, 0.5, 0.5)),
+        ("specularColor", (0.9, 0.8, 0.7)),
+        ("coatColor", (0.6, 0.7, 0.8)),
+    ),
+)
+# ... and values beside maps: the packed one's lobes, which no map drives
+values(
+    "tb_packed",
+    numbers=(("coat", 0.55), ("coatRoughness", 0.12), ("specularIOR", 1.33), ("emission", 2.0)),
+    colors=(("emissionColor", (1.0, 0.5, 0.25)),),
+)
 
 json.dump({"readings": _read_scene(), "log": []}, open(READ, "w"), indent=1)
 cmds.file(rename=OUT)
@@ -323,6 +378,40 @@ def differences(source: dict, readings: dict) -> list:
     return lines
 
 
+def shown(props: dict) -> dict:
+    """A reading's values as two shaders' compare: the base weight folded into
+    the base color (a Principled BSDF and a StingrayPBS hold no weight, and
+    show the product), and an opacity as one number (a surface shader holds a
+    color, read as its mean)."""
+    found = {name: number for name, number in props.items() if name != "base_weight"}
+    if "base_color" in found:
+        weight = float(props.get("base_weight", 1.0))
+        found["base_color"] = [component * weight for component in found["base_color"]]
+    if "opacity" in found:
+        found["opacity"] = ptk.MaterialFamilies.opacity_scalar(found["opacity"])
+    return found
+
+
+def value_differences(source: dict, readings: dict, names=None, materials=None) -> list:
+    """Where *readings* (a stop's, by scene name) hold another number than
+    *source* for a value its shader holds: a line each, empty when every
+    number is its source's within :data:`TOLERANCE`. *names* limits the values
+    compared (a shader that holds fewer), *materials* the materials."""
+    got, lines = by_material(readings), []
+    for name, reading in source.items():
+        if materials is not None and name not in materials:
+            continue
+        want = shown(reading.get("props") or {})
+        have = shown((got.get(name) or {}).get("props") or {})
+        for value in sorted(want):
+            if names is not None and value not in names:
+                continue
+            a, b = ptk.make_iterable(want[value]), ptk.make_iterable(have.get(value, ()))
+            if len(a) != len(b) or any(abs(x - y) > TOLERANCE for x, y in zip(a, b)):
+                lines.append(f"{name}: {value} is {have.get(value)}, its source's {want[value]}")
+    return lines
+
+
 class TestThereAndBack(unittest.TestCase):
     maxDiff = None
 
@@ -344,6 +433,9 @@ class TestThereAndBack(unittest.TestCase):
         cls.source = by_material(cls.step("mayapy", FIXTURE, [cls.source_ma, cls.path("tex"), cls.path("source.json")]))
         if sorted(cls.source) != sorted(MATERIALS):
             raise RuntimeError(f"the fixture reads as {sorted(cls.source)}")
+        flat = cls.source["tb_flat"]
+        if flat["maps"] or len(flat["props"]) != len(ptk.MaterialFamilies.VALUE_CHANNELS["pbr"]):
+            raise RuntimeError(f"the fixture's material of values alone reads as {flat}")
 
     @classmethod
     def path(cls, name: str) -> str:
@@ -405,6 +497,7 @@ class TestThereAndBack(unittest.TestCase):
     def _pull(self, via: str) -> None:
         blend = self.pulled(via)
         self.assertEqual(differences(self.source, self.made[via]), [], f"pulled into Blender by {via}")
+        self.assertEqual(value_differences(self.source, self.made[via]), [], f"pulled into Blender by {via}")
         before = self.images()
         back = self.step(
             "mayapy",
@@ -412,6 +505,7 @@ class TestThereAndBack(unittest.TestCase):
             [blend, via, "standard_surface", self.path(f"pull_{via}_back.ma"), self.path(f"pull_{via}_maya.json")],
         )
         self.assertEqual(differences(self.source, back), [], f"pulled back into Maya by {via}")
+        self.assertEqual(value_differences(self.source, back), [], f"pulled back into Maya by {via}")
         self.assertEqual(self.images(), before, "a shader that builds its maps with nodes is handed no new image")
 
     def _push(self, via: str) -> None:
@@ -420,10 +514,12 @@ class TestThereAndBack(unittest.TestCase):
         self.step("mayapy", PUSH_TO_BLENDER, [self.source_ma, via, blend])
         there = self.step("blender", READ_BLEND, [blend, self.path(f"push_{via}_blender.json")])
         self.assertEqual(differences(self.source, there), [], f"pushed into Blender by {via}")
+        self.assertEqual(value_differences(self.source, there), [], f"pushed into Blender by {via}")
         back = self.path(f"push_{via}_back.ma")
         self.step("blender", PUSH_TO_MAYA, [blend, via, "standard_surface", back])
         here = self.step("mayapy", READ_MA, [back, self.path(f"push_{via}_maya.json")])
         self.assertEqual(differences(self.source, here), [], f"pushed back into Maya by {via}")
+        self.assertEqual(value_differences(self.source, here), [], f"pushed back into Maya by {via}")
         self.assertEqual(self.images(), before, "a shader that builds its maps with nodes is handed no new image")
 
     def test_a_pull_there_and_back_by_fbx(self):
@@ -447,12 +543,22 @@ class TestThereAndBack(unittest.TestCase):
         self.assertEqual(manifest.get("version"), ptk.HandoffManifest.VERSION)
         for entry in manifest["materials"]:
             self.assertEqual(ptk.MaterialReading.check(entry), [], entry.get("name"))
-        stated = by_material({entry["name"]: {"maps": entry["maps"]} for entry in manifest["materials"]})
+        stated = by_material(
+            {
+                entry["name"]: {"maps": entry["maps"], "props": entry.get("props") or {}}
+                for entry in manifest["materials"]
+            }
+        )
         self.assertEqual(sorted(stated), sorted(MATERIALS))
+        # The material with no map is an entry of the factors glTF holds for it.
+        self.assertEqual(stated["tb_flat"]["maps"], [])
+        self.assertLessEqual({"base_color", "metallic", "roughness"}, set(stated["tb_flat"]["props"]))
         there = self.step("blender", PAYLOAD_TO_BLENDER, [fbx, self.path("gltf_blender.json")])
         self.assertEqual(differences(stated, there), [], "the converter's payload in Blender")
+        self.assertEqual(value_differences(stated, there), [], "the converter's payload in Blender")
         here = self.step("mayapy", PAYLOAD_TO_MAYA, [fbx, "standard_surface", self.path("gltf_maya.json")])
         self.assertEqual(differences(stated, here), [], "the converter's payload in Maya")
+        self.assertEqual(value_differences(stated, here), [], "the converter's payload in Maya")
 
     def _stingray(self) -> tuple:
         """The pull back into Maya on its default shader: ``(readings, log)``."""
@@ -493,6 +599,17 @@ class TestThereAndBack(unittest.TestCase):
         self.assertEqual(len(refused), 2, refused)
         for line in refused:
             self.assertIn("standardSurface", line, "the shader types that take it are named")
+
+    def test_the_default_shader_holds_the_values_its_graph_has(self):
+        """A StingrayPBS holds a color, metal, roughness, emission and (on its
+        transparent graph, which a value under 1 asks for) an opacity: the
+        material with no map arrives with each, and warns of nothing."""
+        readings, log = self._stingray()
+        self.assertEqual(
+            value_differences(self.source, readings, names=GAME_VALUES, materials=("tb_flat",)), []
+        )
+        self.assertEqual(sorted(shown(readings["tb_flat"]["props"])), sorted(GAME_VALUES))
+        self.assertEqual([line for line in log if line.startswith("WARNING") and "tb_flat" in line], [])
 
     @unittest.expectedFailure
     def test_a_stingray_cutout_reads_back_its_opacity(self):

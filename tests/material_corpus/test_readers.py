@@ -9,9 +9,11 @@ before. ``ptk.MaterialCorpus`` states, as host-free data, a set of graph
 cases and the reading each should give; this suite builds every case in each
 app's own nodes (``blender_driver.py``, ``maya_driver.py``, each in a
 headless app this run starts and waits on, never one a person opened), runs
-every reader over it and judges what it stated by the corpus's one rule
-(``MaterialCorpus.verdict``): the channels and their files, and for a reader
-that states a reading each map's path too.
+every reader over it and judges the reading it stated by the corpus's one
+rule (``MaterialCorpus.verdict``): the channels, their files and each map's
+path. A bridge's reader is its manifest entry. One row is no reader but each
+app's builder (``MatManifest.wire``): the case's expected maps built on a bare
+material and read back, which must give those maps again.
 
 A pull script carries its own copy of the node table its app's toolkit reads
 by (the toolkit may be absent where the script runs); the drivers compare the
@@ -114,8 +116,8 @@ def find_mayapy():
 
 
 def run_app(app: str, executable: str, out_root: Path) -> dict:
-    """The raw results of *app*'s driver: ``{"cases": {case: {reader: {"slots"
-    or "maps", "files"}}}, "node_tables": {script: [node type]}}``.
+    """The raw results of *app*'s driver: ``{"cases": {case: {reader: {"maps",
+    "files"}}}, "node_tables": {script: [node type]}}``.
 
     Raises:
         RuntimeError: The run wrote no results (the message carries its log's tail).
@@ -154,10 +156,9 @@ def table_of(raw: dict) -> dict:
     """*raw* (a driver's ``cases``) judged: ``{case: {reader: what it made of
     the case}}``.
 
-    A cell is the corpus's verdict on what a reader stated (its reading's maps
-    where it states one, else its channels); where it stated none of them but
-    carries the file in its flat list, the cell says so, since that file
-    still crosses and is placed by its name.
+    A cell is the corpus's verdict on the maps a reader stated; where it
+    stated none of them but carries the file in its flat list, the cell says
+    so, since that file still crosses and is placed by its name.
     """
     judged = {}
     for name, readers in raw.items():
@@ -176,8 +177,7 @@ def table_of(raw: dict) -> dict:
             if "error" in found:
                 cells[reader] = "raises: " + found["error"]
                 continue
-            stated = found["maps"] if "maps" in found else found["slots"]
-            verdict = ptk.MaterialCorpus.verdict(delivery if reader == DELIVERY else case, stated)
+            verdict = ptk.MaterialCorpus.verdict(delivery if reader == DELIVERY else case, found["maps"])
             cell = verdict["result"]
             for key in ("missing", "wrong", "extra", "path"):
                 if verdict[key]:

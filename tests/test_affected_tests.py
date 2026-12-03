@@ -759,6 +759,63 @@ class TestWholeSuitesReadingProducers(_Fixture):
         self.assertEqual(argv["unity_samples"][1:], ["m3trik/scripts/sync_unity_samples.py", "--check"])
 
 
+class TestTheMaterialCorpus(_Fixture):
+    """The corpus (``m3trik/tests/material_corpus/``) holds every reader and
+    builder of a material in each app's own nodes, and a hand-off there and
+    back. It sits in a folder no runner collects, and a bridge's script texts
+    are files no import reaches: its own files select it whole, and so do a
+    module one of its files reads and a file of either bridge."""
+
+    FILES = dict(
+        _Fixture.FILES,
+        **{
+            "mayatk/mayatk/mat_manifest.py": "class MatManifest:\n    pass\n",
+            "mayatk/mayatk/rigging.py": "class TubeRigger:\n    pass\n",
+            "mayatk/mayatk/env_utils/blender_bridge/templates/_import_scene.py": "import bpy\n",
+            "mayatk/tests/test_mat_manifest.py": (
+                "from mayatk.mat_manifest import MatManifest\n\ndef test_m():\n    MatManifest()\n"
+            ),
+            "m3trik/tests/material_corpus/test_readers.py": "def test_r():\n    pass\n",
+            "m3trik/tests/material_corpus/readers_today.json": "{}\n",
+            "m3trik/tests/material_corpus/maya_driver.py": (
+                "from mayatk.mat_manifest import MatManifest\n\nMatManifest()\n"
+            ),
+        },
+    )
+    ARGV = ["-m", "pytest", "-q", "m3trik/tests/material_corpus"]
+
+    def test_its_own_files_select_it_whole(self):
+        """Bug: the corpus's modules were each "a test no runner collects" and
+        its drivers "a test-dir file no test imports", so a change to one
+        selected nothing. Fixed: 2026-12-03"""
+        for rel in (
+            "m3trik/tests/material_corpus/test_readers.py",
+            "m3trik/tests/material_corpus/maya_driver.py",
+            "m3trik/tests/material_corpus/readers_today.json",
+        ):
+            with self.subTest(rel=rel):
+                sel, picks = self.picks(rel)
+                self.assertEqual(set(picks), {"material_corpus"}, picks)
+                self.assertEqual(sel.notes, [])
+                (name, argv, _), = at.commands(sel, workspace=self.ws)
+                self.assertEqual((name, argv[1:]), ("material_corpus", self.ARGV))
+
+    def test_a_reader_one_of_its_drivers_imports_selects_it_whole(self):
+        sel, picks = self.picks("mayatk/mayatk/mat_manifest.py")
+        self.assertEqual(picks.get("mayatk"), {"test_mat_manifest"}, picks)
+        self.assertIn("material_corpus", picks)
+        _, picks = self.picks("mayatk/mayatk/rigging.py")  # nothing of it names TubeRigger
+        self.assertNotIn("material_corpus", picks)
+
+    def test_a_bridges_script_text_selects_it_whole(self):
+        """A conversion script runs in the other app: no test imports it, and
+        the hand-off there and back is what runs it."""
+        sel, picks = self.picks("mayatk/mayatk/env_utils/blender_bridge/templates/_import_scene.py")
+        self.assertIn("material_corpus", picks)
+        argv = dict((n, a) for n, a, _ in at.commands(sel, workspace=self.ws))
+        self.assertEqual(argv["material_corpus"][1:], self.ARGV)
+
+
 class TestCommands(_Fixture):
     def test_each_runner_gets_its_own_subset_form_and_no_badge(self):
         sel = at.Selection()

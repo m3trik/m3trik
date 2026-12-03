@@ -6,11 +6,14 @@ Started by ``test_readers.py`` (``blender --background --factory-startup
 package roots, the pull scripts and the texts they share, the folder to write
 images in and the file to write the results to::
 
-    {"cases": {case: {reader: {"slots": {channel: file}, "files": [file]}}},
+    {"cases": {case: {reader: {"maps": [a reading's], "files": [file]}}},
      "node_tables": {script: [node type the script's table and the toolkit's state differently]}}
 
-A row that is a reading holds ``maps`` (each map with its path) in place of
-``slots``; a bridge's ``slots`` are what its manifest entry states today.
+Every row is a reading: ``maps`` (each map with its path). A bridge's row is
+its manifest entry (the maps it states, and beside them the ``files`` it
+leaves to their names). The ``wire`` row is no reader but the builder: the
+case's expected maps built on a bare material by ``MatManifest.wire`` and
+read back, which must give those maps again.
 """
 
 import ast
@@ -140,25 +143,51 @@ def script_readers(path):
     return namespace
 
 
-def run(reader, reading=False):
-    """What a reader stated, or what it raised: ``{"slots", "files"}`` of its
-    ``({channel: file}, files)``; with *reading*, ``{"maps", "files"}`` of its
-    ``(reading, files)``."""
+def run(reader):
+    """What a reader stated, or what it raised: ``{"maps", "files", "absent"}``
+    of its ``(reading, files)``."""
     try:
         stated, files = reader()
-        if reading:
-            maps = [dict(m) for m in (stated or {}).get("maps") or ()]
-            found, named = {"maps": maps}, {m["channel"]: str(m["file"]) for m in maps}
-        else:
-            named = {str(k): str(v) for k, v in (stated or {}).items()}
-            found = {"slots": named}
+        maps = [dict(m) for m in (stated or {}).get("maps") or ()]
         token = ptk.MaterialCorpus.TILE_TOKEN
-        found["files"] = [str(f) for f in files or ()]
-        # A named file that is not there is no map (a tiled one: its first tile).
-        found["absent"] = sorted(c for c, f in named.items() if not os.path.isfile(f.replace(token, "1001")))
-        return found
+        return {
+            "maps": maps,
+            "files": [str(f) for f in files or ()],
+            # A named file that is not there is no map (a tiled one: its first tile).
+            "absent": sorted(
+                m["channel"] for m in maps if not os.path.isfile(str(m["file"]).replace(token, "1001"))
+            ),
+        }
     except Exception as error:  # noqa: BLE001 -- a reader that raises is a result
         return {"error": f"{type(error).__name__}: {error}", "trace": traceback.format_exc()[-800:]}
+
+
+def entry_row(entry):
+    """A manifest entry as a reader's row: its maps, and the files it lists
+    beside them (placed by name where it is received)."""
+    return entry, entry.get("files") or ()
+
+
+def expected_maps(case, files):
+    """*case*'s expected maps, each file as a hand-off names it: its path on
+    disk, a tiled image by its first tile."""
+    on_disk = ptk.MaterialCorpus.images(case)
+    return [dict(stated, file=files[on_disk[stated["file"]][0]]) for stated in case["expect"]]
+
+
+def rebuilt(case, files):
+    """What ``MatManifest.wire`` builds of *case*'s expected maps on a bare
+    material, read back: ``(reading, ())``.
+
+    Raises:
+        RuntimeError: It refused a map (the message says which, and why).
+    """
+    material = bpy.data.materials.new(case["name"] + "_rebuilt")
+    material.use_nodes = True
+    refused = MatManifest.wire(material, expected_maps(case, files))
+    if refused:
+        raise RuntimeError("; ".join(refused))
+    return MatManifest.reading(material), ()
 
 
 from blendertk.env_utils.material_records import MaterialRecords  # noqa: E402
@@ -209,6 +238,7 @@ for name in ptk.MaterialCorpus.names(features=("group", "packed", "tiles", "spli
     case = ptk.MaterialCorpus.case(name)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     files = ptk.MaterialCorpus.write_images(case, os.path.join(job["images"], name))
+    built_back = run(lambda: rebuilt(case, files))  # before the case stores an image in the file
     try:
         material = build(case, files)
     except Exception as error:  # noqa: BLE001 -- a case this app cannot build is said
@@ -220,20 +250,19 @@ for name in ptk.MaterialCorpus.names(features=("group", "packed", "tiles", "spli
     bpy.context.scene.collection.objects.link(worn)
     mesh.materials.append(material)
     found = {
-        "delivery statement": run(
-            lambda: (statement_maps(MaterialRecords.entries([worn]), material.name), ()), reading=True
-        ),
-        "blendertk MatManifest (delivery, push)": run(lambda: (MatManifest.reading(material), ()), reading=True),
-        "blendertk MayaBridge (push)": run(
-            lambda: (MayaBridge._material_slots(material), MayaBridge._material_files(material)[0])
-        ),
+        "delivery statement": run(lambda: (statement_maps(MaterialRecords.entries([worn]), material.name), ())),
+        "blendertk MatManifest (delivery, push)": run(lambda: (MatManifest.reading(material), ())),
+        "blendertk MatManifest.wire, read back": built_back,
+        "blendertk MayaBridge (push)": run(lambda: entry_row(MayaBridge._material_entry(material))),
     }
     for route, namespace in scripts.items():
         found[f"mayatk pull script ({route})"] = run(
-            lambda ns=namespace: (ns["_material_slots"](bpy, material), ns["_material_files"](bpy, material)[0])
+            lambda ns=namespace: entry_row(
+                ns["_material_entry"](bpy, material, ns["_material_files"](bpy, material)[0], [])
+            )
         )
         found[f"mayatk pull script ({route}), its reading"] = run(
-            lambda ns=namespace: (ns["_material_reading"](bpy, material), ()), reading=True
+            lambda ns=namespace: (ns["_material_reading"](bpy, material), ())
         )
     results[name] = found
 

@@ -3,9 +3,14 @@ every reader of Maya's shading networks over it.
 
 Started by ``test_readers.py`` (``mayapy maya_driver.py <job.json>``). The
 job names the workspace's package roots, the folder to write images in and
-the file to write the results to: ``{"cases": {case: {reader: {"slots":
-{channel: file} or "maps": [a reading's], "files": [file]}}}, "node_tables":
-{script: [node type]}}``.
+the file to write the results to: ``{"cases": {case: {reader: {"maps": [a
+reading's], "files": [file]}}}, "node_tables": {script: [node type]}}``.
+
+Every row is a reading. A bridge's row is its manifest entry (the maps it
+states, and beside them the ``files`` it leaves to their names). The ``wire``
+row is no reader but the builder: the case's expected maps built on a bare
+``standardSurface`` by ``MatManifest.wire`` and read back, which must give
+those maps again.
 
 A case is built on a ``standardSurface``. Maya has no channel-split node for
 a file texture: a ``separate`` is the file node's own component output
@@ -147,25 +152,50 @@ def script_readers(path):
     return namespace
 
 
-def run(reader, reading=False):
-    """What a reader stated, or what it raised: ``{"slots", "files"}`` of its
-    ``({channel: file}, files)``; with *reading*, ``{"maps", "files"}`` of its
-    ``(reading, files)``."""
+def run(reader):
+    """What a reader stated, or what it raised: ``{"maps", "files", "absent"}``
+    of its ``(reading, files)``."""
     try:
         stated, files = reader()
-        if reading:
-            maps = [dict(m) for m in (stated or {}).get("maps") or ()]
-            found, named = {"maps": maps}, {m["channel"]: str(m["file"]) for m in maps}
-        else:
-            named = {str(k): str(v) for k, v in (stated or {}).items()}
-            found = {"slots": named}
+        maps = [dict(m) for m in (stated or {}).get("maps") or ()]
         token = ptk.MaterialCorpus.TILE_TOKEN
-        found["files"] = [str(f) for f in files or ()]
-        # A named file that is not there is no map (a tiled one: its first tile).
-        found["absent"] = sorted(c for c, f in named.items() if not os.path.isfile(f.replace(token, "1001")))
-        return found
+        return {
+            "maps": maps,
+            "files": [str(f) for f in files or ()],
+            # A named file that is not there is no map (a tiled one: its first tile).
+            "absent": sorted(
+                m["channel"] for m in maps if not os.path.isfile(str(m["file"]).replace(token, "1001"))
+            ),
+        }
     except Exception as error:  # noqa: BLE001 -- a reader that raises is a result
         return {"error": f"{type(error).__name__}: {error}", "trace": traceback.format_exc()[-800:]}
+
+
+def entry_row(entry):
+    """A manifest entry as a reader's row: its maps, and the files it lists
+    beside them (placed by name where it is received)."""
+    return entry, entry.get("files") or ()
+
+
+def expected_maps(case, files):
+    """*case*'s expected maps, each file as a hand-off names it: its path on
+    disk, a tiled image by its first tile."""
+    on_disk = ptk.MaterialCorpus.images(case)
+    return [dict(stated, file=files[on_disk[stated["file"]][0]]) for stated in case["expect"]]
+
+
+def rebuilt(case, files):
+    """What ``MatManifest.wire`` builds of *case*'s expected maps on a bare
+    ``standardSurface``, read back: ``(reading, ())``.
+
+    Raises:
+        RuntimeError: It refused a map (the message says which, and why).
+    """
+    shader = cmds.shadingNode("standardSurface", asShader=True, name=case["name"] + "_rebuilt")
+    refused = MatManifest.wire(shader, expected_maps(case, files))
+    if refused:
+        raise RuntimeError("; ".join(refused))
+    return MatManifest.reading(shader), ()
 
 
 from mayatk.env_utils.blender_bridge._blender_bridge import BlenderBridge  # noqa: E402
@@ -203,8 +233,8 @@ def statement_maps(statements, name):
 
 def pushed(worn, name, folder):
     """What the push states of material *name*: its entry in the manifest the
-    bridge writes beside a payload of *worn*, as ``({channel: file}, files)``;
-    a material it writes no entry for states neither."""
+    bridge writes beside a payload of *worn*, as ``(entry, its files)``; a
+    material it writes no entry for states neither."""
     payload = os.path.join(folder, "pushed.fbx")
     sidecar = payload + ".manifest.json"
     if os.path.isfile(sidecar):
@@ -214,8 +244,7 @@ def pushed(worn, name, folder):
         return {}, ()
     with open(sidecar, encoding="utf-8") as fh:
         entries = json.load(fh).get("materials") or ()
-    entry = next((e for e in entries if e.get("name") == name), {})
-    return entry.get("slots") or {}, entry.get("files") or ()
+    return entry_row(next((e for e in entries if e.get("name") == name), {}))
 
 
 scripts = {route: script_readers(path) for route, path in job["scripts"].items()}
@@ -234,6 +263,7 @@ for name in ptk.MaterialCorpus.names(features=("tiles",)):
     case = ptk.MaterialCorpus.case(name)
     cmds.file(new=True, force=True)
     files = ptk.MaterialCorpus.write_images(case, os.path.join(job["images"], name))
+    built_back = run(lambda: rebuilt(case, files))  # before the case's own file nodes are there to reuse
     try:
         shader = build(case, files)
     except Exception as error:  # noqa: BLE001 -- a case this app cannot build is said
@@ -245,18 +275,19 @@ for name in ptk.MaterialCorpus.names(features=("tiles",)):
     cmds.connectAttr(shader + ".outColor", group + ".surfaceShader")
     cmds.sets(worn, edit=True, forceElement=group)
     found = {
-        "delivery statement": run(
-            lambda: (statement_maps(MaterialRecords.entries([worn]), shader), ()), reading=True
-        ),
-        "mayatk MatManifest (delivery, push)": run(lambda: (MatManifest.reading(shader), ()), reading=True),
+        "delivery statement": run(lambda: (statement_maps(MaterialRecords.entries([worn]), shader), ())),
+        "mayatk MatManifest (delivery, push)": run(lambda: (MatManifest.reading(shader), ())),
+        "mayatk MatManifest.wire, read back": built_back,
         "mayatk BlenderBridge (push)": run(lambda: pushed(worn, shader, os.path.join(job["images"], name))),
     }
     for route, namespace in scripts.items():
         found[f"blendertk pull script ({route})"] = run(
-            lambda ns=namespace: (ns["_material_slots"](cmds, shader, kind), ns["_material_files"](cmds, shader, kind))
+            lambda ns=namespace: entry_row(
+                ns["_material_entry"](cmds, shader, kind, shader, [], ns["_material_files"](cmds, shader, kind))
+            )
         )
         found[f"blendertk pull script ({route}), its reading"] = run(
-            lambda ns=namespace: (ns["_material_reading"](cmds, shader, kind), ()), reading=True
+            lambda ns=namespace: (ns["_material_reading"](cmds, shader, kind), ())
         )
     results[name] = found
 

@@ -39,14 +39,17 @@ What a changed file selects, in its own package:
   ``selects``): that suite, run whole -- the Unity package's C#, assets and
   samples select its Edit Mode tests in the owned project (``ProjectBuilder.test``,
   through unitytk's runner), a sample's recipe or its exporter the samples check
-  (``sync_unity_samples.py --check``, an owned headless mayapy), and a file of the
-  end-to-end suite (``m3trik/tests/unity_e2e/``) that suite; a file an MSBuild
+  (``sync_unity_samples.py --check``, an owned headless mayapy), a file of the
+  end-to-end suite (``m3trik/tests/unity_e2e/``) that suite, and a file of the
+  material corpus (``m3trik/tests/material_corpus/``) or of either bridge between
+  Maya and Blender, whose script texts run in the other app, the corpus; a file an MSBuild
   project compiles or copies (``Runner.project``), or the Python reference its
   golden cases come from (``ptk.Conformance.PROVIDERS``, by the case names its
   C# asks for), its ``dotnet test`` run: the C# ports' conformance suites
   (unitytk ``tests/core_dotnet``, ``tests/models_dotnet``);
 - a source module such a suite's readers import or name (``Runner.reads``: the
-  samples' recipes and the twins name the producer API they export through), or
+  samples' recipes and the twins name the producer API they export through, the
+  corpus's drivers the readers they run), or
   one its few importers do: that suite, run whole, too;
 - docs, changelogs and generated sidecars: nothing (``check_docs.py`` is their gate).
 
@@ -245,6 +248,21 @@ RUNNERS: Dict[str, Runner] = {
         selects=("m3trik/tests/unity_e2e/*",),
         label="the samples' twins, delivered by Maya and Blender, in the e2e Unity project",
         reads=("m3trik/scripts/unity_samples/*.py", "m3trik/tests/unity_e2e/twins/*.py"),
+    ),
+    # Every reader and builder of a material, in each app's own nodes, and a
+    # hand-off there and back across each bridge, in a headless Blender and
+    # Maya the run starts (a test skips where one is missing). Its drivers
+    # import the readers; a bridge's folder holds the script texts that run in
+    # the other app, which no import reaches. Only this row runs it.
+    "material_corpus": Runner(
+        ("-m", "pytest", "-q", "m3trik/tests/material_corpus"), extra=(), unit="m3trik",
+        selects=(
+            "m3trik/tests/material_corpus/*",
+            "mayatk/mayatk/env_utils/blender_bridge/*",
+            "blendertk/blendertk/env_utils/maya_bridge/*",
+        ),
+        label="every reader of a material, and a hand-off there and back, in owned headless Blender and Maya",
+        reads=("m3trik/tests/material_corpus/*.py",),
     ),
 }
 

@@ -112,6 +112,8 @@ def build(case, files):
             in_socket = dst_node.inputs[PRINCIPLED[slot]]
         elif dst_kind == "mix":
             in_socket = next(i for i in dst_node.inputs if i.enabled and i.name == slot.upper())
+        elif dst_kind == "bump" and slot == "normal":  # the normal it perturbs
+            in_socket = dst_node.inputs["Normal"]
         else:
             in_socket = dst_node.inputs[INPUTS[dst_kind]]
         tree.links.new(out_socket, in_socket)

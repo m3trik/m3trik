@@ -58,12 +58,14 @@ PULL_SCRIPTS = {
     },
 }
 #: The texts those scripts share, by the placeholder each is placed at (the
-#: scripts' renderer owns the pairing: ``BlenderSceneImport._shared_texts``).
+#: scripts' renderer owns the pairing: its ``_shared_texts``).
 PULL_SHARED = {
     "blender": {
         "MATERIAL_READERS": WORKSPACE / "mayatk/mayatk/env_utils/blender_bridge/templates/_material_readers.py",
     },
-    "maya": {},
+    "maya": {
+        "MATERIAL_READERS": WORKSPACE / "blendertk/blendertk/env_utils/maya_bridge/templates/_material_readers.py",
+    },
 }
 #: Seconds an app's run may take.
 TIMEOUT = 900

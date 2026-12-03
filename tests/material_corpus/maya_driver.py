@@ -4,12 +4,17 @@ every reader of Maya's shading networks over it.
 Started by ``test_readers.py`` (``mayapy maya_driver.py <job.json>``). The
 job names the workspace's package roots, the folder to write images in and
 the file to write the results to: ``{"cases": {case: {reader: {"slots":
-{channel: file}, "files": [file]}}}, "node_tables": {}}``.
+{channel: file} or "maps": [a reading's], "files": [file]}}}, "node_tables":
+{script: [node type]}}``.
 
 A case is built on a ``standardSurface``. Maya has no channel-split node for
 a file texture: a ``separate`` is the file node's own component output
 (``outColorG``), which is how a packed map is wired there. A color output
-driving a scalar input is taken from its red (``outColorR``).
+driving a scalar input is taken from its red (``outColorR``). A ``bump2d``
+takes one value: the image's gray, which a file node gives as its alpha
+where that is derived from luminance, as Maya sets it when a person maps a
+bump; the normal it perturbs is its ``normalCamera``, fed by the normal map's
+own ``bump2d``.
 """
 
 import ast
@@ -109,7 +114,11 @@ def build(case, files):
                 cmds.connectAttr(source, f"{shader}.{SURFACE[slot][0]}", force=True)
         elif dst_kind == "invert":
             cmds.connectAttr(source, dst_node + ".input", force=True)
+        elif dst_kind == "bump" and slot == "normal":  # the normal it perturbs
+            cmds.connectAttr(source, dst_node + ".normalCamera", force=True)
         elif dst_kind in ("normal_map", "bump"):
+            if src_kind == "image" and output != "a":
+                cmds.setAttr(src_node + ".alphaIsLuminance", True)
             cmds.connectAttr(f"{src_node}.outAlpha", dst_node + ".bumpValue", force=True)
         elif dst_kind == "mix":
             cmds.connectAttr(source, f"{dst_node}.color{1 if slot == 'a' else 2}", force=True)
@@ -120,9 +129,13 @@ def build(case, files):
 
 def script_readers(path):
     """The functions and literal constants of a conversion script, compiled on
-    their own: its readers, without running the script."""
-    tree = ast.parse(open(path, encoding="utf-8").read())
-    namespace = {"__name__": "corpus_script"}
+    their own: its readers, without running the script. Each text the scripts
+    share is placed where the script names it, as its renderer does."""
+    text = open(path, encoding="utf-8").read()
+    for placeholder, shared in job["shared"].items():
+        text = text.replace(f"__{placeholder}__", open(shared, encoding="utf-8").read())
+    tree = ast.parse(text)
+    namespace = {"__name__": "corpus_script", "EXTRA_SYS_PATH": []}
     defs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.Import, ast.ImportFrom))]
     exec(compile(ast.Module(defs, []), path, "exec"), namespace)
     for node in tree.body:  # each constant on its own: one built from a template placeholder is skipped
@@ -155,6 +168,7 @@ def run(reader, reading=False):
         return {"error": f"{type(error).__name__}: {error}", "trace": traceback.format_exc()[-800:]}
 
 
+from mayatk.env_utils.blender_bridge._blender_bridge import BlenderBridge  # noqa: E402
 from mayatk.env_utils.material_records import MaterialRecords  # noqa: E402
 from mayatk.mat_utils.mat_manifest import MatManifest  # noqa: E402
 
@@ -186,7 +200,35 @@ def statement_maps(statements, name):
             }
     return {"maps": []}
 
+
+def pushed(worn, name, folder):
+    """What the push states of material *name*: its entry in the manifest the
+    bridge writes beside a payload of *worn*, as ``({channel: file}, files)``;
+    a material it writes no entry for states neither."""
+    payload = os.path.join(folder, "pushed.fbx")
+    sidecar = payload + ".manifest.json"
+    if os.path.isfile(sidecar):
+        os.remove(sidecar)
+    BlenderBridge()._write_manifest([worn], payload)
+    if not os.path.isfile(sidecar):
+        return {}, ()
+    with open(sidecar, encoding="utf-8") as fh:
+        entries = json.load(fh).get("materials") or ()
+    entry = next((e for e in entries if e.get("name") == name), {})
+    return entry.get("slots") or {}, entry.get("files") or ()
+
+
 scripts = {route: script_readers(path) for route, path in job["scripts"].items()}
+# A script carries its own copy of the toolkit's node table (the toolkit may be
+# absent where the script runs): the node types the two state differently.
+node_tables = {
+    route: sorted(
+        kind
+        for kind in set(namespace.get("_NODE_TABLE") or {}) | set(MatManifest.NODE_TABLE)
+        if (namespace.get("_NODE_TABLE") or {}).get(kind) != MatManifest.NODE_TABLE.get(kind)
+    )
+    for route, namespace in scripts.items()
+}
 results = {}
 for name in ptk.MaterialCorpus.names(features=("tiles",)):
     case = ptk.MaterialCorpus.case(name)
@@ -206,15 +248,19 @@ for name in ptk.MaterialCorpus.names(features=("tiles",)):
         "delivery statement": run(
             lambda: (statement_maps(MaterialRecords.entries([worn]), shader), ()), reading=True
         ),
-        "mayatk MatManifest (delivery, push)": run(lambda: (MatManifest._process_material(shader), ())),
+        "mayatk MatManifest (delivery, push)": run(lambda: (MatManifest.reading(shader), ()), reading=True),
+        "mayatk BlenderBridge (push)": run(lambda: pushed(worn, shader, os.path.join(job["images"], name))),
     }
     for route, namespace in scripts.items():
         found[f"blendertk pull script ({route})"] = run(
             lambda ns=namespace: (ns["_material_slots"](cmds, shader, kind), ns["_material_files"](cmds, shader, kind))
         )
+        found[f"blendertk pull script ({route}), its reading"] = run(
+            lambda ns=namespace: (ns["_material_reading"](cmds, shader, kind), ()), reading=True
+        )
     results[name] = found
 
 with open(job["out"], "w", encoding="utf-8") as fh:
-    json.dump({"cases": results, "node_tables": {}}, fh, indent=1)
+    json.dump({"cases": results, "node_tables": node_tables}, fh, indent=1)
 sys.stdout.flush()
 os._exit(0)  # the result is the file; Maya's own teardown can crash a headless exit

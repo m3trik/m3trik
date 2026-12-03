@@ -64,7 +64,8 @@ import re
 import subprocess
 import sys
 import unicodedata
-from typing import List, NamedTuple, Optional, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from typing import List, NamedTuple, Optional, Sequence, Tuple
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 WORKSPACE = os.path.dirname(os.path.dirname(SCRIPTS))
@@ -177,15 +178,16 @@ def _spelling():
     return american_spelling
 
 
-def british(repo_dir: str, label: str) -> List[str]:
+def british(repo_dir: str, label: str, baseline: Optional[str] = None) -> List[str]:
     """One line for each file of *repo_dir* holding more British spellings than were
-    frozen for it: the file, the counts, and the words.
+    frozen for it (in *baseline*, a path; the module's own by default): the file, the
+    counts, and the words.
 
     Raises:
         subprocess.CalledProcessError: git could not list the repo.
     """
     spelling = _spelling()
-    held, frozen = spelling.found(repo_dir, label), spelling.load_baseline().get(label, {})
+    held, frozen = spelling.found(repo_dir, label), spelling.load_baseline(baseline).get(label, {})
     grown = spelling.over({rel: len(found) for rel, found in held.items()}, frozen, spelling.gone(repo_dir, frozen))
     lines = []
     for rel, (count, frozen) in grown.items():
@@ -253,6 +255,18 @@ def workspace_repos(workspace: str) -> List[str]:
     return sync_workspace.repos(workspace)
 
 
+def _repo_lines(repo_dir: str, label: str, baseline: Optional[str]) -> Tuple[List[str], List[str], str]:
+    """One repo's findings and its spelling lines, as text, and why it could not be read
+    ("" when it was): what a worker process hands back."""
+    try:
+        return [str(finding) for finding in scan_repo(repo_dir, label)], british(repo_dir, label, baseline), ""
+    except subprocess.CalledProcessError as error:
+        reason = (error.stderr or b"").decode("utf-8", "replace").strip()
+        return [], [], f"git could not list {repo_dir}: {reason or error}"
+    except OSError as error:  # no git on PATH
+        return [], [], f"could not run git: {error}"
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):  # before -h: the docstring holds a star
         sys.stdout.reconfigure(errors="backslashreplace")
@@ -269,23 +283,28 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not names:  # nothing checked is not clean
         print(f"[english] no git repo under {args.workspace}")
         return 2
-    findings: List[Finding] = []
-    spellings: List[str] = []
-    for name in names:
-        repo_dir = os.path.join(args.workspace, name)
+    dirs = [os.path.join(args.workspace, name) for name in names]
+    for repo_dir in dirs:
         if not os.path.exists(os.path.join(repo_dir, ".git")):
             print(f"[english] not a git repo: {repo_dir}")
             return 2
-        try:
-            findings.extend(scan_repo(repo_dir, name))
-            spellings.extend(british(repo_dir, name))
-        except subprocess.CalledProcessError as error:
-            reason = (error.stderr or b"").decode("utf-8", "replace").strip()
-            print(f"[english] git could not list {repo_dir}: {reason or error}")
+    # Several repos are read side by side, a process each: one after another the
+    # workspace takes about 29 s, past what the Stop hook gives a gate. The frozen
+    # counts' path goes with the work, since a worker starts from this file anew.
+    frozen = [_spelling().BASELINE] * len(names)
+    if len(names) > 1:
+        with ProcessPoolExecutor(max_workers=min(len(names), os.cpu_count() or 2)) as pool:
+            read = list(pool.map(_repo_lines, dirs, names, frozen))
+    else:
+        read = [_repo_lines(dirs[0], names[0], frozen[0])]
+    findings: List[str] = []
+    spellings: List[str] = []
+    for found, lines, error in read:
+        if error:
+            print(f"[english] {error}")
             return 2
-        except OSError as error:  # no git on PATH
-            print(f"[english] could not run git: {error}")
-            return 2
+        findings.extend(found)
+        spellings.extend(lines)
 
     if not findings and not spellings:
         print(f"[english] OK: no non-Latin letter, Greek word or new British spelling in {', '.join(names)}.")

@@ -407,6 +407,30 @@ class TestTheGate(_Repo):
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads(self.baseline.read_text())["demo"], {"b.py": 2})
 
+    def test_several_repos_are_read_side_by_side_against_the_same_frozen_counts(self):
+        # The whole workspace must answer inside the Stop hook's budget (measured: 29 s one
+        # repo after another), so each repo is read in a process of its own. The frozen
+        # counts go with the work, and the verdict and its lines are the same.
+        demo, self.repo = self.repo, self.workspace / "other"
+        self.repo.mkdir()
+        self.git("init", "-q")
+        self.write("b.py", b'print("a grey one")\n')
+        self.repo = demo
+        self.write("a.py", b'print("the colour here")\n')
+        self.baseline.write_text(json.dumps({"demo": {"a.py": 1}, "other": {"b.py": 1}}), encoding="utf-8")
+        here = mock.patch.object(gate, "scan_repo", side_effect=AssertionError("read in this process"))
+        with here:
+            code, out = self.run_main(gate, "demo", "other")
+        self.assertEqual(code, 0, out)
+        self.write("a.py", b'print("the colour here")\n# the centre\n')
+        with here:
+            code, out = self.run_main(gate, "other", "demo")
+        self.assertEqual(code, 1, out)
+        self.assertIn("demo/a.py: 2 British spelling(s), 1 frozen", out)
+        self.assertNotIn("other/b.py", out)
+        (self.workspace / "empty").mkdir()
+        self.assertEqual(self.run_main(gate, "demo", "empty")[0], 2, "a folder that is no repo is no answer")
+
     def test_fewer_than_frozen_passes(self):
         self.write("a.py", b"X = 1\n")
         self.baseline.write_text(json.dumps({"demo": {"a.py": 3}}), encoding="utf-8")

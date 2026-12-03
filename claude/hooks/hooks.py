@@ -3,16 +3,31 @@
 
     hooks.py session-start   SessionStart: the backlog, graded in one line of context, and the prompt ledger's open items
                              (and the ledgers' own history, one local commit)
+    hooks.py guard           PreToolUse: a command that would end, attach to or type into an
+                             application a person may have open is put to that person
     hooks.py edit            PostToolUse (async): note a file the turn changed
     hooks.py stop            Stop: after a turn that changed repo files, the gates a machine
-                             can run (lint, the affected tests), then one critique pass for
-                             what is left; nothing at all after a turn that changed only docs
+                             can run (lint, the static gates, the affected tests), then one
+                             critique pass for what is left; after a turn that changed only
+                             docs, their static gates alone, and a word only when one fails
 
-Stop decides in three steps, cheapest first. A turn that changed only documents asks
-nothing (the docs check is their gate). Otherwise it lints the changed Python files for
-what is broken at any age and runs the affected tests itself, inside ``--budget``
-seconds, so a passing run costs the model nothing and a failing one arrives with its
-output. Only then does it ask for the critique, saying what the gates already settled.
+Stop decides in steps, cheapest first. It lints the changed Python files for what is
+broken at any age, runs the static gates the change reaches (``affected_gates.py``: the
+layer order, saved names, links, the instruction tree, generated copies) and the affected
+tests itself, inside ``--budget`` seconds, so a passing run costs the model nothing and a
+failing one arrives with its output, in the turn that caused it. Only then does it ask
+for the critique, saying what the gates already settled. A turn that changed only
+documents gets their gates and no critique.
+
+The guard holds the session-safety rule where a rule alone cannot: it reads a shell
+command (or code handed to an exec tool) for a process ended by name or by an id that
+names an application, an attach to a running Maya, and real mouse or keyboard input while
+an application is open. It answers ``ask``: no record says which instances the tooling
+launched, so the person whose session it may be decides. A run nobody can answer
+(``claude -p``, the SDK) denies an ask by itself; where prompts are switched off
+(bypass mode) the guard refuses instead. It reads the call's text only: a script run by
+name is not opened, and text that holds such a command as data is asked about too.
+
 Every decision is one line in ``log.jsonl`` beside the markers (files, lines, verdict,
 seconds, and whether the critique that followed changed anything): the record the
 thresholds of a proportional review are to be set from. A hook that outlasts its
@@ -101,6 +116,10 @@ PLAN_WAIT = 20
 RUN_WAIT = 20
 KILL_WAIT = 5
 LABEL_WAIT = 4
+#: Seconds the static gates may take together: they run side by side, each a few seconds.
+GATE_WAIT = 30
+#: The last lines of a failing gate run the ask carries.
+GATE_TAIL = 45
 
 
 def _input() -> dict:
@@ -464,11 +483,53 @@ def _tests(project: Path, files: list, timeout: float, run=_run) -> tuple:
     return ("idle" if "RAN NOTHING" in summary else "error"), ""
 
 
-def _ask(listed: str, target: str, shell_note: str, tests: str, detail: str, lint: list) -> str:
-    """The one message a turn's changes earn, by what the gates already settled."""
+def _gates(project: Path, files: list, timeout: float, run=_run) -> tuple:
+    """Run the static gates *files* reach (``affected_gates.py``): ``(verdict, detail)``.
+
+    The selector names only gates that answer in seconds and runs them side by side, so
+    there is no plan step: ``passed`` and ``failed`` are judged here. Handed back to the
+    model: ``skipped`` (no selector, or no file it can name), ``none`` (no gate reached),
+    ``timeout`` and ``error``."""
+    script = project / "m3trik" / "scripts" / "affected_gates.py"
+    if not files or not script.is_file():
+        return "skipped", ""
+    if timeout < 3:
+        return "timeout", ""
+    wait = min(timeout, GATE_WAIT)
+    command = [_tool(project, "python") or sys.executable, str(script), *files, "--run", "--timeout", str(max(1, int(wait - 2)))]
+    code, out = run(command, project, wait)
+    if code is None:
+        return "timeout", ""
+    lines = out.splitlines()
+    summary = next((line for line in reversed(lines) if line.startswith("=== affected gates:")), "")
+    if code == 0:
+        return ("passed" if "all passed" in summary else "none"), ""
+    if "FAILED" in summary:
+        return "failed", "\n".join(lines[-GATE_TAIL:])
+    return "error", ""
+
+
+def _ask(
+    listed: str, target: str, shell_note: str, tests: str, detail: str, lint: list,
+    gates: str = "skipped", gate_detail: str = "", critique: bool = True,
+) -> str:
+    """The one message a turn's changes earn, by what the gates already settled;
+    without *critique* (a turn that changed only documents), the gates' part alone."""
     head = f"This turn changed {listed}."
     if lint:
         head += " The linter calls this broken:\n" + "\n".join("  " + line for line in lint) + "\n"
+    regate = f"python m3trik/scripts/affected_gates.py {target}{shell_note} --run"
+    if gates == "failed":
+        head += (
+            f" These static gates FAILED when the hook ran them:\n{gate_detail}\nFix the cause (never a retry, "
+            f"never a baseline update to hide it) and verify with {regate}."
+        )
+    elif gates == "passed":
+        head += " The static gates they reach passed; do not rerun them."
+    elif gates in ("timeout", "error"):
+        head += f" The hook could not finish their static gates: run {regate}."
+    if not critique:
+        return head
     rerun = f"python m3trik/scripts/affected_tests.py {target}{shell_note} --run"
     if tests == "passed":
         return (
@@ -547,17 +608,8 @@ def stop(data: dict) -> None:
         "event": "stop", "session": session, "code": len(code), "docs": len(files) - len(code),
         "shell": shell, "lines": sum(count for _, count in changes),
     }
-    if not code and not shell:
-        _log(dict(record, asked=False, tests="docs", lint=0, seconds=round(time.monotonic() - started, 1)))
-        return
-
     budget = _budget(sys.argv)
     left = lambda: budget - (time.monotonic() - started)  # noqa: E731
-    lint = _lint(workspace, code, min(left() - 1, 10))
-    tests, detail = _tests(workspace, files, left() - 2)
-    if shell and tests == "passed":
-        tests = "partial"  # the shell changed files nobody can name: a pass vouches for the named ones only
-
     target = " ".join(shown) + (f" (+{more} more)" if more > 0 else "") if shown else "<the files you changed>"
     listed = (
         ", ".join(label for label, _ in changes) + (f" and {more} more" if more > 0 else "")
@@ -565,11 +617,187 @@ def stop(data: dict) -> None:
         else "files through the shell"
     )
     shell_note = " plus any file you changed through the shell" if shell else ""
-    _emit("Stop", _ask(listed, target, shell_note, tests, detail, lint))
-    _log(dict(record, asked=True, tests=tests, lint=len(lint), seconds=round(time.monotonic() - started, 1)))
+
+    if not code and not shell:
+        # Documents: their gates are their whole check, and only a failing one earns a word.
+        gates, gate_detail = _gates(workspace, files, left() - 2)
+        failed = gates == "failed"
+        if failed:
+            _emit("Stop", _ask(listed, target, shell_note, "docs", "", [], gates, gate_detail, critique=False))
+        _log(dict(record, asked=failed, tests="docs", gates=gates, lint=0, seconds=round(time.monotonic() - started, 1)))
+        return
+
+    lint = _lint(workspace, code, min(left() - 1, 10))
+    gates, gate_detail = _gates(workspace, files, left() - 2)
+    tests, detail = _tests(workspace, files, left() - 2)
+    if shell and tests == "passed":
+        tests = "partial"  # the shell changed files nobody can name: a pass vouches for the named ones only
+
+    _emit("Stop", _ask(listed, target, shell_note, tests, detail, lint, gates, gate_detail))
+    _log(dict(record, asked=True, tests=tests, gates=gates, lint=len(lint), seconds=round(time.monotonic() - started, 1)))
 
 
-EVENTS = {"session-start": session_start, "edit": edit, "stop": stop}
+# -- PreToolUse -----------------------------------------------------------------
+#: The applications a person may have open with unsaved work, as a process's name
+#: starts (lower case): the hosts the session-safety rule names, and the two the
+#: standalone apps drive.
+APPS = ("maya", "blender", "unity", "adobe substance 3d painter", "toolbag", "rizomuv")
+#: The same applications as a word in a command that ends processes by name.
+APP_WORD = re.compile(r"(?<![a-z0-9])(maya|blender|unity|painter|toolbag|rizom)", re.IGNORECASE)
+#: A command, or a line of code, that ends a process: by name or id (the tools), found
+#: by a lookup and ended by method (``Get-Process x | % { $_.Kill() }``), or by ``kill``
+#: where a command starts (the word alone is ordinary English).
+KILL = re.compile(
+    r"\b(taskkill|tskill|pkill|killall|Stop-Process|spps)\b|\bwmic\s+process\b|\bos\.kill\("
+    r"|(?:^|[;&|({`\"'])\s*kill\s"
+    r"|\b(?:Get-Process|gps|Get-CimInstance|Get-WmiObject|GetProcesses|GetProcessesByName|psutil|process_iter)\b"
+    r".*\.(?:Kill|Terminate)\(",
+    re.IGNORECASE | re.DOTALL,
+)
+#: The process ids a command names: after a flag, as ``kill``'s arguments, as ``os.kill``'s first.
+KILL_IDS = re.compile(
+    r"(?:/PID|-Id|--pid)[\s=:]+[\"']?(\d+(?:\s*,\s*\d+)*)|(?:^|[;&|({`\"'\s])kill\s+(?:-\w+\s+)*(\d+(?:\s+\d+)*)|\bos\.kill\(\s*(\d+)",
+    re.IGNORECASE,
+)
+#: Attaching to whichever Maya holds the port: the two spellings the rule forbids.
+ATTACH = re.compile(r"\bforce_new_instance\s*=\s*False\b")
+ATTACH_LAUNCH = re.compile(r"\blaunch\s*=\s*False\b")
+CONNECTION = re.compile(r"MayaConnection|maya_connection")
+#: Real input: it goes to whatever window has focus, whoever opened it.
+INPUT = re.compile(
+    r"pyautogui|pydirectinput|SendKeys|keybd_event|mouse_event|\bSendInput\b|SetCursorPos|\bxdotool\b|AutoHotkey"
+    r"|\bnircmd(?:\.exe)?\s+(?:sendkey|sendkeypress|sendmouse|setcursor)",
+    re.IGNORECASE,
+)
+#: Whether a command holds anything the guard reads at all: the one check most commands pay.
+GUARDED = re.compile(
+    r"kill|Stop-Process|\bspps\b|wmic\s+process|\.Terminate\(|force_new_instance|launch\s*=\s*False|" + INPUT.pattern,
+    re.IGNORECASE,
+)
+#: Commands that read or print text: what they name is not run.
+READERS = frozenset(
+    "grep egrep fgrep rg findstr select-string sls echo printf write-output write-host cat type get-content gc "
+    "head tail less more git gh ls dir find sed awk wc diff rem tasklist".split()
+)
+#: The permission modes in which no prompt is shown, so an ask would reach nobody.
+UNASKED = ("bypassPermissions",)
+#: A heredoc whose text a reader takes (``cat > file <<EOF``): written, not run.
+WRITTEN_HEREDOC = re.compile(r"(?ms)^[ \t]*(?:cat|tee)\b[^\n]*<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n.*?^\s*\1\s*$")
+
+
+def _statements(text: str) -> list:
+    """*text* split where one command ends (a newline, ``;``, ``&&``, ``||``), never
+    inside a quoted string: code handed to ``python -c "..."`` stays with its command."""
+    found, start, quote, index = [], 0, "", 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char in "\n;" or text.startswith(("&&", "||"), index):
+            found.append(text[start:index])
+            index += 0 if char in "\n;" else 1
+            start = index + 1
+        index += 1
+    found.append(text[start:])
+    return [part for part in found if part.strip()]
+
+
+def _reads(statement: str) -> bool:
+    """Whether *statement* only reads or prints (a search, a log, a comment)."""
+    words = statement.strip().lstrip("(&{ ").split()
+    first = words[0].lower() if words else ""
+    return first.startswith("#") or (first[:-4] if first.endswith(".exe") else first) in READERS
+
+
+def _app(name: str) -> bool:
+    return str(name).lower().startswith(APPS)
+
+
+def _windowed(name: str) -> bool:
+    """Whether the process *name* is an application with a window (``maya.exe``, never ``mayapy.exe``)."""
+    return os.path.splitext(str(name).lower())[0] in APPS
+
+
+def _processes():
+    """``{pid: name}`` of every running process, or ``None`` when the list cannot be read."""
+    try:
+        if os.name == "nt":
+            out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, timeout=8).stdout.decode("utf-8", "replace")
+            rows = (line.strip().strip('"').split('","') for line in out.splitlines())
+            return {int(row[1]): row[0] for row in rows if len(row) > 1 and row[1].isdigit()}
+        out = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, timeout=8).stdout.decode("utf-8", "replace")
+        rows = (line.strip().split(None, 1) for line in out.splitlines())
+        return {int(row[0]): os.path.basename(row[1]) for row in rows if len(row) == 2 and row[0].isdigit()}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def _guard(text: str, processes=_processes):
+    """Why the command or code *text* needs the person's word (session safety), or
+    ``None``. *processes* is asked for the process list only when a verdict needs it."""
+    if not GUARDED.search(text):
+        return None
+    rule = "Session safety (AGENTS.md): "
+    table = unread = object()
+
+    def running():
+        nonlocal table
+        if table is unread:
+            table = processes()
+        return table
+
+    connects = CONNECTION.search(text)
+    for statement in _statements(WRITTEN_HEREDOC.sub("", text)):
+        if _reads(statement):
+            continue
+        if ATTACH.search(statement) or (connects and ATTACH_LAUNCH.search(statement)):
+            return rule + "this attaches to whichever Maya holds the port, usually one a person has open. Launch a new instance."
+        if KILL.search(statement):
+            named = APP_WORD.search(statement)
+            if named:
+                return (
+                    rule + f"this ends processes by name, and the name is {named.group(1)}: every one running, a person's "
+                    "included. Close only an instance the tooling launched, through the API that launched it."
+                )
+            ids = [int(n) for group in KILL_IDS.findall(statement) for part in group for n in re.findall(r"\d+", part)]
+            if ids and running() is None:
+                return rule + f"this ends process {ids[0]}, and the process list could not be read to see what it is."
+            for pid in ids:
+                name = running().get(pid)
+                if name and _app(name):
+                    return rule + f"process {pid} is {name}. Allow this only if the tooling launched that instance."
+        if INPUT.search(statement):
+            if running() is None:
+                return rule + "this sends real mouse or keyboard input, and the process list could not be read."
+            found = [f"{name} (process {pid})" for pid, name in sorted(running().items()) if _windowed(name)]
+            if found:
+                return rule + f"this sends real mouse or keyboard input, which goes to whatever has focus, and {', '.join(found[:3])} is open."
+    return None
+
+
+def guard(data: dict) -> None:
+    """Put a command the session-safety rule forbids to the person (``ask``, the
+    reason shown to them): only they know whose instance it is. A run nobody can
+    answer denies an ask by itself; where prompts are switched off (``UNASKED``)
+    the call is refused here, the reason going to the agent."""
+    tool_input = data.get("tool_input") or {}
+    text = str(tool_input.get("command") or tool_input.get("code") or "")
+    reason = _guard(text) if text else None
+    if not reason:
+        return
+    answer = "ask"
+    if str(data.get("permission_mode") or "") in UNASKED:
+        answer, reason = "deny", reason + " Nobody is asked in this permission mode, so the call is refused."
+    decision = {"hookEventName": "PreToolUse", "permissionDecision": answer, "permissionDecisionReason": reason}
+    sys.stdout.write(json.dumps({"hookSpecificOutput": decision}))
+    entry = {"event": "guard", "session": str(data.get("session_id") or ""), "tool": str(data.get("tool_name") or "")}
+    _log(dict(entry, answer=answer, reason=reason))
+
+
+EVENTS = {"session-start": session_start, "guard": guard, "edit": edit, "stop": stop}
 
 if __name__ == "__main__":
     handler = EVENTS.get(sys.argv[1] if len(sys.argv) > 1 else "")

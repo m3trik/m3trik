@@ -7,11 +7,23 @@
     "line_budget: the ceiling on the ecosystem set's source lines -- non-blank lines of the .py files a release would commit, outside tests/ (check_context_budget.py counts them; push.ps1 refuses a release past it). Set 2026-10-26 to the count then; raised or lowered as docs/CONTEXT_BUDGET.md says.",
     "Readers: push.ps1, check_api_surface.py, generate_workspace_inventory.py, check_context_budget.py.",
     "Restatements (the dispatch table in agents/workspace.md and its render, the root AGENTS.md; CI sibling lists; pyproject.toml, the m3trik distribution: the cascade and the products) are checked by scripts/sync_workspace.py --check.",
-    "packs: the agent-instruction packs (m3trik/agents/packs) a unit vendors; the top-level list is the workspace root's, imported once. sync_workspace.py writes and checks them (pythontk's AgentInstructions)."
+    "packs: the agent-instruction packs (m3trik/agents/packs) a unit vendors; the top-level list is the workspace root's, imported once. sync_workspace.py writes and checks them (pythontk's AgentInstructions).",
+    "starter: the packs a codebase with none of its own starts from (pythontk ships them: AgentInstructions.init). Each is its pack here with the opening paragraph replaced by intro, the rules named in without left out (by their bold lead: the ones that need this workspace's hosts, standard or other packs) and the section citations dropped. sync_workspace.py writes and checks them."
   ],
   "line_budget": 685930,
   "cascade": ["pythontk", "uitk", "mayatk", "blendertk", "tentacle"],
   "packs": ["principles", "python"],
+  "starter": {
+    "principles": {
+      "intro": "The principles this codebase is built on, whatever its language, one line each. A language pack spells them for one language; AGENTS.md adds the codebase's own shapes.",
+      "without": [
+        "A bridge reaches a person's session only by their hand",
+        "Export is plug-and-play; previews overlay, never replace",
+        "Session safety (hard rule)",
+        "Docs come from understanding"
+      ]
+    }
+  },
   "units": [
     {"path": "pythontk", "release": "cascade", "domain": "Core utils — DCC-agnostic, zero-dep", "packs": ["principles", "python", "docs"]},
     {"path": "uitk", "release": "cascade", "domain": "Generic Qt UI library; no DCC/app logic", "packs": ["principles", "python", "docs"]},
@@ -20,7 +32,7 @@
     {"path": "tentacle", "release": "cascade", "role": "product", "domain": "The product: the launcher, every tool's panel and Slots class", "packs": ["principles", "python", "docs"]},
     {"path": "unitytk", "release": "standalone", "domain": "Unity integration", "packs": ["principles", "python", "csharp", "docs"]},
     {"path": "server", "release": "none", "domain": "Linux infra, zero-trust secrets", "packs": ["principles", "python", "docs"]},
-    {"path": "m3trik", "release": "none", "domain": "PowerShell DevOps, release automation", "packs": ["principles", "python", "docs"]},
+    {"path": "m3trik", "release": "none", "domain": "Standards, agent tooling, releases", "packs": ["principles", "python", "docs"]},
     {"path": "m3trik/scripts", "release": "none", "domain": "Python maintenance scripts"},
     {"path": "comfyui", "release": "none", "domain": "ComfyUI custom nodes", "packs": ["principles", "python", "docs"]},
     {"path": "extapps", "release": "standalone", "role": "product", "domain": "Standalone apps: each host-free app's engine, panel and Slots class", "packs": ["principles", "python", "docs"]},

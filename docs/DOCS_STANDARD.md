@@ -111,8 +111,10 @@ Each of these has appeared in a README here, and each has a fix.
 | Internal names as the explanation | "built on `HandoffBridge`, with a per-mode `Deliverer` strategy" | describe the behavior; link the class once |
 | A count that disagrees with itself | 50 panels in the intro, 49 in the table, 48 of them "shared" | state a count once, where the page lists what it counts; elsewhere round it or drop it |
 | A placeholder | `_TBD_` in a Docs column | write it, or leave the cell empty |
+| The account's name for the codebase | "every m3trik repo", "the m3trik pipeline" | "the ecosystem" or "the workspace"; `m3trik` names the account's repo, its URLs and the identifiers that carry it |
+| One word spelled two ways | "colour" in a guide whose panel says `color` | American spelling in everything a person reads; a published identifier keeps the spelling it shipped with |
 | Contributor rules in a user's doc | "consult it before renaming a public symbol" | `AGENTS.md` |
-| A plan presented beside features | a design note for an unbuilt mode, linked above the tour | the Links list, labelled as a design note |
+| A plan presented beside features | a design note for an unbuilt mode, linked above the tour | the Links list, labeled as a design note |
 | Filler voice | "seamlessly", "powerful", "robust", "just works", "a curated subset", "rounds out"; parentheses inside parentheses; a dash in every sentence | a plain statement of fact, one idea to a sentence |
 
 ### Before it ships

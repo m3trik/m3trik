@@ -1,10 +1,10 @@
 # m3trik/scripts
 
-**Role**: Repo-maintenance scripts: gates, generators, sync tools. Each script's docstring (or `-h`) is the SSoT for its behaviour; this table is the map.
+**Role**: Repo-maintenance scripts: gates, generators, sync tools. Each script's docstring (or `-h`) is the SSoT for its behavior; this table is the map.
 
 **Nav**: [← parent](../AGENTS.md) · [← root](../../AGENTS.md) · standards: [CODE_STANDARD](../docs/CODE_STANDARD.md) · [DOCS_STANDARD](../docs/DOCS_STANDARD.md) · [CONTEXT_BUDGET](../docs/CONTEXT_BUDGET.md)
 
-**Everyday**: `affected_tests.py <files> [--run]` — the tests a change reaches, run headless one package at a time (CODE_STANDARD §9). `ledger_drift.py check` — ledger entries whose named code moved.
+**Everyday**: `affected_tests.py <files> [--run]` — the tests a change reaches, run headless one package at a time (CODE_STANDARD §9). `affected_gates.py <files> [--run]` — the fast gates of this table a change reaches, side by side (the plugin's Stop hook runs both). `ledger_drift.py check` — ledger entries whose named code moved.
 
 ## Generators (fix the generator, never the output)
 
@@ -26,6 +26,7 @@
 | `check_context_budget.py` | `MEMORY.md` byte/entry caps + coverage, `AGENTS.md` sizes, broken instruction links, root dispatch ≠ `workspace.json`, Nav `Deps:` lagging pyproject | `--no-runtime` skips the live check. |
 | `check_docs.py --workspace <dir>` / `--root <pkg>` | broken relative links/anchors, orphan hand-written md, UNTRIAGED DOCMAP coverage | CHANGELOGs, vendored, `archive/`, generated exempt; `--root`: DOCMAP ledger suite. |
 | `check_english_only.py [repo…]` | a non-Latin letter or a Greek word in any repo's text/paths | Lone Greek letter = notation; generated/vendored exempt. |
+| `check_lint.py [repo…]` | a finding of the `ruff check` commands a repo's own workflows run; no ruff here, or one that is not the version they pin | `push.ps1`, per package, before it commits. The workflow is the one place a lint command is written. |
 | `check_doc_line_refs.py --root <repo>` | `.py#L<line>` refs to a missing file / out-of-range line | `--exclude <glob>` skips a doc. |
 | `check_public_hygiene.py [repo…]` | a client identifier in anything a public repo would publish; a user-home or machine path inside a `Samples~/` binary | Denylist is PRIVATE (`<workspace>/.claude/public_hygiene.txt`); never copy a pattern. |
 | `check_temp_artifacts.py` | production temp outside `ptk.TempArtifacts` (`mkstemp`, `mkdtemp`, a kept `NamedTemporaryFile`, `gettempdir()`, `TEMP`); stale allowlist entries; stray package files | Self-cleaning forms and tests pass. §10. |
@@ -39,9 +40,9 @@
 | `sync_scene_records.py [--check]` | `ptk.SceneRecords` vs doc table, Unity channels + versions, both PRODUCERS; emits `records.js`, `*.g.cs` | |
 | `sync_operation_contract.py [--check]` | drift between pythontk's operation payloads and unitytk's core `*.g.cs` | |
 | `sync_unity_contracts.py [--check]` | drift between unitytk's own declarations (the sheet plan, the sheet settings) and their C# readers, or pythontk defaults (`EffectRecipe`, the emission states) and their C# constants | In the Unity package. |
-| `sync_unity_icons.py [--check]` | drift between `uitk/uitk/icons/*.svg` and unitytk's `Kernel/Editor/Icons` copies (white icon colour, `.meta` GUIDs, removed icons) | In the Unity package. |
+| `sync_unity_icons.py [--check]` | drift between `uitk/uitk/icons/*.svg` and unitytk's `Kernel/Editor/Icons` copies (white icon color, `.meta` GUIDs, removed icons) | In the Unity package. |
 | `sync_job_queue.py [--check]` | drift between pythontk's `JobQueue` layout and extapps' Unity Scripts `QueueLayout.g.cs` | |
-| `sync_workspace.py [--check]` | `../workspace.json` vs the Dispatch table, CI loops, charters; the workspace root's files vs their build from `../agents/workspace.md`; instruction tree + packs; `operations.json`; the stated dependency chain; the `m3trik` distribution's package set | §0. Builds the root; a lone clone writes nothing outside itself. |
+| `sync_workspace.py [--check]` | `../workspace.json` vs the Dispatch table, CI loops, charters; the workspace root's files vs their build from `../agents/workspace.md`; instruction tree + packs; a row of CODE_STANDARD §16 per pack rule; pythontk's starter set vs the packs; `operations.json`; the stated dependency chain; the `m3trik` distribution's package set | §0. Builds the root; a lone clone writes nothing outside itself. |
 | `sync_github_about.py [--check]` / `--apply` | a repo's GitHub About (description, topics, PyPI homepage) vs its pyproject | `--apply` needs a `gh` login. |
 | `check_layers.py [--check]` / `--update` | undeclared ecosystem import; import up `[tool.m3trik.layers]`; a product or `roles`-forbidden import; an asmdef reference against its `csharp` order (C# without it fails); a name above it or in `[tool.m3trik.names] forbid` | Baselined. |
 | `check_csharp.py [--check]` / `--update` | editor code bypassing the `kernel` (`Undo`, progress bars, `Debug.Log`); an assembly with no `Prior art:`; a `*.g.cs` its generator did not write | `*.g.cs`: strict. |

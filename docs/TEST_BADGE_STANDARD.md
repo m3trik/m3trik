@@ -22,7 +22,7 @@ non-comparable, which is exactly how `server` came to advertise "5 Passing" for 
 |:--|:--|
 | **passed** | Individual test cases that ran and passed. `testsRun - failures - errors - skipped`. |
 | **failed** | `failures + errors`. |
-| **skipped** | Excluded from `passed`, and never turns a passing run a worse colour — an all-green run with environment-gated skips still reads green. (If *everything* skipped, `passed` and `failed` are both 0, which lands in "nothing ran" below — correctly, since nothing did.) |
+| **skipped** | Excluded from `passed`, and never turns a passing run a worse color — an all-green run with environment-gated skips still reads green. (If *everything* skipped, `passed` and `failed` are both 0, which lands in "nothing ran" below — correctly, since nothing did.) |
 
 ## Badge format
 
@@ -30,7 +30,7 @@ non-comparable, which is exactly how `server` came to advertise "5 Passing" for 
 [![Tests](https://img.shields.io/badge/Tests-<message>-<color>.svg)](<path-to-test-dir>)
 ```
 
-| Run | Message | Colour |
+| Run | Message | Color |
 |:--|:--|:--|
 | No failures | `N passed` | `brightgreen` |
 | Some of each | `N passed, M failed` | `orange` |
@@ -68,7 +68,7 @@ shell alike) tests this case first.
 
 `ptk.StatusBadge` ([`pythontk/core_utils/status_badge.py`](../../pythontk/pythontk/core_utils/status_badge.py))
 is the single source of truth. Every Python runner calls it; none of them re-derive the
-wording, colours, escaping or insert position:
+wording, colors, escaping or insert position:
 
 ```python
 from pythontk.core_utils.status_badge import StatusBadge

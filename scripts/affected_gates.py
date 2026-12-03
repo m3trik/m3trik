@@ -1,0 +1,234 @@
+#!/usr/bin/python
+# coding=utf-8
+"""Which static gates does a change reach? Select them -- and run them.
+
+CI runs every gate on each push to main, long after the edit that broke one.
+This picks the fast ones a change can break and runs them in the turn that made
+it: the plugin's Stop hook calls it beside ``affected_tests.py`` (the tests a
+change reaches), and it is the same command by hand.
+
+    affected_gates.py <files>          the plan: one row per gate the files reach
+    affected_gates.py <files> --run    run them side by side; exit 1 when one fails
+
+A gate is one row of :data:`GATES`: a script the gates table in ``AGENTS.md``
+already names, the changed paths that reach it, and what its run is narrowed to
+(the ecosystem packages the change touched, the repos it touched, or nothing).
+So this adds no check, only an earlier run of one. A row belongs here when its
+script answers in a few seconds; the slow ones stay with CI and the release (the
+twins' written-once scan, public hygiene, the API surface).
+
+A pattern is ``fnmatch`` against the workspace-relative path; one that names no
+folder is matched against the file's name alone, wherever the file is.
+"""
+import argparse
+import fnmatch
+import json
+import os
+import posixpath
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import List, Optional, Sequence, Tuple
+
+SCRIPTS = Path(__file__).resolve().parent
+WORKSPACE = SCRIPTS.parents[1]
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import sync_workspace as sync  # noqa: E402  (the ecosystem set is declared once, there)
+
+#: The last lines of a failing gate's output the report carries.
+TAIL = 25
+#: Seconds one gate may take before it is stopped and reported as failed.
+TIMEOUT = 45
+
+
+@dataclass(frozen=True)
+class Gate:
+    """One static check and the changes that reach it."""
+
+    name: str
+    #: The gate's file, beside this one.
+    script: str
+    #: ``fnmatch`` patterns over workspace-relative paths (see the module docstring).
+    patterns: Tuple[str, ...]
+    #: Arguments every run gets; ``{workspace}`` is the workspace root.
+    args: Tuple[str, ...] = ()
+    #: What the run is narrowed to, appended to *args*: ``"package"`` (the touched
+    #: ecosystem packages), ``"repo"`` (the touched repos) or nothing. A narrowed
+    #: gate whose change touched none is not run.
+    scope: str = ""
+
+
+#: The sources every runtime's generated copy is built from, and the copies.
+_CONTRACTS = ("pythontk/*.py", "unitytk/*", "*.g.cs", "records.js")
+
+GATES: Tuple[Gate, ...] = (
+    Gate("layers", "check_layers.py", ("*",), ("--check",), scope="package"),
+    Gate("saved names", "check_saved_names.py", ("*.ui", "*.py"), scope="package"),
+    Gate("english", "check_english_only.py", ("*",), scope="repo"),
+    Gate("docs", "check_docs.py", ("*.md",), ("--workspace", "{workspace}")),
+    Gate(
+        "workspace",
+        "sync_workspace.py",
+        (
+            "AGENTS.md", "CLAUDE.md", ".agents/*", "*/.agents/*", "*/.claude/rules/*", "m3trik/agents/*",
+            "m3trik/workspace.json", "m3trik/docs/CODE_STANDARD.md", "operations.py", "operations.json",
+            "pyproject.toml", "*/.github/workflows/*", "*/agent_instructions/starter/*",
+        ),
+        ("--check",),
+    ),
+    Gate("csharp", "check_csharp.py", ("*.cs", "*.asmdef"), ("--check",)),
+    Gate("ui spacers", "check_ui_spacers.py", ("*.ui",)),
+    Gate("scene records", "sync_scene_records.py", _CONTRACTS, ("--check",)),
+    Gate("operation contract", "sync_operation_contract.py", _CONTRACTS, ("--check",)),
+    Gate("unity contracts", "sync_unity_contracts.py", _CONTRACTS, ("--check",)),
+    Gate("job queue", "sync_job_queue.py", ("job_queue.py", "QueueLayout.g.cs"), ("--check",)),
+    Gate("rpc core", "sync_rpc_core.py", ("pythontk/pythontk/net_utils/rpc/plugin_core.py", "_rpc_core.py"), ("--check",)),
+    Gate(
+        "shadow shaders",
+        "sync_shadow_shaders.py",
+        ("shadow_horizon.glsl", "shadow_rig.js", "ShadowPlaneHorizon.hlsl"),
+        ("--check",),
+    ),
+    Gate("shared bat", "sync_shared_bat.py", ("package-manager.bat",), ("--check",)),
+    Gate("unity icons", "sync_unity_icons.py", ("uitk/uitk/icons/*.svg", "*/Kernel/Editor/Icons/*"), ("--check",)),
+)
+
+
+def matches(path: str, pattern: str) -> bool:
+    """Whether the workspace-relative *path* is under *pattern*."""
+    subject = path if "/" in pattern else posixpath.basename(path)
+    return fnmatch.fnmatchcase(subject, pattern)
+
+
+def relative(raw: str, workspace: Path = WORKSPACE) -> Optional[str]:
+    """*raw* as a ``/``-separated path from *workspace*, or ``None`` outside it.
+    A relative path is read as the shell would (from the current directory), then
+    from the workspace; the file need not exist (a deleted file still reaches its gates)."""
+    text = str(raw).replace("\\", "/")
+    root = os.path.realpath(str(workspace))
+    candidates = [text] if os.path.isabs(text) else [os.path.join(os.getcwd(), text), os.path.join(root, text)]
+    for index, candidate in enumerate(candidates):
+        full = os.path.realpath(candidate)
+        if index == 0 and len(candidates) > 1 and not os.path.exists(full):
+            continue  # not under the current directory: read it from the workspace
+        try:
+            inside = os.path.commonpath([os.path.normcase(full), os.path.normcase(root)]) == os.path.normcase(root)
+        except ValueError:  # another drive
+            inside = False
+        if inside and os.path.normcase(full) != os.path.normcase(root):
+            return os.path.relpath(full, root).replace("\\", "/")
+    return None
+
+
+def ecosystem(workspace: Path = WORKSPACE) -> Tuple[str, ...]:
+    """The ecosystem packages *workspace* declares; none where it declares nothing."""
+    try:
+        data = json.loads((workspace / "m3trik" / "workspace.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    return sync.ecosystem_packages(data)
+
+
+def select(
+    files: Sequence[str], workspace: Path = WORKSPACE, gates: Sequence[Gate] = GATES
+) -> List[Tuple[Gate, List[str]]]:
+    """Each gate *files* reach, with the arguments its run gets, in table order."""
+    paths = [path for path in (relative(raw, workspace) for raw in files) if path]
+    packages = ecosystem(workspace)
+    selected = []
+    for gate in gates:
+        reached = [path for path in paths if any(matches(path, pattern) for pattern in gate.patterns)]
+        if not reached:
+            continue
+        argv = [arg.replace("{workspace}", str(workspace)) for arg in gate.args]
+        if gate.scope:
+            heads = sorted({path.split("/", 1)[0] for path in reached if "/" in path})
+            if gate.scope == "package":
+                narrowed = [head for head in heads if head in packages]
+            else:
+                narrowed = [head for head in heads if (workspace / head / ".git").exists()]
+            if not narrowed:
+                continue
+            argv += narrowed
+        selected.append((gate, argv))
+    return selected
+
+
+def _display(gate: Gate, argv: Sequence[str], workspace: Path, scripts: Path) -> str:
+    script = os.path.relpath(str(scripts / gate.script), str(workspace)).replace("\\", "/")
+    return " ".join(["python", script, *argv])
+
+
+def _run_one(gate: Gate, argv: Sequence[str], workspace: Path, scripts: Path, timeout: float) -> Tuple[Optional[int], str]:
+    """``(exit code, output)`` of one gate; ``(None, "")`` when it outlasts *timeout*."""
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    command = [sys.executable, str(scripts / gate.script), *argv]
+    try:
+        done = subprocess.run(
+            command, cwd=str(workspace), env=env, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return None, ""
+    except OSError as error:
+        return 127, str(error)
+    return done.returncode, done.stdout.decode("utf-8", "replace")
+
+
+def run(
+    selected: Sequence[Tuple[Gate, List[str]]],
+    workspace: Path = WORKSPACE,
+    scripts: Path = SCRIPTS,
+    timeout: float = TIMEOUT,
+) -> int:
+    """Run *selected* side by side (each only reads); print what failed, then one
+    summary line. 0 when every gate passed."""
+    with ThreadPoolExecutor(max_workers=max(1, len(selected))) as pool:
+        results = list(pool.map(lambda row: _run_one(row[0], row[1], workspace, scripts, timeout), selected))
+    failed = []
+    for (gate, argv), (code, output) in zip(selected, results):
+        if code == 0:
+            continue
+        failed.append(gate.name)
+        why = f"no answer in {timeout:g}s" if code is None else f"exit {code}"
+        print(f"--- {gate.name}: FAILED ({why}): {_display(gate, argv, workspace, scripts)}")
+        for line in output.rstrip().splitlines()[-TAIL:]:
+            print("    " + line)
+    if failed:
+        print(f"=== affected gates: FAILED: {', '.join(failed)} ===")
+        return 1
+    print(f"=== affected gates: all passed ({', '.join(gate.name for gate, _ in selected)}) ===")
+    return 0
+
+
+def main(
+    argv: Optional[Sequence[str]] = None,
+    workspace: Path = WORKSPACE,
+    gates: Sequence[Gate] = GATES,
+    scripts: Path = SCRIPTS,
+) -> int:
+    parser = argparse.ArgumentParser(description="The static gates a change reaches; --run runs them.")
+    parser.add_argument("files", nargs="*", help="the changed files (relative or absolute)")
+    parser.add_argument("--run", action="store_true", help="run the gates (default: print the plan)")
+    parser.add_argument("--timeout", type=float, default=TIMEOUT, help="seconds one gate may take (default: %(default)s)")
+    options = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")  # a gate's output may hold what the console cannot print
+
+    selected = select(options.files, workspace, gates)
+    if not selected:
+        print("No gate reaches these changes.")
+        return 0
+    if options.run:
+        return run(selected, workspace, scripts, options.timeout)
+    for gate, args in selected:
+        print(f"{gate.name}: {_display(gate, args, workspace, scripts)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

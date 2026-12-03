@@ -104,7 +104,7 @@ numbers (they drift), or its claim that a sibling fix "already landed".
   symptom with a wrong cause - which then makes its prescribed fix wrong too.
 - When an entry says a defect is discarded/dropped/ignored, force the condition
   explicitly (a DG re-evaluation, a reload, a recompute). A transient cache can make
-  broken behaviour read as correct, and correct behaviour read as broken.
+  broken behavior read as correct, and correct behavior read as broken.
 
 Emit exactly one verdict, with the measurement that supports it:
 
@@ -185,7 +185,7 @@ approval before writing code.
 - **Session safety.** Never attach to a Maya/Blender/Painter a person opened. Launch a
   fresh instance first; reuse only one this tooling launched and still owns while no other run uses it, with changed
   code reloaded. Waiting minutes beats losing hours of unsaved work.
-- **Never guess a `decision` entry.** Public-API contracts, product behaviour and
+- **Never guess a `decision` entry.** Public-API contracts, product behavior and
   business judgement are the maintainer's. Present the options with a recommendation.
 - **Report failures honestly.** If a suite fails, say so with the output. A test that
   passed before your change and fails after is yours until proven otherwise - diff

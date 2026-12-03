@@ -167,7 +167,7 @@ Edit its pack in [`m3trik/agents/packs/`](../agents/packs/) (a rule every repo s
 | an `ops` server is not connected | run `uv run --no-project python -m pythontk ops list` from the workspace root: its error names what is missing (uv, the `.venv`, a package in it) |
 | an operation is missing | its package is not installed in the `.venv`, or `ops list` printed a warning naming the provider that failed to load |
 | `nothing runs 'maya' operations here` | the host's library (mayatk, blendertk) is not installed in the Python that ran it |
-| `cannot start this session's maya instance` | the error names why (no Maya found, a licence); the instance's own output is `instance.log` in `%TEMP%\ptk\ops_session\ops_session_<host>_<session>` |
+| `cannot start this session's maya instance` | the error names why (no Maya found, a license); the instance's own output is `instance.log` in `%TEMP%\ptk\ops_session\ops_session_<host>_<session>` |
 | `... imports as an empty namespace here` | a repo folder hides its package: install it with `editable_mode=compat` ([Set up](#set-up), step 1), or put that folder on `PYTHONPATH` |
 | an agent or `/backlog` listed twice, or a hook running twice | the copies the plugin replaced are still in the workspace: delete `.claude/agents`, `.claude/skills` and `.claude/hooks`, and any `hooks` block in `.claude/settings.json` |
 
@@ -205,9 +205,9 @@ The three layers are principles (packs, shared), spellings (one pack per languag
 
 ### Keeping it in line
 
-[`m3trik/workspace.json`](../workspace.json) declares each unit's packs (and the root's). [`sync_workspace.py`](../scripts/sync_workspace.py) applies the declaration through `AgentInstructions.sync` (moving a `CLAUDE.md`'s rules into `AGENTS.md`, writing stubs, vendoring packs, the pointer block, the hook) and `--check` holds it: stubs, packs against their source, pointer blocks, hooks, `§N` citations against [CODE_STANDARD](CODE_STANDARD.md), dated lines, and every package's `operations.json` against its declarations. To change a shared rule, edit its pack in `m3trik/agents/packs/`, then run `python m3trik/scripts/sync_workspace.py`.
+[`m3trik/workspace.json`](../workspace.json) declares each unit's packs (and the root's). [`sync_workspace.py`](../scripts/sync_workspace.py) applies the declaration through `AgentInstructions.sync` (moving a `CLAUDE.md`'s rules into `AGENTS.md`, writing stubs, vendoring packs, the pointer block, the hook) and `--check` holds it: stubs, packs against their source, pointer blocks, hooks, `§N` citations against [CODE_STANDARD](CODE_STANDARD.md), dated lines, a row of CODE_STANDARD's section 16 for every pack rule (the check or the review that holds it), the starter set pythontk ships against the packs it is generated from, and every package's `operations.json` against its declarations. To change a shared rule, edit its pack in `m3trik/agents/packs/`, then run `python m3trik/scripts/sync_workspace.py`.
 
-Every instruction file is a source or a render. The workspace root is not a repository, so it holds only renders: its `AGENTS.md` is [`m3trik/agents/workspace.md`](../agents/workspace.md) with each link re-based (the source's links are valid where it sits, its Dispatch table rewritten from the manifest), its stub and packs written by the same sync. `--check` builds the root in a temporary folder and checks that build, so CI holds the workspace's rules with no root to read; where a root exists, it must be the build. The write copies that build over the root's own files (`AGENTS.md`, the stub, the packs) and touches nothing else: no other folder is walked, and an `AGENTS.md` there that is another project's stops it, never overwritten. A folder is the workspace when the cascade's first package is checked out beside this repo; a lone clone of `m3trik` writes nothing outside itself and treats no neighbouring folder as a unit.
+Every instruction file is a source or a render. The workspace root is not a repository, so it holds only renders: its `AGENTS.md` is [`m3trik/agents/workspace.md`](../agents/workspace.md) with each link re-based (the source's links are valid where it sits, its Dispatch table rewritten from the manifest), its stub and packs written by the same sync. `--check` builds the root in a temporary folder and checks that build, so CI holds the workspace's rules with no root to read; where a root exists, it must be the build. The write copies that build over the root's own files (`AGENTS.md`, the stub, the packs) and touches nothing else: no other folder is walked, and an `AGENTS.md` there that is another project's stops it, never overwritten. A folder is the workspace when the cascade's first package is checked out beside this repo; a lone clone of `m3trik` writes nothing outside itself and treats no neighboring folder as a unit.
 
 The same engine is a set of operations any codebase can use:
 
@@ -217,7 +217,12 @@ python -m pythontk ops run instructions.sync root=. source=PACKS packs='["princi
 python -m pythontk ops apply instructions.sync root=. source=PACKS packs='["principles"]' # write it
 python -m pythontk ops run instructions.measure root=. touched='["pkg/mod.py"]'          # what loads
 python -m pythontk ops run instructions.duplicates root=.        # rules written more than once
+python -m pythontk ops run instructions.coverage standard=STANDARD.md source=PACKS      # what holds each rule
+python -m pythontk ops run instructions.section standard=STANDARD.md number=9           # one section, not the document
+python -m pythontk ops apply instructions.init root=.            # a codebase with no packs: start its tree
 ```
+
+`instructions.init` starts a codebase that takes no packs from the starter set pythontk ships: this workspace's principles pack without the rules that need its hosts, its standard or its other packs, and without the section citations. [`workspace.json`](../workspace.json) declares that rule (`starter`), and `sync_workspace.py` writes the set and checks it, so it is never edited by hand. The copies `init` vendors are that codebase's own to edit, and a second run changes nothing.
 
 ## Operations
 

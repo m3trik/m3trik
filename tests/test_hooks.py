@@ -61,7 +61,7 @@ class _HookCase(unittest.TestCase):
 class TestHooksJson(unittest.TestCase):
     def test_every_event_runs_the_script_with_no_shell(self):
         config = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-        self.assertEqual(set(config), {"SessionStart", "PostToolUse", "Stop"})
+        self.assertEqual(set(config), {"SessionStart", "PreToolUse", "PostToolUse", "Stop"})
         for event, groups in config.items():
             for hook in (h for g in groups for h in g["hooks"]):
                 with self.subTest(event=event):
@@ -72,6 +72,12 @@ class TestHooksJson(unittest.TestCase):
         (stop,) = config["Stop"][0]["hooks"]
         budget = int(stop["args"][stop["args"].index("--budget") + 1])
         self.assertLess(budget, stop["timeout"], "a hook that times out has its output discarded: the gates end first")
+        (guard,) = config["PreToolUse"]
+        self.assertNotIn("async", guard["hooks"][0], "a guard answers before the tool call runs")
+        for tool in ("Bash", "PowerShell", "mcp__plugin_m3trik_ops-apply__python_exec"):
+            self.assertRegex(tool, f"^(?:{guard['matcher']})$")
+        for tool in ("Edit", "Write", "Read"):
+            self.assertNotRegex(tool, f"^(?:{guard['matcher']})$", "a file is not run by being written")
 
 
 class TestSessionStart(_HookCase):
@@ -415,6 +421,93 @@ class TestGates(_HookCase):
         found = [entry["changed"] for entry in self.log() if entry["event"] == "critique"]
         self.assertEqual(found, [True, False])
 
+    # -- the static gates a change reaches (affected_gates.py) ---------------------
+    FAILING_GATE = """
+        print("--- docs: FAILED (exit 1): python m3trik/scripts/check_docs.py --workspace .")
+        print("    docs/guide.md: broken link to missing.md")
+        print("=== affected gates: FAILED: docs ===")
+        sys.exit(1)
+    """
+
+    def gate_selector(self, body: str = 'print("=== affected gates: all passed (docs) ===")'):
+        """A stand-in for affected_gates.py: it notes its call, then runs *body*."""
+        folder = self.project / "m3trik" / "scripts"
+        folder.mkdir(parents=True, exist_ok=True)
+        text = "import sys\nopen('gate_calls.txt', 'a').write(' '.join(sys.argv[1:]) + '\\n')\n" + textwrap.dedent(body)
+        (folder / "affected_gates.py").write_text(text, encoding="utf-8")
+        (self.project / "gate_calls.txt").unlink(missing_ok=True)
+
+    def gate_calls(self) -> list:
+        path = self.project / "gate_calls.txt"
+        return path.read_text().splitlines() if path.is_file() else []
+
+    def doc(self, name: str = "docs/guide.md"):
+        path = self.project / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("text\n", encoding="utf-8")
+        self.edit(str(path))
+
+    def test_a_docs_turn_whose_gates_pass_still_asks_nothing(self):
+        self.gate_selector()
+        self.doc()
+        self.assertEqual(self.stop(), "")
+        (call,) = self.gate_calls()
+        self.assertTrue(call.startswith("docs/guide.md --run"), call)
+        entry = self.log()[-1]
+        self.assertEqual((entry["asked"], entry["gates"], entry["tests"]), (False, "passed", "docs"))
+
+    def test_a_docs_turn_with_a_failing_gate_is_asked_to_fix_only_that(self):
+        self.gate_selector(self.FAILING_GATE)
+        self.doc()
+        line = self.stop()
+        self.assertIn("static gates FAILED", line)
+        self.assertIn("broken link to missing.md", line)
+        self.assertIn("python m3trik/scripts/affected_gates.py docs/guide.md --run", line)
+        self.assertNotIn("affected_tests.py", line, "documents have no tests to run")
+        entry = self.log()[-1]
+        self.assertEqual((entry["asked"], entry["gates"], entry["tests"]), (True, "failed", "docs"))
+
+    def test_a_failing_gate_leads_the_ask_of_a_code_turn(self):
+        self.selector(run='print("=== affected tests: all passed ===")')
+        self.gate_selector(self.FAILING_GATE)
+        self.code()
+        line = self.stop()
+        self.assertIn("static gates FAILED", line)
+        self.assertLess(line.index("static gates FAILED"), line.index("affected tests"))
+        self.assertIn("python m3trik/scripts/affected_gates.py pkg/a.py --run", line)
+        self.assertEqual(self.calls(), ["pkg/a.py --no-gui", "pkg/a.py --run --no-gui"], "the tests still run")
+        self.assertEqual(self.log()[-1]["gates"], "failed")
+
+    def test_passing_gates_are_settled_and_the_ask_says_so(self):
+        self.selector(run='print("=== affected tests: all passed ===")')
+        self.gate_selector()
+        self.code()
+        line = self.stop()
+        self.assertIn("static gates they reach passed", line)
+        self.assertNotIn("affected_gates.py", line, "nothing to run again")
+        self.assertEqual(self.log()[-1]["gates"], "passed")
+
+    def test_gates_the_hook_could_not_judge_are_handed_back(self):
+        cases = {
+            "error": ("sys.exit(3)", 30),
+            "timeout": ("import time\ntime.sleep(60)", 6),
+        }
+        for verdict, (body, budget) in cases.items():
+            with self.subTest(verdict=verdict):
+                self.gate_selector(body)
+                self.code()
+                line = self.stop(budget=budget)
+                self.assertIn("python m3trik/scripts/affected_gates.py pkg/a.py --run", line)
+                self.assertNotIn("static gates FAILED", line)
+                self.assertEqual(self.log()[-1]["gates"], verdict)
+
+    def test_a_change_no_gate_reaches_says_nothing_of_gates(self):
+        self.gate_selector('print("No gate reaches these changes.")')
+        self.code()
+        line = self.stop()
+        self.assertNotIn("static gates", line)
+        self.assertEqual(self.log()[-1]["gates"], "none")
+
 
 class TestStopping(unittest.TestCase):
     def setUp(self):
@@ -444,6 +537,25 @@ class TestStopping(unittest.TestCase):
     def test_the_change_of_a_file_costs_nothing_past_its_deadline(self):
         with tempfile.TemporaryDirectory() as folder:
             self.assertEqual(self.hooks._change(Path(folder), "pkg/a.py", time.monotonic() - 1), ("pkg/a.py", 0))
+
+    def test_the_gates_get_the_hooks_own_limit_and_tell_each_gate_a_shorter_one(self):
+        calls = []
+
+        def run(command, cwd, timeout):
+            calls.append((command, timeout))
+            return 0, "=== affected gates: all passed (docs) ==="
+
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "m3trik" / "scripts" / "affected_gates.py"
+            script.parent.mkdir(parents=True)
+            script.write_text("", encoding="utf-8")
+            self.assertEqual(self.hooks._gates(Path(folder), ["docs/a.md"], 600, run=run), ("passed", ""))
+            self.assertEqual(self.hooks._gates(Path(folder), [], 600, run=run), ("skipped", ""))
+            self.assertEqual(self.hooks._gates(Path(folder), ["docs/a.md"], 1, run=run), ("timeout", ""))
+        ((command, wait),) = calls
+        self.assertEqual(wait, self.hooks.GATE_WAIT)
+        each = float(command[command.index("--timeout") + 1])
+        self.assertLess(each, wait, "a slow gate is named by the selector before the hook stops the whole run")
 
 
 class TestLint(unittest.TestCase):
@@ -491,6 +603,130 @@ class TestLint(unittest.TestCase):
         ask = self.hooks._ask("pkg/a.py (+1 -0)", "pkg/a.py", "", "passed", "", ["pkg/a.py:3:5: F821 Undefined name `y`"])
         self.assertIn("F821 Undefined name", ask)
         self.assertLess(ask.index("F821"), ask.index("do not rerun"))
+
+
+class TestGuard(_HookCase):
+    """PreToolUse: a command that would reach an application session a person may have
+    open is put to that person (session safety), and nothing else is slowed or asked."""
+
+    def setUp(self):
+        super().setUp()
+        self.hooks = _load()
+
+    def verdict(self, text: str, processes=()):
+        table = dict(processes)
+        return self.hooks._guard(text, lambda: table)
+
+    def assertAsks(self, text: str, processes=(), about: str = "session safety"):
+        reason = self.verdict(text, processes)
+        self.assertIsNotNone(reason, text)
+        self.assertIn(about.lower(), reason.lower())
+
+    def test_ending_an_application_by_name_is_put_to_the_person(self):
+        for command in (
+            "taskkill /F /IM maya.exe",
+            "taskkill /IM blender.exe /T /F",
+            "cd repo && taskkill /IM mayapy.exe /F",
+            "Stop-Process -Name maya -Force",
+            "Get-Process maya | Stop-Process",
+            "Get-Process -Name 'Unity' | ForEach-Object { $_.Kill() }",
+            "pkill -f blender",
+            "killall maya.bin",
+            'powershell -Command "Stop-Process -Name maya"',
+            "python -c \"import os; os.system('taskkill /IM maya.exe /F')\"",
+            "wmic process where \"name='maya.exe'\" delete",
+            "python - <<'EOF'\nimport subprocess\nsubprocess.run(['taskkill', '/F', '/IM', 'Unity.exe'])\nEOF",
+        ):
+            with self.subTest(command=command):
+                self.assertAsks(command)
+
+    def test_ending_a_process_by_its_id_asks_only_when_it_is_an_application(self):
+        processes = [(4321, "maya.exe"), (99, "python.exe"), (7, "Adobe Substance 3D Painter.exe")]
+        self.assertAsks("taskkill /PID 4321 /F", processes, about="4321")
+        self.assertAsks("Stop-Process -Id 99, 4321", processes, about="maya.exe")
+        self.assertAsks("kill -9 7", processes, about="Painter")
+        self.assertAsks("python -c \"import os, signal; os.kill(4321, signal.SIGTERM)\"", processes, about="maya.exe")
+        self.assertIsNone(self.verdict("taskkill /T /F /PID 99", processes), "the runner's own tree")
+        self.assertIsNone(self.verdict("kill 12345", processes), "no longer running")
+
+    def test_an_id_that_cannot_be_looked_up_is_put_to_the_person(self):
+        reason = self.hooks._guard("taskkill /PID 4321 /F", lambda: None)
+        self.assertIn("could not be read", reason)
+
+    def test_reading_or_writing_about_a_kill_is_not_one(self):
+        for command in (
+            'grep -rn "taskkill /IM maya.exe" mayatk/',
+            'rg "Stop-Process -Name maya" .',
+            'git commit -m "never taskkill /IM maya.exe; ever"',
+            'echo "taskkill /IM maya.exe"',
+            "git log --grep kill mayatk",
+            "python mayatk/tests/run_tests.py --reuse",
+            "cat > note.txt <<'EOF'\ntaskkill /IM maya.exe\nEOF",
+            "python m3trik/scripts/affected_tests.py mayatk/mayatk/core_utils/_core_utils.py --run",
+            "Get-Process maya | Select-Object Id, MainWindowTitle",
+            "tasklist /FI \"IMAGENAME eq maya.exe\"",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command))
+
+    def test_other_processes_may_be_ended(self):
+        for command in ("taskkill /IM python.exe /F", "pkill -f run_tests.py", "Stop-Process -Name node", "kill %1"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command))
+
+    def test_attaching_to_a_session_is_put_to_the_person(self):
+        self.assertAsks('python -c "import mayatk as mtk; mtk.MayaConnection.get_instance().connect(force_new_instance=False)"')
+        self.assertAsks("python - <<'EOF'\nfrom mayatk import MayaConnection\nconn = MayaConnection.get_instance()\nconn.connect(launch=False)\nEOF")
+        self.assertIsNone(self.verdict('grep -rn "force_new_instance=False" mayatk/'))
+        self.assertIsNone(self.verdict('python -c "app.start(launch=False)"'), "another API's launch flag")
+
+    def test_real_input_is_put_to_the_person_only_while_an_application_is_open(self):
+        command = 'python -c "import pyautogui; pyautogui.click(10, 10)"'
+        self.assertIsNone(self.verdict(command, [(99, "python.exe"), (5, "mayapy.exe")]), "nothing with a window is open")
+        self.assertAsks(command, [(4321, "maya.exe")], about="maya.exe")
+        self.assertAsks("[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')", [(8, "blender.exe")], about="blender.exe")
+        self.assertIsNone(self.verdict('grep -rn "pyautogui" .', [(4321, "maya.exe")]))
+
+    def test_a_command_with_nothing_to_guard_never_reads_the_process_list(self):
+        def never():
+            raise AssertionError("no lookup for an ordinary command")
+
+        for command in ("git status", "python -m pytest tests -q", "ls -la", "taskkill /IM python.exe /F"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.hooks._guard(command, never))
+
+    def test_the_hook_asks_in_the_shape_claude_code_reads(self):
+        out = self.hook("guard", {"tool_name": "Bash", "tool_input": {"command": "taskkill /F /IM maya.exe"}, "session_id": "s1"})
+        decision = out["hookSpecificOutput"]
+        self.assertEqual((decision["hookEventName"], decision["permissionDecision"]), ("PreToolUse", "ask"))
+        self.assertIn("maya", decision["permissionDecisionReason"].lower())
+        self.assertEqual(self.hook("guard", {"tool_name": "Bash", "tool_input": {"command": "git status"}}), {})
+        code = "import os\nos.system('taskkill /IM maya.exe')"
+        out = self.hook("guard", {"tool_name": "mcp__x__python_exec", "tool_input": {"code": code}})
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask", "code handed to an exec tool is read the same way")
+        log = (self.data / "critique" / "log.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([json.loads(line)["event"] for line in log], ["guard", "guard"])
+
+    def test_where_nobody_is_asked_the_call_is_refused(self):
+        # Claude Code's docs do not say a hook's "ask" is still put to anyone once prompts are
+        # switched off, and the rule is a hard one: there the guard refuses, with the reason
+        # going to the agent (a run nobody can answer already denies an "ask" by itself).
+        payload = {"tool_name": "Bash", "tool_input": {"command": "taskkill /F /IM maya.exe"}, "permission_mode": "bypassPermissions"}
+        decision = self.hook("guard", payload)["hookSpecificOutput"]
+        self.assertEqual(decision["permissionDecision"], "deny")
+        self.assertIn("maya", decision["permissionDecisionReason"].lower())
+        self.assertIn("nobody is asked", decision["permissionDecisionReason"].lower())
+        for mode in ("default", "acceptEdits", "plan", "auto", ""):
+            with self.subTest(mode=mode):
+                asked = self.hook("guard", dict(payload, permission_mode=mode))["hookSpecificOutput"]
+                self.assertEqual(asked["permissionDecision"], "ask")
+        self.assertEqual(self.hook("guard", {"tool_name": "Bash", "tool_input": {"command": "git status"}, "permission_mode": "bypassPermissions"}), {})
+
+    def test_the_process_list_names_this_process(self):
+        table = self.hooks._processes()
+        self.assertIsNotNone(table)
+        self.assertIn(os.getpid(), table)
+        self.assertIn("python", table[os.getpid()].lower())
 
 
 if __name__ == "__main__":

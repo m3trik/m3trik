@@ -57,6 +57,11 @@ class _HookCase(unittest.TestCase):
     def marker(self, session: str = "s1") -> Path:
         return self.data / "critique" / f"{session}.txt"
 
+    def log(self) -> list:
+        """The decision log's records, oldest first."""
+        path = self.data / "critique" / "log.jsonl"
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
+
 
 class TestHooksJson(unittest.TestCase):
     def test_every_event_runs_the_script_with_no_shell(self):
@@ -216,9 +221,46 @@ class TestCritique(_HookCase):
 
     def test_a_turn_waiting_on_background_work_keeps_its_marker(self):
         self.edit(str(self.project / "pkg" / "a.py"))
-        busy = {"session_id": "s1", "background_tasks": [{"id": "t1", "status": "running"}]}
+        busy = {"session_id": "s1", "background_tasks": [{"id": "t1", "type": "shell", "status": "running"}]}
         self.assertEqual(self.context("stop", busy), "")
+        waits = [(r["event"], r["session"], r["tasks"]) for r in self.log()]
+        self.assertEqual(waits, [("waiting", "s1", ["shell:running"])], "a check put off says so, and names no command")
         self.assertIn("pkg/a.py", self.context("stop", {"session_id": "s1"}))
+
+    def test_a_task_puts_the_check_off_once_so_one_that_never_ends_cannot_silence_it(self):
+        """Any entry in flight put the check off, and nothing recorded it: a session
+        with one that lasts its whole life (a watch, a monitor, a server) was never
+        checked. Thirteen sessions held markers no Stop had read."""
+        watch = {"id": "w1", "type": "monitor", "status": "running"}
+        watching = {"session_id": "s1", "background_tasks": [watch]}
+        self.edit(str(self.project / "pkg" / "a.py"))
+        self.assertEqual(self.context("stop", watching), "")
+        self.assertIn("pkg/a.py", self.context("stop", watching), "still in flight at the next stop: nothing this turn waits on")
+        self.assertEqual(self.log()[-1]["in_flight"], ["monitor:running"], "the check that ran says what was in flight")
+        self.edit(str(self.project / "pkg" / "b.py"))
+        self.assertIn("pkg/b.py", self.context("stop", watching), "the watch had its wait: later changes are checked at once")
+        self.edit(str(self.project / "pkg" / "c.py"))
+        suite = {"id": "t2", "type": "shell", "status": "running"}
+        both = {"session_id": "s1", "background_tasks": [watch, suite]}
+        self.assertEqual(self.context("stop", both), "", "a job started since earns its own wait")
+        self.assertIn("pkg/c.py", self.context("stop", both))
+
+    def test_an_entry_of_any_shape_puts_the_check_off_once(self):
+        # The payload is the harness's: an entry with no id or type, or one that is no object.
+        for number, entry in enumerate(({"status": "running"}, "t9", None)):
+            session = f"s{number}"
+            with self.subTest(entry=entry):
+                busy = {"session_id": session, "background_tasks": [entry]}
+                self.edit(str(self.project / "pkg" / "a.py"), session=session)
+                self.assertEqual(self.context("stop", busy), "")
+                self.assertIn("pkg/a.py", self.context("stop", busy))
+
+    def test_a_stop_with_nothing_in_flight_keeps_no_record_of_past_waits(self):
+        self.edit(str(self.project / "pkg" / "a.py"))
+        busy = {"session_id": "s1", "background_tasks": [{"id": "t1", "type": "shell", "status": "running"}]}
+        self.context("stop", busy)
+        self.context("stop", {"session_id": "s1"})
+        self.assertEqual([p.name for p in (self.data / "critique").iterdir()], ["log.jsonl"])
 
     def test_sessions_keep_their_own_markers(self):
         self.edit(str(self.project / "pkg" / "a.py"), session="one")

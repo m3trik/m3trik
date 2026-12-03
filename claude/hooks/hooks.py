@@ -17,7 +17,9 @@ layer order, saved names, links, the instruction tree, generated copies) and the
 tests itself, inside ``--budget`` seconds, so a passing run costs the model nothing and a
 failing one arrives with its output, in the turn that caused it. Only then does it ask
 for the critique, saying what the gates already settled. A turn that changed only
-documents gets their gates and no critique.
+documents gets their gates and no critique. A stop with background work in flight
+waits, so the turn that finishes the work gets the check; each task buys one wait,
+so one that lasts the session (a watch, a server) cannot silence the check.
 
 The guard holds the session-safety rule where a rule alone cannot: it reads a shell
 command (or code handed to an exec tool) for a process ended by name or by an id that
@@ -29,7 +31,8 @@ launched, so the person whose session it may be decides. A run nobody can answer
 name is not opened, and text that holds such a command as data is asked about too.
 
 Every decision is one line in ``log.jsonl`` beside the markers (files, lines, verdict,
-seconds, and whether the critique that followed changed anything): the record the
+seconds, a check put off and for which kinds of task, and whether the critique that
+followed changed anything): the record the
 thresholds of a proportional review are to be set from. A hook that outlasts its
 entry's timeout has its output discarded, so the budget ends first; an entry loaded
 before ``--budget`` existed gets ``BUDGET``, which fits its old 15 seconds.
@@ -570,13 +573,52 @@ def _budget(argv: list) -> int:
         return BUDGET
 
 
+def _tasks(data: dict) -> list:
+    """The background tasks the Stop input lists as in flight, each as ``(key, label)``:
+    its id (else its type), and ``type:status``. The payload is the harness's, so it is
+    read as loosely as it may be shaped, and never for a command or a description."""
+    raw = data.get("background_tasks")
+    tasks = []
+    for entry in raw if isinstance(raw, list) else [raw] if raw else []:
+        entry = entry if isinstance(entry, dict) else {"id": entry}
+        kind = " ".join(str(entry.get("type") or "task").split())
+        key = " ".join(str(entry.get("id") or kind).split())
+        tasks.append((key, f"{kind}:{entry.get('status') or 'unknown'}"))
+    return tasks
+
+
+def _waits(session: str, marker: Path, tasks: list) -> bool:
+    """Whether this stop puts the check off: *tasks* holds one the session has not
+    waited on before. What it waited on is kept beside *marker* while anything is in
+    flight, so each task buys one wait; the wait is one line in the log."""
+    waited = marker.with_suffix(".waited")
+    if not tasks:
+        waited.unlink(missing_ok=True)
+        return False
+    if not marker.is_file():
+        return False  # nothing to put off: a task first met with changes still earns its wait
+    keys = sorted({key for key, _ in tasks})
+    try:
+        seen = waited.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        seen = []
+    waited.write_text("\n".join(keys), encoding="utf-8")
+    if set(keys) <= set(seen):
+        return False
+    _log({"event": "waiting", "session": session, "tasks": [label for _, label in tasks]})
+    return True
+
+
 def stop(data: dict) -> None:
     """After a turn that changed repo files: lint them, run their affected tests
     (never a full suite here: CODE_STANDARD section 9), then ask for one critique
     pass that names them and says what the gates settled. Nothing when the turn is
     already that pass, changed nothing, changed only documents, ``.claude/`` or
-    files outside the project, or is waiting on background work (its marker is kept
-    for the turn that finishes it: a gate run then would judge work in progress)."""
+    files outside the project, or waits on a background task for the first time (its
+    marker is kept for the turn that finishes the work: a gate run then would judge
+    work in progress). A task still in flight at a later stop is nothing a turn waits
+    on, so one that lasts the session (a watch, a server) costs one wait, never the
+    check."""
     started = time.monotonic()
     session = str(data.get("session_id") or "")
     marker = _marker(session)
@@ -586,7 +628,8 @@ def stop(data: dict) -> None:
         _log({"event": "critique", "session": session, "changed": marker.is_file()})
         marker.unlink(missing_ok=True)
         return
-    if data.get("background_tasks") or not marker.is_file():
+    tasks = _tasks(data)
+    if _waits(session, marker, tasks) or not marker.is_file():
         return
     lines = marker.read_text(encoding="utf-8").splitlines()
     marker.unlink(missing_ok=True)
@@ -608,6 +651,8 @@ def stop(data: dict) -> None:
         "event": "stop", "session": session, "code": len(code), "docs": len(files) - len(code),
         "shell": shell, "lines": sum(count for _, count in changes),
     }
+    if tasks:
+        record["in_flight"] = [label for _, label in tasks]
     budget = _budget(sys.argv)
     left = lambda: budget - (time.monotonic() - started)  # noqa: E731
     target = " ".join(shown) + (f" (+{more} more)" if more > 0 else "") if shown else "<the files you changed>"

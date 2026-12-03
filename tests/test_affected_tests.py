@@ -433,6 +433,21 @@ class TestSelection(_Fixture):
         _, picks = self.picks("pythontk/pythontk/__init__.py")
         self.assertIn("test_surface_snapshot", picks.get("pythontk", set()))
 
+    def test_any_source_module_selects_the_surface_snapshot(self):
+        """Bug: a public method added to ImgUtils is a new flat name the
+        snapshot pins (its bare tier), yet the change selected 21 modules and
+        not the snapshot, which stayed red for hours. Any module can add,
+        remove or move a public name. Fixed: 2026-12-03"""
+        _write(self.ws, {
+            "pythontk/pythontk/__init__.py": "DEFAULT_INCLUDE = {}\n",
+            "pythontk/pythontk/img_utils/__init__.py": "",
+            "pythontk/pythontk/img_utils/_img_utils.py": "class ImgUtils:\n    pass\n",
+            "pythontk/tests/test_surface_snapshot.py": "def test_names():\n    pass\n",
+        })
+        _clear_caches()
+        _, picks = self.picks("pythontk/pythontk/img_utils/_img_utils.py")
+        self.assertIn("test_surface_snapshot", picks.get("pythontk", set()))
+
     def test_the_m3trik_distributions_pyproject_selects_the_suite_that_holds_it(self):
         """The distribution restates the manifest's package set; only the
         workspace suite reads it, and no import reaches a TOML file."""

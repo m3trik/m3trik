@@ -26,7 +26,8 @@ What a changed file selects, in its own package:
   packaging suites (``PACKAGING_TESTS``), never a stem match; a license text
   (``LICENSE``, ``COPYING*``): nothing;
 - anything under a ``GATES`` pattern (tentacle ``ui/`` / ``slots/``, a blendertk
-  panel ``.ui``): also that package's structural suites, which read the files
+  panel ``.ui``, any pythontk module: the surface snapshot that pins every
+  public name): also that package's structural suites, which read the files
   themselves so no import reaches them -- plus a note naming the host-only manual
   checks (tentacle ``tests/blender``) that import the change's stem family;
 - a module that defines a declared operation's function (the class or function
@@ -295,9 +296,11 @@ GATES: Tuple[Gate, ...] = (
          host_command="python tentacle/tests/run_tests.py {stem} --in-blender"),
     # Loads every co-located tool panel's .ui through BlenderUiHandler and wires its slots.
     Gate("blendertk", ("blendertk/*.ui",), ("test_blender_ui_handler",)),
-    # Pins every root name against the package's DEFAULT_INCLUDE: no import of
-    # the root reaches it as a dependency, so a root change selects it outright.
-    Gate("pythontk", ("pythontk/__init__.py",), ("test_surface_snapshot",)),
+    # Pins every public name, root and flat, to its defining module: any module
+    # can add, remove or move one (a public method on a *_utils class is a flat
+    # name), and no import reaches the snapshot, so every source change selects
+    # it outright (a few seconds).
+    Gate("pythontk", ("pythontk/*.py",), ("test_surface_snapshot",)),
     # The m3trik distribution restates the manifest's package set: the suite
     # that holds it to workspace.json reads the file, and nothing imports it.
     Gate("m3trik", ("pyproject.toml",), ("test_sync_workspace",)),

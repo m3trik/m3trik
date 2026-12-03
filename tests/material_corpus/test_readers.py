@@ -10,7 +10,12 @@ cases and the reading each should give; this suite builds every case in each
 app's own nodes (``blender_driver.py``, ``maya_driver.py``, each in a
 headless app this run starts and waits on, never one a person opened), runs
 every reader over it and judges what it stated by the corpus's one rule
-(``MaterialCorpus.verdict``).
+(``MaterialCorpus.verdict``): the channels and their files, and for a reader
+that states a reading each map's path too.
+
+A pull script carries its own copy of the node table its app's toolkit reads
+by (the toolkit may be absent where the script runs); the drivers compare the
+two, and a difference fails the run.
 
 The outcome is a table, ``readers_today.json``: per app, case and reader, what
 that reader made of the case. It is the statement of where the readers stand,
@@ -52,6 +57,14 @@ PULL_SCRIPTS = {
         "USD": WORKSPACE / "blendertk/blendertk/env_utils/maya_bridge/templates/_import_scene_usd.py",
     },
 }
+#: The texts those scripts share, by the placeholder each is placed at (the
+#: scripts' renderer owns the pairing: ``BlenderSceneImport._shared_texts``).
+PULL_SHARED = {
+    "blender": {
+        "MATERIAL_READERS": WORKSPACE / "mayatk/mayatk/env_utils/blender_bridge/templates/_material_readers.py",
+    },
+    "maya": {},
+}
 #: Seconds an app's run may take.
 TIMEOUT = 900
 #: The row that is no reader but what the app's delivery states of the case
@@ -68,9 +81,15 @@ STATEMENT_SLOTS = {
 }
 
 
-def statement_maps(statement: dict) -> dict:
-    """``{channel: file}`` a statement's texture keys state."""
-    return {channel: statement[key] for key, channel in STATEMENT_SLOTS.items() if statement.get(key)}
+def statement_maps(statement: dict) -> list:
+    """What a statement holds, as a reading's ``maps``: each texture by its
+    channel, its file and how the statement says it is read (``reads``)."""
+    reads = statement.get("reads") or {}
+    return [
+        dict(reads.get(channel) or {}, channel=channel, file=statement[key])
+        for key, channel in STATEMENT_SLOTS.items()
+        if statement.get(key)
+    ]
 
 
 def find_blender():
@@ -93,7 +112,8 @@ def find_mayapy():
 
 
 def run_app(app: str, executable: str, out_root: Path) -> dict:
-    """The raw results of *app*'s driver: ``{case: {reader: {"slots", "files"}}}``.
+    """The raw results of *app*'s driver: ``{"cases": {case: {reader: {"slots"
+    or "maps", "files"}}}, "node_tables": {script: [node type]}}``.
 
     Raises:
         RuntimeError: The run wrote no results (the message carries its log's tail).
@@ -107,6 +127,7 @@ def run_app(app: str, executable: str, out_root: Path) -> dict:
                 "images": str(out_root / "images"),
                 "out": str(out),
                 "scripts": {route: str(path) for route, path in PULL_SCRIPTS[app].items()},
+                "shared": {placeholder: str(path) for placeholder, path in PULL_SHARED[app].items()},
             }
         ),
         encoding="utf-8",
@@ -128,11 +149,13 @@ def run_app(app: str, executable: str, out_root: Path) -> dict:
 
 
 def table_of(raw: dict) -> dict:
-    """*raw* judged: ``{case: {reader: what it made of the case}}``.
+    """*raw* (a driver's ``cases``) judged: ``{case: {reader: what it made of
+    the case}}``.
 
-    A cell is the corpus's verdict on the channels a reader stated; where it
-    stated none of them but carries the file in its flat list, the cell says
-    so, since that file still crosses and is placed by its name.
+    A cell is the corpus's verdict on what a reader stated (its reading's maps
+    where it states one, else its channels); where it stated none of them but
+    carries the file in its flat list, the cell says so, since that file
+    still crosses and is placed by its name.
     """
     judged = {}
     for name, readers in raw.items():
@@ -145,15 +168,16 @@ def table_of(raw: dict) -> dict:
         should = statement_maps(
             ptk.MaterialFamilies.statement({"name": name, "family": "pbr", "maps": list(case["expect"])})
         )
-        delivery = dict(case, expect=[{"channel": c, "file": f} for c, f in should.items()])
+        delivery = dict(case, expect=should)
         cells = {}
         for reader, found in readers.items():
             if "error" in found:
                 cells[reader] = "raises: " + found["error"]
                 continue
-            verdict = ptk.MaterialCorpus.verdict(delivery if reader == DELIVERY else case, found["slots"])
+            stated = found["maps"] if "maps" in found else found["slots"]
+            verdict = ptk.MaterialCorpus.verdict(delivery if reader == DELIVERY else case, stated)
             cell = verdict["result"]
-            for key in ("missing", "wrong", "extra"):
+            for key in ("missing", "wrong", "extra", "path"):
                 if verdict[key]:
                     cell += f"; {key}: {', '.join(verdict[key])}"
             if found.get("absent"):
@@ -174,7 +198,13 @@ class TestReadersAgainstTheCorpus(unittest.TestCase):
         if not executable:
             self.skipTest(f"no {app} to run the corpus in")
         store = ptk.TempArtifacts("material_corpus")
-        judged = table_of(run_app(app, executable, Path(store.path()) / app))
+        raw = run_app(app, executable, Path(store.path()) / app)
+        self.assertEqual(
+            {script: kinds for script, kinds in raw["node_tables"].items() if kinds},
+            {},
+            f"a pull script's copy of {app}'s node table states these node types differently than the toolkit's",
+        )
+        judged = table_of(raw["cases"])
         recorded = json.loads(TABLE.read_text(encoding="utf-8")) if TABLE.is_file() else {}
         if os.environ.get("MATERIAL_CORPUS_WRITE") == "1":
             recorded[app] = judged

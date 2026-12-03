@@ -3,8 +3,14 @@ nodes and run every reader of Blender's node graphs over it.
 
 Started by ``test_readers.py`` (``blender --background --factory-startup
 --python blender_driver.py -- <job.json>``). The job names the workspace's
-package roots, the folder to write images in and the file to write the
-results to: ``{case: {reader: {"slots": {channel: file}, "files": [file]}}}``.
+package roots, the pull scripts and the texts they share, the folder to write
+images in and the file to write the results to::
+
+    {"cases": {case: {reader: {"slots": {channel: file}, "files": [file]}}},
+     "node_tables": {script: [node type the script's table and the toolkit's state differently]}}
+
+A row that is a reading holds ``maps`` (each map with its path) in place of
+``slots``; a bridge's ``slots`` are what its manifest entry states today.
 """
 
 import ast
@@ -38,9 +44,10 @@ NODE_TYPES = {
     "normal_map": "ShaderNodeNormalMap",
     "bump": "ShaderNodeBump",
     "mix": "ShaderNodeMix",
+    "pass": "NodeReroute",
 }
 OUTPUTS = {"rgb": "Color", "a": "Alpha", "r": "Red", "g": "Green", "b": "Blue"}
-INPUTS = {"separate": "Color", "invert": "Color", "normal_map": "Color", "bump": "Height"}
+INPUTS = {"separate": "Color", "invert": "Color", "normal_map": "Color", "bump": "Height", "pass": "Input"}
 
 
 def load_image(node, files):
@@ -99,7 +106,7 @@ def build(case, files):
             out_socket = src_node.outputs[OUTPUTS[output]]
         elif src_kind in ("normal_map", "bump"):
             out_socket = src_node.outputs["Normal"]
-        else:  # invert, mix, group: the one enabled output
+        else:  # invert, mix, pass, group: the one enabled output
             out_socket = next(o for o in src_node.outputs if o.enabled)
         if dst_kind == "shader":
             in_socket = dst_node.inputs[PRINCIPLED[slot]]
@@ -113,8 +120,12 @@ def build(case, files):
 
 def script_readers(path):
     """The functions and literal constants of a conversion script, compiled on
-    their own: its readers, without running the script."""
-    tree = ast.parse(open(path, encoding="utf-8").read())
+    their own: its readers, without running the script. Each text the scripts
+    share is placed where the script names it, as its renderer does."""
+    text = open(path, encoding="utf-8").read()
+    for placeholder, shared in job["shared"].items():
+        text = text.replace(f"__{placeholder}__", open(shared, encoding="utf-8").read())
+    tree = ast.parse(text)
     namespace = {"__name__": "corpus_script", "EXTRA_SYS_PATH": [], "TEX_DIR": job["images"]}
     defs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.Import, ast.ImportFrom))]
     exec(compile(ast.Module(defs, []), path, "exec"), namespace)
@@ -127,18 +138,23 @@ def script_readers(path):
     return namespace
 
 
-def run(reader):
-    """A reader's ``{"slots", "files"}``, or what it raised."""
+def run(reader, reading=False):
+    """What a reader stated, or what it raised: ``{"slots", "files"}`` of its
+    ``({channel: file}, files)``; with *reading*, ``{"maps", "files"}`` of its
+    ``(reading, files)``."""
     try:
-        slots, files = reader()
-        slots = {str(k): str(v) for k, v in (slots or {}).items()}
+        stated, files = reader()
+        if reading:
+            maps = [dict(m) for m in (stated or {}).get("maps") or ()]
+            found, named = {"maps": maps}, {m["channel"]: str(m["file"]) for m in maps}
+        else:
+            named = {str(k): str(v) for k, v in (stated or {}).items()}
+            found = {"slots": named}
         token = ptk.MaterialCorpus.TILE_TOKEN
-        return {
-            "slots": slots,
-            "files": [str(f) for f in files or ()],
-            # A named file that is not there is no map (a tiled one: its first tile).
-            "absent": sorted(c for c, f in slots.items() if not os.path.isfile(f.replace(token, "1001"))),
-        }
+        found["files"] = [str(f) for f in files or ()]
+        # A named file that is not there is no map (a tiled one: its first tile).
+        found["absent"] = sorted(c for c, f in named.items() if not os.path.isfile(f.replace(token, "1001")))
+        return found
     except Exception as error:  # noqa: BLE001 -- a reader that raises is a result
         return {"error": f"{type(error).__name__}: {error}", "trace": traceback.format_exc()[-800:]}
 
@@ -160,18 +176,32 @@ STATEMENT_SLOTS = {
 
 
 def statement_maps(statements, name):
-    """``{channel: file path}`` the delivery's statement of material *name* holds."""
+    """What the delivery's statement of material *name* holds, as a reading's
+    ``maps``: each texture by its channel, its file's path and how the
+    statement says it is read (``reads``)."""
     for statement in statements or ():
         if statement.get("name") == name:
-            sources = statement.get("sources") or {}
+            sources, reads = statement.get("sources") or {}, statement.get("reads") or {}
             return {
-                channel: sources.get(statement[key], statement[key])
-                for key, channel in STATEMENT_SLOTS.items()
-                if statement.get(key)
+                "maps": [
+                    dict(reads.get(channel) or {}, channel=channel, file=sources.get(statement[key], statement[key]))
+                    for key, channel in STATEMENT_SLOTS.items()
+                    if statement.get(key)
+                ]
             }
-    return {}
+    return {"maps": []}
 
 scripts = {route: script_readers(path) for route, path in job["scripts"].items()}
+# A script carries its own copy of the toolkit's node table (the toolkit may be
+# absent where the script runs): the node types the two state differently.
+node_tables = {
+    route: sorted(
+        kind
+        for kind in set(namespace.get("_NODE_TABLE") or {}) | set(MatManifest.NODE_TABLE)
+        if (namespace.get("_NODE_TABLE") or {}).get(kind) != MatManifest.NODE_TABLE.get(kind)
+    )
+    for route, namespace in scripts.items()
+}
 results = {}
 for name in ptk.MaterialCorpus.names(features=("group", "packed", "tiles", "split")):
     case = ptk.MaterialCorpus.case(name)
@@ -188,8 +218,10 @@ for name in ptk.MaterialCorpus.names(features=("group", "packed", "tiles", "spli
     bpy.context.scene.collection.objects.link(worn)
     mesh.materials.append(material)
     found = {
-        "delivery statement": run(lambda: (statement_maps(MaterialRecords.entries([worn]), material.name), ())),
-        "blendertk MatManifest (delivery)": run(lambda: (MatManifest._process_material(material), ())),
+        "delivery statement": run(
+            lambda: (statement_maps(MaterialRecords.entries([worn]), material.name), ()), reading=True
+        ),
+        "blendertk MatManifest (delivery, push)": run(lambda: (MatManifest.reading(material), ()), reading=True),
         "blendertk MayaBridge (push)": run(
             lambda: (MayaBridge._material_slots(material), MayaBridge._material_files(material)[0])
         ),
@@ -198,7 +230,10 @@ for name in ptk.MaterialCorpus.names(features=("group", "packed", "tiles", "spli
         found[f"mayatk pull script ({route})"] = run(
             lambda ns=namespace: (ns["_material_slots"](bpy, material), ns["_material_files"](bpy, material)[0])
         )
+        found[f"mayatk pull script ({route}), its reading"] = run(
+            lambda ns=namespace: (ns["_material_reading"](bpy, material), ()), reading=True
+        )
     results[name] = found
 
 with open(job["out"], "w", encoding="utf-8") as fh:
-    json.dump(results, fh, indent=1)
+    json.dump({"cases": results, "node_tables": node_tables}, fh, indent=1)

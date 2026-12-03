@@ -3,8 +3,8 @@ every reader of Maya's shading networks over it.
 
 Started by ``test_readers.py`` (``mayapy maya_driver.py <job.json>``). The
 job names the workspace's package roots, the folder to write images in and
-the file to write the results to: ``{case: {reader: {"slots": {channel:
-file}, "files": [file]}}}``.
+the file to write the results to: ``{"cases": {case: {reader: {"slots":
+{channel: file}, "files": [file]}}}, "node_tables": {}}``.
 
 A case is built on a ``standardSurface``. Maya has no channel-split node for
 a file texture: a ``separate`` is the file node's own component output
@@ -75,6 +75,8 @@ def build(case, files):
             made[node["id"]] = (kind, bump)
         elif kind == "mix":
             made[node["id"]] = (kind, cmds.shadingNode("blendColors", asUtility=True))
+        elif kind == "pass":
+            made[node["id"]] = (kind, cmds.shadingNode("gammaCorrect", asUtility=True))
         else:
             raise ValueError(f"Maya has no node for a {kind}")
     for src, output, dst, slot in case["links"]:
@@ -92,6 +94,8 @@ def build(case, files):
             plug = "outputX" if scalar else "output"
         elif src_kind in ("normal_map", "bump"):
             plug = "outNormal"
+        elif src_kind == "pass":
+            plug = "outValueX" if scalar else "outValue"
         else:  # mix
             plug = "outputR" if scalar else "output"
         source = f"{src_node}.{plug}"
@@ -109,6 +113,8 @@ def build(case, files):
             cmds.connectAttr(f"{src_node}.outAlpha", dst_node + ".bumpValue", force=True)
         elif dst_kind == "mix":
             cmds.connectAttr(source, f"{dst_node}.color{1 if slot == 'a' else 2}", force=True)
+        elif dst_kind == "pass":
+            cmds.connectAttr(source, dst_node + ".value", force=True)
     return shader
 
 
@@ -128,18 +134,23 @@ def script_readers(path):
     return namespace
 
 
-def run(reader):
-    """A reader's ``{"slots", "files"}``, or what it raised."""
+def run(reader, reading=False):
+    """What a reader stated, or what it raised: ``{"slots", "files"}`` of its
+    ``({channel: file}, files)``; with *reading*, ``{"maps", "files"}`` of its
+    ``(reading, files)``."""
     try:
-        slots, files = reader()
-        slots = {str(k): str(v) for k, v in (slots or {}).items()}
+        stated, files = reader()
+        if reading:
+            maps = [dict(m) for m in (stated or {}).get("maps") or ()]
+            found, named = {"maps": maps}, {m["channel"]: str(m["file"]) for m in maps}
+        else:
+            named = {str(k): str(v) for k, v in (stated or {}).items()}
+            found = {"slots": named}
         token = ptk.MaterialCorpus.TILE_TOKEN
-        return {
-            "slots": slots,
-            "files": [str(f) for f in files or ()],
-            # A named file that is not there is no map (a tiled one: its first tile).
-            "absent": sorted(c for c, f in slots.items() if not os.path.isfile(f.replace(token, "1001"))),
-        }
+        found["files"] = [str(f) for f in files or ()]
+        # A named file that is not there is no map (a tiled one: its first tile).
+        found["absent"] = sorted(c for c, f in named.items() if not os.path.isfile(f.replace(token, "1001")))
+        return found
     except Exception as error:  # noqa: BLE001 -- a reader that raises is a result
         return {"error": f"{type(error).__name__}: {error}", "trace": traceback.format_exc()[-800:]}
 
@@ -160,16 +171,20 @@ STATEMENT_SLOTS = {
 
 
 def statement_maps(statements, name):
-    """``{channel: file path}`` the delivery's statement of material *name* holds."""
+    """What the delivery's statement of material *name* holds, as a reading's
+    ``maps``: each texture by its channel, its file's path and how the
+    statement says it is read (``reads``)."""
     for statement in statements or ():
         if statement.get("name") == name:
-            sources = statement.get("sources") or {}
+            sources, reads = statement.get("sources") or {}, statement.get("reads") or {}
             return {
-                channel: sources.get(statement[key], statement[key])
-                for key, channel in STATEMENT_SLOTS.items()
-                if statement.get(key)
+                "maps": [
+                    dict(reads.get(channel) or {}, channel=channel, file=sources.get(statement[key], statement[key]))
+                    for key, channel in STATEMENT_SLOTS.items()
+                    if statement.get(key)
+                ]
             }
-    return {}
+    return {"maps": []}
 
 scripts = {route: script_readers(path) for route, path in job["scripts"].items()}
 results = {}
@@ -188,7 +203,9 @@ for name in ptk.MaterialCorpus.names(features=("tiles",)):
     cmds.connectAttr(shader + ".outColor", group + ".surfaceShader")
     cmds.sets(worn, edit=True, forceElement=group)
     found = {
-        "delivery statement": run(lambda: (statement_maps(MaterialRecords.entries([worn]), shader), ())),
+        "delivery statement": run(
+            lambda: (statement_maps(MaterialRecords.entries([worn]), shader), ()), reading=True
+        ),
         "mayatk MatManifest (delivery, push)": run(lambda: (MatManifest._process_material(shader), ())),
     }
     for route, namespace in scripts.items():
@@ -198,6 +215,6 @@ for name in ptk.MaterialCorpus.names(features=("tiles",)):
     results[name] = found
 
 with open(job["out"], "w", encoding="utf-8") as fh:
-    json.dump(results, fh, indent=1)
+    json.dump({"cases": results, "node_tables": {}}, fh, indent=1)
 sys.stdout.flush()
 os._exit(0)  # the result is the file; Maya's own teardown can crash a headless exit

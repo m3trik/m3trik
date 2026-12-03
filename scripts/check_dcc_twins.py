@@ -719,7 +719,7 @@ def host_normalized(lines: Sequence[str], code_aware: bool = False) -> List[str]
 
 
 def comment_stripped(lines: Sequence[str], marker: str) -> List[str]:
-    """Drop whole-line *marker* comments -- the non-Python analogue of docstrings.
+    """Drop whole-line *marker* comments -- the non-Python analog of docstrings.
 
     A ``.lua`` preset's leading ``--`` block is its description and names its host
     exactly like a module docstring does; the code below it is the twin contract.

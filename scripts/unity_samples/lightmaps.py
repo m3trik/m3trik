@@ -12,7 +12,7 @@ one point light hangs over the floor: the light the bake is lit by, which the
 record's ``lights`` carry and the export draws into the probe. The maps and
 the probe are tiny synthetic EXRs (linear light, written with OpenCV through
 ``ptk.ImgUtils.cv2_write``): a real Arnold bake would make the sample hang
-on a renderer and its licence.
+on a renderer and its license.
 
 What the delivery holds and who reads it:
 
@@ -45,7 +45,7 @@ RECORDS = ("lightmaps",)
 #: The exported file's stem (``Lightmaps.fbx``); the probe is named after the
 #: scene, as the baker names it (``<scene>_Probe.exr``).
 MODEL = "Lightmaps"
-#: The floor's side (centimetres, Y up, centred on the origin).
+#: The floor's side (centimeters, Y up, centered on the origin).
 FLOOR = 400.0
 #: Each box: ``(name, size, (x, z), material)``, standing on the floor.
 BOXES = (
@@ -65,14 +65,14 @@ FLOOR_MAP, BOX_ATLAS = "Floor_Lightmap.exr", "Boxes_Lightmap.exr"
 #: The maps' size (texels a side).
 MAP_SIZE = 64
 #: The probe: its file (the baker's name for a scene called ``Lightmaps``),
-#: where it was captured and the room's box it projects onto (centimetres).
+#: where it was captured and the room's box it projects onto (centimeters).
 PROBE = "Lightmaps_Probe.exr"
 PROBE_AT = (40.0, 100.0, -30.0)
 PROBE_BOX = ((-250.0, 0.0, -200.0), (200.0, 300.0, 220.0))
 #: The panorama's width (twice its height: equirectangular).
 PROBE_WIDTH = 64
-#: The light over the floor: its position (centimetres), intensity (Arnold's
-#: quadratic falloff: the irradiance at one centimetre, so 1.0 on the floor
+#: The light over the floor: its position (centimeters), intensity (Arnold's
+#: quadratic falloff: the irradiance at one centimeter, so 1.0 on the floor
 #: under it, as the maps hold it) and colour.
 LAMP_AT = (0.0, 220.0, 0.0)
 LAMP_INTENSITY = LAMP_AT[1] ** 2
@@ -82,7 +82,7 @@ AMBIENT = 0.12
 
 
 def _irradiance(distance: float, height: float) -> float:
-    """The lamp's irradiance on a level surface *distance* (centimetres,
+    """The lamp's irradiance on a level surface *distance* (centimeters,
     along the surface) from the point under it, *height* below it, in the
     maps' units (1.0 under it at :data:`LAMP_AT`'s height over the floor)."""
     return LAMP_AT[1] ** 2 * height / (height**2 + distance**2) ** 1.5
@@ -102,7 +102,7 @@ def lightmap_pixels() -> dict:
 
     n = MAP_SIZE
     colour = np.asarray(LAMP_COLOR, np.float32)
-    # Texel centres in UV (v up: row 0 is the map's top).
+    # Texel centers in UV (v up: row 0 is the map's top).
     u = (np.arange(n, dtype=np.float64) + 0.5) / n
     uu, vv = np.meshgrid(u, 1.0 - u)
 
@@ -126,7 +126,7 @@ def lightmap_pixels() -> dict:
 def probe_pixels():
     """The room seen from :data:`PROBE_AT`, equirectangular (rows top-down,
     ``PROBE_WIDTH`` x half of it, linear RGB float32): a dim ceiling, warm
-    walls brightest at the horizon, a grey floor, and a bright window in
+    walls brightest at the horizon, a gray floor, and a bright window in
     one wall. The lamp is not in it: the export draws it in."""
     import numpy as np
 

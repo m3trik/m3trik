@@ -46,12 +46,12 @@ MODEL = "RenderEffects"
 TIME_UNIT = "film"
 #: ``(name, first frame, last frame)`` per shot.
 SHOTS = (("FadeOut", 1, 24), ("FadeIn", 25, 48))
-#: The objects' size and spacing (centimetres).
+#: The objects' size and spacing (centimeters).
 SIZE, SPACING = 80.0, 150.0
 #: The box's fades: ``(first frame, last frame, direction)``.
 FADES = ((4, 16, "out"), (28, 40, "in"))
 #: The sphere's highlight: one pulse per shot (``(first frame, last frame)``),
-#: its period, its colour at 1 and at 0 (linear).
+#: its period, its color at 1 and at 0 (linear).
 PULSES = ((1, 24), (25, 48))
 PULSE_PERIOD = 24
 HIGHLIGHT = ((0.2, 0.6, 1.0), (0.0, 0.0, 0.0))
@@ -60,7 +60,7 @@ BLINK = ((1, 1), (8, 0), (12, 1))
 #: The lamp group: its name and its weight keys ``(frame, weight)``.
 GROUP = "Signal"
 LAMP_KEYS = ((1, 0.0), (28, 0.0), (34, 1.0), (48, 1.0))
-#: The lamp's emission colour (linear) at weight 1.
+#: The lamp's emission color (linear) at weight 1.
 LAMP = (1.0, 0.8, 0.3)
 #: The emission map's size (texels a side).
 MAP_SIZE = 16

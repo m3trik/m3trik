@@ -35,7 +35,7 @@ is not what leaks on a user's machine.
 
 Naming the system temp folder is flagged too, outside pythontk: a
 ``tempfile.gettempdir()`` call or a read of ``TEMP`` / ``TMP`` / ``TMPDIR`` from the
-environment. ``TempArtifacts.root()`` is the one spelling of "temp" -- it honours
+environment. ``TempArtifacts.root()`` is the one spelling of "temp" -- it honors
 ``PYTHONTK_TEMP_ROOT``, a test sandbox and the store sweep, and a hand-joined
 ``<gettempdir>/<name>`` folder escapes all three. A durable location wants
 ``ptk.UserConfig.cache_dir()`` or the scene's ``ptk.Workspace`` instead. Setting
@@ -444,7 +444,7 @@ def scan(packages: List[str]) -> List[str]:
                 full = os.path.join(dirpath, filename)
                 rel = os.path.relpath(full, REPO).replace(os.sep, "/")
                 try:
-                    # Bytes, so ast honours a BOM and a `# coding:` line as
+                    # Bytes, so ast honors a BOM and a `# coding:` line as
                     # Python does (PS 5.1's Out-File writes a BOM).
                     with open(full, "rb") as fh:
                         tree = ast.parse(fh.read())

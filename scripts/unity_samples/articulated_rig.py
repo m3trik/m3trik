@@ -2,10 +2,10 @@
 
 The scene a person makes with Maya's Articulated Rig and the Scene Exporter,
 exported with the data node on. A desk lamp stands in the XY plane (Y up,
-centimetres) under one group, ``Lamp``:
+centimeters) under one group, ``Lamp``:
 
 - ``Base``, a disc on the ground: the root link, which stays put;
-- ``LowerArm``, a post on the base: a universal joint, swivelling about its
+- ``LowerArm``, a post on the base: a universal joint, swiveling about its
   own length (``rx``) and tilting in the lamp's plane (``rz``);
 - ``UpperArm``, a tube from the post's top, hinged there (``rz``);
 - ``Extension``, a thinner tube telescoping out of the upper arm's end: a
@@ -30,10 +30,10 @@ What the delivery holds and who reads it:
 
 - **Unity reads** the record's rig: its joints (``name``, each the node the
   rig built, ``lamp_<part>_jnt``), their ``parent`` links (an earlier joint's
-  index), their rests (``t``, ``q``, in metres and the parent joint's frame),
+  index), their rests (``t``, ``q``, in meters and the parent joint's frame),
   their anchors (``anchor``: the identity, as every Maya rig's: it nests each
   joint on its pivot), ``rotate_order`` and channels (``channel``, ``min``,
-  ``max``, ``weight``: degrees, and metres for the slide), and ``grab`` (each
+  ``max``, ``weight``: degrees, and meters for the slide), and ``grab`` (each
   part a hand takes, by name under its joint, and the joint it rides).
   unitytk's ArticulatedRigImporter gives ``lamp_RIG`` an Articulated Rig and
   each joint's node an Articulated Joint, by reference, mirrored to Unity's
@@ -75,7 +75,7 @@ SHOTS = (("Reach", FRAMES[0], FRAMES[1]),)
 GROUP = "Lamp"
 #: The parts: ``(name, kind, size, centre)`` -- a ``cylinder`` is ``(radius,
 #: length, axis)``, a ``cube`` ``(x, y, z)``, a ``cone`` ``(radius, height)``
-#: (centimetres; the root first).
+#: (centimeters; the root first).
 PARTS = (
     ("Base", "cylinder", (10.0, 3.0, "y"), (0.0, 1.5, 0.0)),
     ("LowerArm", "cube", (3.0, 31.0, 3.0), (0.0, 18.5, 0.0)),
@@ -92,7 +92,7 @@ JOINTS = (
     ("Head", "Extension", "hinge", (30.0, 34.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, 1.0)),
 )
 #: Where each channel stops, ``{(part, channel): (min, max)}``: degrees, and
-#: centimetres for the slide (it retracts 4 and runs out 8, 3 still inside).
+#: centimeters for the slide (it retracts 4 and runs out 8, 3 still inside).
 STOPS = {
     ("LowerArm", "rx"): (-90.0, 90.0),
     ("LowerArm", "rz"): (-35.0, 35.0),

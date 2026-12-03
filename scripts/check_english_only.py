@@ -33,6 +33,16 @@ range in code, write integers (``chr(0x3040)``).
 What it cannot see: a foreign word spelled in Latin letters. That stays a
 review question; this gate checks scripts, not languages.
 
+American spelling
+-----------------
+The rule is American English (the principles pack). ``american_spelling.py``
+names each British spelling in a file's prose (a comment, a docstring, Markdown
+outside code, a string that holds a space, a panel's text; never a name), and
+this gate fails a file that holds more of them than
+``american_spelling_baseline.json`` froze for it: none, for a file written
+since. ``python m3trik/scripts/american_spelling.py <repo>`` swaps them and
+refreezes; a count only falls.
+
 Exempt: generated files (``PARITY_*``; fix their source, never the output), the third-party trees in :data:`VENDORED`, and binaries (a NUL byte in
 the first 8 KB; a UTF-16 byte order mark makes it text -- the public-hygiene
 gate's ``read_text``).
@@ -158,6 +168,33 @@ def offending_runs(text: str) -> List[str]:
     return runs
 
 
+def _spelling():
+    """``american_spelling``: the words, and the reader that finds one in prose."""
+    if SCRIPTS not in sys.path:
+        sys.path.insert(0, SCRIPTS)
+    import american_spelling
+
+    return american_spelling
+
+
+def british(repo_dir: str, label: str) -> List[str]:
+    """One line for each file of *repo_dir* holding more British spellings than were
+    frozen for it: the file, the counts, and the words.
+
+    Raises:
+        subprocess.CalledProcessError: git could not list the repo.
+    """
+    spelling = _spelling()
+    held, frozen = spelling.found(repo_dir, label), spelling.load_baseline().get(label, {})
+    grown = spelling.over({rel: len(found) for rel, found in held.items()}, frozen, spelling.gone(repo_dir, frozen))
+    lines = []
+    for rel, (count, frozen) in grown.items():
+        words = ", ".join(f"{old} -> {new} (line {line})" for line, _, old, new in held[rel][:8])
+        more = ", ..." if count > 8 else ""
+        lines.append(f"{label}/{rel}: {count} British spelling(s), {frozen} frozen: {words}{more}")
+    return lines
+
+
 def _hygiene():
     """``check_public_hygiene``, whose listing and reader this gate shares, so
     the two text gates judge one set of files, read one way."""
@@ -233,6 +270,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"[english] no git repo under {args.workspace}")
         return 2
     findings: List[Finding] = []
+    spellings: List[str] = []
     for name in names:
         repo_dir = os.path.join(args.workspace, name)
         if not os.path.exists(os.path.join(repo_dir, ".git")):
@@ -240,6 +278,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 2
         try:
             findings.extend(scan_repo(repo_dir, name))
+            spellings.extend(british(repo_dir, name))
         except subprocess.CalledProcessError as error:
             reason = (error.stderr or b"").decode("utf-8", "replace").strip()
             print(f"[english] git could not list {repo_dir}: {reason or error}")
@@ -248,15 +287,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"[english] could not run git: {error}")
             return 2
 
-    if not findings:
-        print(f"[english] OK: no non-Latin letter or Greek word in {', '.join(names)}.")
+    if not findings and not spellings:
+        print(f"[english] OK: no non-Latin letter, Greek word or new British spelling in {', '.join(names)}.")
         return 0
     for finding in findings:
         print(f"  {finding}")
-    print(
-        f"[english] FAIL: {len(findings)} run(s) of a non-Latin script or a Greek "
-        "word. Rewrite them in English (see this script's docstring)."
-    )
+    if findings:
+        print(
+            f"[english] FAIL: {len(findings)} run(s) of a non-Latin script or a Greek "
+            "word. Rewrite them in English (see this script's docstring)."
+        )
+    for line in spellings:
+        print(f"  {line}")
+    if spellings:
+        fix = "python m3trik/scripts/american_spelling.py " + " ".join(names)
+        print(
+            f"[english] FAIL: {len(spellings)} file(s) hold a British spelling that was not there when the "
+            f"rule was frozen. Write the American one, or run `{fix}` (comments, docstrings, docs)."
+        )
     return 1
 
 

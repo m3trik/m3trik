@@ -231,7 +231,7 @@ class TestStarter(unittest.TestCase):
     def test_the_unity_editors_operations_agree_with_their_twins_in_the_other_hosts(self):
         """``unity.scene.view`` takes the arguments ``maya.scene.view`` and
         ``blender.scene.view`` take: twins across hosts never differ. The Unity
-        editor's operations are C#, catalogued in unitytk's
+        editor's operations are C#, cataloged in unitytk's
         ``editor_operations.json`` beside its ``operations.py``; unitytk names
         no other host, so the workspace holds the three together."""
         workspace = sw.WORKSPACE

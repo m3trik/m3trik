@@ -61,24 +61,24 @@ MODEL = "ShadowPlane"
 TIME_UNIT = "film"
 #: The lamp's sweep, first and last frame: three seconds.
 FRAMES = (1, 72)
-#: The ground's side (centimetres, Y up, centred on the origin).
+#: The ground's side (centimeters, Y up, centered on the origin).
 GROUND = 800.0
-#: The box: its side and where it stands (``(x, z)``, centimetres).
+#: The box: its side and where it stands (``(x, z)``, centimeters).
 BOX = (60.0, (-180.0, 40.0))
 #: The chair: where it stands, its seat (side, height of its top, thickness),
-#: its legs' side, and its back's height above the seat (centimetres).
+#: its legs' side, and its back's height above the seat (centimeters).
 CHAIR_AT = (0.0, -40.0)
 SEAT = (50.0, 45.0, 6.0)
 LEG = 5.0
 BACK = 45.0
 #: The awning: where its post stands, the post's side and height, and the
 #: slab on it (width, depth, thickness), reaching ``REACH`` past the post
-#: along +X (centimetres).
+#: along +X (centimeters).
 AWNING_AT = (180.0, 20.0)
 POST = (12.0, 110.0)
 SLAB = (110.0, 60.0, 8.0)
 REACH = 40.0
-#: The lamp: its keys, ``(frame, (x, y, z))`` in centimetres, linear: from low
+#: The lamp: its keys, ``(frame, (x, y, z))`` in centimeters, linear: from low
 #: on the left, over the scene, to low on the right.
 LAMP_KEYS = (
     (1, (-380.0, 150.0, 220.0)),
@@ -98,7 +98,7 @@ RIGS = (
 
 
 def _box(cmds, name, size, centre):
-    """A polyCube of *size* ``(x, y, z)`` centred at *centre*."""
+    """A polyCube of *size* ``(x, y, z)`` centered at *centre*."""
     node = cmds.polyCube(name=name, width=size[0], height=size[1], depth=size[2])[0]
     cmds.move(*centre, node)
     return node

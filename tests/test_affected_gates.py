@@ -240,6 +240,8 @@ class TestTheRealTable(unittest.TestCase):
             "m3trik/scripts/saved_names_baseline.json": ("saved names", []),
             "m3trik/scripts/check_csharp_baseline.json": ("csharp", ["--check"]),
             "m3trik/scripts/check_english_only.py": ("english", []),
+            "m3trik/scripts/american_spelling.py": ("english", []),
+            "m3trik/scripts/american_spelling_baseline.json": ("english", []),
             "m3trik/scripts/check_ui_spacers.py": ("ui spacers", []),
             "m3trik/docs/CODEBASE_MANIFEST.md": ("workspace", ["--check"]),
             "mayatk/docs/data_nodes.md": ("scene records", ["--check"]),

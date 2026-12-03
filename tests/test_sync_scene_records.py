@@ -57,7 +57,7 @@ class TestSceneRecordsDerivedSurfaces(unittest.TestCase):
 
     def test_every_rendering_setting_gets_its_default_or_the_render_fails(self):
         """A setting whose value has no C# form fails the render by name; a
-        list of numbers (the key light's colour and position) gets its default
+        list of numbers (the key light's color and position) gets its default
         as the rest do, and a string is escaped. (A list was skipped without a
         word: ``keyLight.color`` had its name and no default.) Fixed: 2026-11-23"""
         text = s.render_rendering_cs()

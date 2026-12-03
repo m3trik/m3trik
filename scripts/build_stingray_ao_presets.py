@@ -13,7 +13,7 @@ names are Autodesk's and every exporter/importer treats them as on the opaque
 graph.
 
 Why text, not the ShaderFX command API: the API can add the nodes live, but
-there is no `saveGraph` flag and a scene save re-serialises the graph in a way
+there is no `saveGraph` flag and a scene save re-serializes the graph in a way
 the loader then discards for API-added nodes. Records copied from a preset the
 loader already accepts survive.
 

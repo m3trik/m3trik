@@ -129,8 +129,8 @@ Read the actual code the entry names, and interrogate its prescribed `Next step`
   drifted - fixing the symptom leaves the duplication to drift again.)
 - Is the **scope** right? Which callers really reach the broken path? Grep them; a
   branch reached only through a variable will not show up in a literal search.
-- Would the prescribed fix **break a neighbouring path that is already correct?**
-  Verify the neighbour is correct rather than assuming it.
+- Would the prescribed fix **break a neighboring path that is already correct?**
+  Verify the neighbor is correct rather than assuming it.
 - Does the prescribed remedy actually produce the stated goal? Check the semantics
   against the real consumer, not against the entry's wording.
 - Is there an existing primitive for this? Search the API (`api.search`, MCP
@@ -186,7 +186,7 @@ approval before writing code.
   fresh instance first; reuse only one this tooling launched and still owns while no other run uses it, with changed
   code reloaded. Waiting minutes beats losing hours of unsaved work.
 - **Never guess a `decision` entry.** Public-API contracts, product behavior and
-  business judgement are the maintainer's. Present the options with a recommendation.
+  business judgment are the maintainer's. Present the options with a recommendation.
 - **Report failures honestly.** If a suite fails, say so with the output. A test that
   passed before your change and fails after is yours until proven otherwise - diff
   against the earlier run rather than assuming a flake.

@@ -13,7 +13,7 @@ unitytk: this workspace script joins them.
 
 **Maya is the canonical producer.** One producer per sample keeps one file of
 record: Maya is where the shot tools, the Scene Exporter and the records were
-first written, and Blender mirrors mayatk by name and behaviour, so a sample a
+first written, and Blender mirrors mayatk by name and behavior, so a sample a
 Blender export would also satisfy is proven by the workspace's end-to-end
 suite (Blender parity), not by a second copy here. A sample no DCC makes (the
 Tasks kit's task: a sheet, a delivery pythontk writes and the plan

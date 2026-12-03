@@ -67,6 +67,12 @@ WIRING_EXEMPT = {
         "(claude/hooks/hooks.py), outside any repo's workflows; CI runs each "
         "gate whole, so there is no selection for it to make."
     ),
+    "american_spelling": (
+        "No gate of its own: the English gate (check_english_only.py, wired) "
+        "imports its words and readers and holds the frozen count with them. Its "
+        "command line is the fixer a person runs to pay that count down; "
+        "tests/test_american_spelling.py holds both."
+    ),
     "ledger_drift": (
         "Reads .claude/BACKLOG.md and FUTURE.md, which sit in no repo a runner "
         "clones (their history, where kept, is a local repo inside .claude), so "
@@ -149,7 +155,7 @@ def _callers(stem, corpus):
       ``check_doc_line_refs`` today, but matching ``.py`` keeps that true if a
       future script name does nest;
     * COMMENT lines do not count. Several workflow steps explain why a
-      neighbouring script is or is not wired, and those sentences name the
+      neighboring script is or is not wired, and those sentences name the
       file.
     """
     needle = re.compile(re.escape(stem + ".py"))
@@ -159,7 +165,7 @@ def _callers(stem, corpus):
             if not needle.search(line):
                 continue
             # A COMMENT naming a script is prose, not a caller. Several steps
-            # here explain why a neighbouring script is or is not wired, and
+            # here explain why a neighboring script is or is not wired, and
             # counting those would let a gate be satisfied by its own
             # documentation.
             stripped = line.lstrip()

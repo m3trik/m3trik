@@ -25,7 +25,7 @@
 |:--|:--|:--|
 | `check_context_budget.py` | `MEMORY.md` byte/entry caps + coverage, `AGENTS.md` sizes, broken instruction links, root dispatch ≠ `workspace.json`, Nav `Deps:` lagging pyproject | `--no-runtime` skips the live check. |
 | `check_docs.py --workspace <dir>` / `--root <pkg>` | broken relative links/anchors, orphan hand-written md, UNTRIAGED DOCMAP coverage | CHANGELOGs, vendored, `archive/`, generated exempt; `--root`: DOCMAP ledger suite. |
-| `check_english_only.py [repo…]` | a non-Latin letter or a Greek word in any repo's text/paths | Lone Greek letter = notation; generated/vendored exempt. |
+| `check_english_only.py [repo…]` | a non-Latin letter or a Greek word in any repo's text/paths; a file holding more British spellings in its prose than `american_spelling_baseline.json` froze for it | Lone Greek letter = notation; generated/vendored exempt. `american_spelling.py [repo…]` swaps them (comments, docstrings, docs; `--strings` adds messages and panel text) and refreezes: a count only falls. |
 | `check_lint.py [repo…]` | a finding of the `ruff check` commands a repo's own workflows run; no ruff here, or one that is not the version they pin | `push.ps1`, per package, before it commits. The workflow is the one place a lint command is written. |
 | `check_doc_line_refs.py --root <repo>` | `.py#L<line>` refs to a missing file / out-of-range line | `--exclude <glob>` skips a doc. |
 | `check_public_hygiene.py [repo…]` | a client identifier in anything a public repo would publish; a user-home or machine path inside a `Samples~/` binary | Denylist is PRIVATE (`<workspace>/.claude/public_hygiene.txt`); never copy a pattern. |

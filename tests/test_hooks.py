@@ -97,7 +97,7 @@ class TestSessionStart(_HookCase):
 
     def test_a_ledger_folder_that_is_a_repo_gets_one_local_commit_per_change(self):
         """``git init`` inside ``.claude/`` makes the ledgers' history: each
-        session start commits what changed since the last, honouring the
+        session start commits what changed since the last, honoring the
         folder's ``.gitignore``, and commits nothing when nothing changed."""
         self._git("init", "-q")
         self._git("config", "user.name", "t")

@@ -18,7 +18,7 @@ Modes: ``plan`` (the default: the agents that would run and a token estimate; sp
 nothing), ``stub`` (every stage on canned answers: the self-test; spends nothing), ``run``.
 
 Prior art weighed: scenario walk-throughs follow ATAM, the failure story a pre-mortem,
-anonymised scoring a Delphi panel. The process first ran as a Claude Code dynamic workflow
+anonymized scoring a Delphi panel. The process first ran as a Claude Code dynamic workflow
 (a JavaScript script for the harness's Workflow tool); that tool is not in every session, and
 no JavaScript runtime is on every machine, so the process is Python and its agents are the
 CLI's own headless sessions. html2text and BeautifulSoup reduce HTML better and are not in
@@ -1319,7 +1319,7 @@ class Challenge:
                                     % (len(pool) - L["settle"], L["settle"]))
             pool = pool[:L["settle"]]
             # On the senior model: on five findings whose answers were known, the critic model found every
-            # line at a fifth of the cost and got the one judgement wrong (it confirmed a premise true as
+            # line at a fifth of the cost and got the one judgment wrong (it confirmed a premise true as
             # worded where the same files showed the failure could not follow), and a verdict here verifies
             # or refutes a finding.
             found = self.ask([("settle", "%s against the files" % d["id"], self.SETTLE_HEAD, self.settle_tail(d), S_SETTLED,

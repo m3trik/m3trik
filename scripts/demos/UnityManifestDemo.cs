@@ -246,7 +246,7 @@ namespace M3trik.Demos
             var settings = (M3trik.Unitytk.Kits.Tasks.TaskSettings)ManifestsActions.AddSettings(manifest, typeof(M3trik.Unitytk.Kits.Tasks.TaskSettings), new OpContext());
             settings.debugTools = false;
             // Its highlights are the kit's defaults, the DCC tool's look (USER 11-29: "Drop it, match the DCC"): no neutral
-            // base under a full glow, so the blue is added over each part's own colours, as a delivery shows it.
+            // base under a full glow, so the blue is added over each part's own colors, as a delivery shows it.
             EditorUtility.SetDirty(settings);
             AssetDatabase.SaveAssets();
 
@@ -495,7 +495,7 @@ namespace M3trik.Demos
             }
         }
 
-        /// <summary>How far back the viewpoint is moved, in metres: a step.</summary>
+        /// <summary>How far back the viewpoint is moved, in meters: a step.</summary>
         const float StepBack = 0.6f;
 
         /// <summary>The Scene view from above and to the side, on the unit, its cart and <paramref name="helper"/>.</summary>
@@ -1038,7 +1038,7 @@ namespace M3trik.Demos
                     // stand: USER 11-28, "enlarge both LEDs a bit rather than zoom in at the end").
                     if (key == StatusAfterTake) statusAt = Time.timeAsDouble + StatusLookAfter;
                     // A take ended: a moment to see it before the next; with the tool still in hand, a beat, so it goes
-                    // straight on to its next work (screw to screw) as a practised hand does, never back to the hand between.
+                    // straight on to its next work (screw to screw) as a practiced hand does, never back to the hand between.
                     else readyAt = Math.Max(readyAt, Time.timeAsDouble + (hand != null && hand.Held != null ? 0.15 : 0.9));
                     if (take != null) cuesAt = Time.timeAsDouble + 0.3;
                 }

@@ -4594,7 +4594,7 @@ else:
     @unittest.skipUnless(_have_git.__func__(), "git is required")
     def test_a_publish_that_failed_after_uploading_is_tagged_not_merged_over(self):
         """A run can upload and then fail a later step: the index, not the
-        run's colour, says whether 0.1.1 is published. It is, so 0.1.1 is
+        run's color, says whether 0.1.1 is published. It is, so 0.1.1 is
         tagged where it was built, and dev's code fix ships as 0.1.2 -- not
         merged under a 0.1.1 that PyPI already holds without it."""
         with tempfile.TemporaryDirectory() as td:

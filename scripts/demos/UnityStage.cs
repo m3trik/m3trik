@@ -382,7 +382,7 @@ namespace M3trik.Demos
         }
 
         // ---- the pointer: UI Toolkit's own event path -------------------------------------------------------------
-        /// <summary>The panel point of an element's centre (or of <paramref name="at"/>, 0..1 across it).</summary>
+        /// <summary>The panel point of an element's center (or of <paramref name="at"/>, 0..1 across it).</summary>
         public static Vector2 PointOf(VisualElement element, Vector2? at = null)
         {
             Rect b = element.worldBound;

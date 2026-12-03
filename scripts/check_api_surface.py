@@ -1475,7 +1475,7 @@ def compute_api_delta(
     if not any("constants" in m for m in prior_json.get("modules", [])):
         # This baseline predates constant tracking, so every constant in the
         # package would read as new: 653 of them across the seven packages,
-        # burying that release's real changes under an upgrade artefact. The
+        # burying that release's real changes under an upgrade artifact. The
         # test suppresses only ADDITIONS and only on this one diff -- the next
         # baseline records the field, and removals are never suppressed.
         added = [k for k in added if new[k] != "(constant)"]

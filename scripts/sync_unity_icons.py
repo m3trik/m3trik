@@ -6,7 +6,7 @@ Manifest draws the same files, copied next to its editor kernel's assembly
 (``Kernel/Editor/Icons``; ``VectorIcons``), since a Unity package can reach no
 Python package's folder. Unity's built-in SVG importer (Unity 6.3+) makes each a
 UI Toolkit vector image, drawn tinted by ``Image.tintColor``, which multiplies:
-so the copy is the file verbatim but for the icon colour uitk recolours
+so the copy is the file verbatim but for the icon color uitk recolours
 (:data:`TINT`), written white, which the tint then gives exactly. A copy is the
 one sanctioned duplicate when a check holds it to its source: this is that
 check, run by CI's gate job. Each copy's ``.meta`` GUID, and the folder's, is
@@ -40,14 +40,14 @@ ASSEMBLY = "M3trik.Unitytk.Kernel.asmdef"
 #: The namespace each copied file's ``.meta`` GUID is derived in.
 GUID_NAMESPACE = "https://github.com/m3trik/unitytk/icons/"
 SCRIPT = "sync_unity_icons.py"
-#: The colour uitk's icons mean by "the icon's colour" (``IconManager`` recolours
+#: The color uitk's icons mean by "the icon's color" (``IconManager`` recolours
 #: it); written white in the copy, for a multiplying tint to give exactly.
 TINT = "#888888"
 WHITE = "#ffffff"
 
 
 def copied(svg: Path) -> str:
-    """*svg* as unitytk carries it: LF text, its icon colour white."""
+    """*svg* as unitytk carries it: LF text, its icon color white."""
     text = svg.read_bytes().decode("utf-8").replace("\r\n", "\n")
     return text.replace(TINT, WHITE).replace(TINT.upper(), WHITE)
 

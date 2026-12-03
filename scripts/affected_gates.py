@@ -79,7 +79,10 @@ _RECORD_READERS = (
 GATES: Tuple[Gate, ...] = (
     Gate("layers", "check_layers.py", ("*",), ("--check",), scope="package", own=("check_layers_baseline.json",)),
     Gate("saved names", "check_saved_names.py", ("*.ui", "*.py"), scope="package", own=("saved_names_baseline.json",)),
-    Gate("english", "check_english_only.py", ("*",), scope="repo"),
+    Gate(
+        "english", "check_english_only.py", ("*",), scope="repo",
+        own=("american_spelling.py", "american_spelling_baseline.json"),
+    ),
     Gate("docs", "check_docs.py", ("*.md",), ("--workspace", "{workspace}")),
     Gate(
         "workspace",

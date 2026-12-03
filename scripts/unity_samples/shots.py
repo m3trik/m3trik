@@ -28,7 +28,7 @@ SHOTS = (
     ("Turn", 25, 48, "The box turns half way round.", "middle"),
     ("Exit", 49, 72, "The box slides out to the right.", "outro"),
 )
-#: ``(frame, attribute, value)``: the motion the shots cut (centimetres, degrees).
+#: ``(frame, attribute, value)``: the motion the shots cut (centimeters, degrees).
 KEYS = (
     (1, "translateX", -300.0),
     (24, "translateX", 0.0),

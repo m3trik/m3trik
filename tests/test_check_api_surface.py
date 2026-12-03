@@ -2093,7 +2093,7 @@ class TestSymbolRemoveInReadsTheSharedConstant(unittest.TestCase):
 
     def test_an_ambiguous_name_stays_unreadable_rather_than_guessing(self):
         """Bound to two different strings in one module: report no deadline
-        (today's behaviour) rather than pick one and print a wrong version."""
+        (today's behavior) rather than pick one and print a wrong version."""
         mod = self._walk(
             '"""Mod."""\n'
             "\n"

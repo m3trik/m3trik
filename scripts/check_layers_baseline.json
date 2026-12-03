@@ -70,7 +70,6 @@
   "blendertk/mat_utils/marmoset_bridge/_marmoset_bridge.py names extapps (names)",
   "blendertk/mat_utils/marmoset_bridge/_marmoset_bridge.py names tentacle (names)",
   "blendertk/mat_utils/render_opacity/__init__.py names tentacle (names)",
-  "blendertk/mat_utils/shader_templates.py names tentacle (names)",
   "blendertk/mat_utils/substance_bridge/_substance_bridge.py names tentacle (names)",
   "blendertk/mat_utils/texture_path_editor.py names tentacle (names)",
   "blendertk/node_utils/_node_utils.py names tentacle (names)",

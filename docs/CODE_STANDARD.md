@@ -10,6 +10,8 @@ Every boundary here is a **holon**, a whole to its parts and a part to its whole
 
 Each classic pattern governs one relationship, and the shape assigns it at every scale: to its **parent** a holon is a plugin (it registers through a seam, touched only through its surface); to its **children** a kernel (it owns their seams); among **siblings** a slice in a declared order; **inside** a host-free model under host adapters; to its **twins** in other hosts or languages a contract pinned by generated cases; **over time** a version (tolerant readers, dated removals).
 
+In the industry's terms: inside, a holon is ports and adapters (hexagonal architecture); to its parent and its children it is a plug-in and a microkernel; its twins are held by contract tests over a contract declared first; and each check that holds a rule is an architectural fitness function.
+
 | Part | What it is | The rule, at every scale |
 |---|---|---|
 | **Charter** | purpose, owner, the secret it hides, what it refuses | One owner, one purpose, one secret. A charter that needs "and" is two holons. Write the refusals down. |

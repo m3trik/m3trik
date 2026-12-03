@@ -290,7 +290,7 @@ A rule a check holds needs nobody's memory, and a rule only review can hold is t
 | python | Before writing a helper | review |
 | python | Adapters | [`check_dcc_twins.py`](../scripts/check_dcc_twins.py) (a binding never overrides); review |
 | python | Operations | [`sync_workspace.py`](../scripts/sync_workspace.py) (each committed catalog is its declarations') |
-| python | Line endings | `.gitattributes` (batch files stored byte for byte), [`sync_shared_bat.py`](../scripts/sync_shared_bat.py) |
+| python | Line endings | `.gitattributes` (batch files stored byte for byte, as they were saved); review: the ending a file was saved with |
 | csharp | Version and style | review |
 | csharp | Naming and layout | review |
 | csharp | Parts are assemblies | [`check_layers.py`](../scripts/check_layers.py) (an assembly reference against the declared order) |

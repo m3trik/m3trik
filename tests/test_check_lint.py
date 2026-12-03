@@ -124,6 +124,24 @@ class TestReading(_Workspace):
         repo = self.repo("alpha", tests=JOB.format(pin="0.15.17", command="ruff check alpha  # the package only"))
         self.assertEqual(cl.commands(repo), [("tests.yml", "ruff check alpha")])
 
+    def test_the_linter_run_as_a_module_is_the_same_command(self):
+        repo = self.repo("alpha", tests=JOB.format(pin="0.15.17", command="python -m ruff check alpha"))
+        self.assertEqual(cl.commands(repo), [("tests.yml", "ruff check alpha")])
+        self.assertEqual(cl.unread(repo), [])
+
+    def test_a_line_that_names_the_lint_and_is_no_command_is_unread(self):
+        named = {
+            '"ruff check ."': '"ruff check ."',
+            "pip install ruff && ruff check .": "pip install ruff && ruff check .",
+            "echo x  # then ruff check": None,  # a comment names nothing
+        }
+        for command, line in named.items():
+            with self.subTest(command=command):
+                repo = self.repo(f"r{abs(hash(command))}", tests=JOB.format(pin="0.15.17", command=command))
+                self.assertEqual(cl.unread(repo), [("tests.yml", f"run: {line}")] if line else [])
+        action = self.repo("action", lint="jobs:\n  lint:\n    steps:\n      - uses: astral-sh/ruff-action@v3\n")
+        self.assertEqual(cl.unread(action), [("lint.yml", "uses: astral-sh/ruff-action@v3")])
+
     def test_each_command_is_read_once_in_file_order(self):
         repo = self.repo(
             "alpha",
@@ -224,6 +242,53 @@ class TestCheck(_Workspace):
                 code, out = self.check(name)
                 self.assertEqual(code, 2, out)
                 self.assertIn("cannot run", out)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_command_nothing_could_split_is_no_answer(self):
+        # A line continuation and an open quote: the reader raised, and the release saw a crash.
+        for command in ("ruff check alpha \\", 'ruff check "alpha'):
+            with self.subTest(command=command):
+                name = f"r{abs(hash(command))}"
+                self.repo(name, tests=JOB.format(pin="0.15.17", command=command))
+                code, out = self.check(name)
+                self.assertEqual(code, 2, out)
+                self.assertIn("cannot run", out)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_lint_named_in_a_form_this_cannot_run_is_no_answer(self):
+        # Each read as "no `ruff check`, nothing to hold": a pass for a lint nobody ran.
+        self.repo("quoted", tests=JOB.format(pin="0.15.17", command='"ruff check ."'))
+        self.repo("action", lint="jobs:\n  lint:\n    steps:\n      - uses: astral-sh/ruff-action@v3\n")
+        for name, workflow in (("quoted", "tests.yml"), ("action", "lint.yml")):
+            with self.subTest(name=name):
+                code, out = self.check(name)
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"NO ANSWER for {name}", out)
+                self.assertIn(workflow, out)
+                self.assertNotIn("nothing to hold", out)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_command_it_can_run_still_runs_beside_one_it_cannot(self):
+        first = self.repo(
+            "alpha",
+            a_tests=JOB.format(pin="0.15.17", command="ruff check alpha"),
+            b_static=JOB.format(pin="0.15.17", command="pip install x && ruff check tests"),
+        )
+        code, out = self.check("alpha")
+        self.assertEqual(code, 2, out)
+        self.assertEqual(self.calls(), ["alpha|check alpha"])
+        (first / "findings.txt").write_text("alpha/a.py:1:1: F401", encoding="utf-8")
+        self.assertEqual(self.check("alpha")[0], 1, "a finding outranks what could not be read")
+
+    def test_a_version_asked_for_other_than_by_one_pin_is_no_answer(self):
+        # A range or a matrix value read as no pin at all, so any linter here answered.
+        for asked in ("ruff>=0.15", "ruff~=0.15.0", "ruff==${{ matrix.ruff }}"):
+            with self.subTest(asked=asked):
+                name = f"r{abs(hash(asked))}"
+                self.repo(name, tests=JOB.format(pin="0.15.17", command="ruff check .").replace("ruff==0.15.17", asked))
+                code, out = self.check(name)
+                self.assertEqual(code, 2, out)
+                self.assertIn(asked.split()[0], out)
         self.assertEqual(self.calls(), [])
 
     def test_a_finding_outranks_no_answer(self):

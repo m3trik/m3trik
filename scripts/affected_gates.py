@@ -13,6 +13,8 @@ change reaches), and it is the same command by hand.
 A gate is one row of :data:`GATES`: a script the gates table in ``AGENTS.md``
 already names, the changed paths that reach it, and what its run is narrowed to
 (the ecosystem packages the change touched, the repos it touched, or nothing).
+A change to the gate itself (its script, or a file it declares its own: a
+baseline) reaches it too, and runs it whole: it can change the verdict anywhere.
 So this adds no check, only an earlier run of one. A row belongs here when its
 script answers in a few seconds; the slow ones stay with CI and the release (the
 twins' written-once scan, public hygiene, the API surface).
@@ -60,14 +62,23 @@ class Gate:
     #: ecosystem packages), ``"repo"`` (the touched repos) or nothing. A narrowed
     #: gate whose change touched none is not run.
     scope: str = ""
+    #: Patterns of the files that are the gate's own beside its script (a baseline):
+    #: a change to one, or to the script, runs the gate whole, never narrowed.
+    own: Tuple[str, ...] = ()
 
 
 #: The sources every runtime's generated copy is built from, and the copies.
 _CONTRACTS = ("pythontk/*.py", "unitytk/*", "*.g.cs", "records.js")
+#: What the scene records are held to beside them: the doc table, the published format
+#: and schema, each host's producers, the product's entry points.
+_RECORD_READERS = (
+    "mayatk/docs/data_nodes.md", "DELIVERABLE_FORMAT.md", "scene_records.schema.json",
+    "*/env_utils/fbx_utils.py", "tentacle/pyproject.toml",
+)
 
 GATES: Tuple[Gate, ...] = (
-    Gate("layers", "check_layers.py", ("*",), ("--check",), scope="package"),
-    Gate("saved names", "check_saved_names.py", ("*.ui", "*.py"), scope="package"),
+    Gate("layers", "check_layers.py", ("*",), ("--check",), scope="package", own=("check_layers_baseline.json",)),
+    Gate("saved names", "check_saved_names.py", ("*.ui", "*.py"), scope="package", own=("saved_names_baseline.json",)),
     Gate("english", "check_english_only.py", ("*",), scope="repo"),
     Gate("docs", "check_docs.py", ("*.md",), ("--workspace", "{workspace}")),
     Gate(
@@ -75,14 +86,21 @@ GATES: Tuple[Gate, ...] = (
         "sync_workspace.py",
         (
             "AGENTS.md", "CLAUDE.md", ".agents/*", "*/.agents/*", "*/.claude/rules/*", "m3trik/agents/*",
-            "m3trik/workspace.json", "m3trik/docs/CODE_STANDARD.md", "operations.py", "operations.json",
-            "pyproject.toml", "*/.github/workflows/*", "*/agent_instructions/starter/*",
+            "m3trik/workspace.json", "m3trik/docs/CODE_STANDARD.md", "m3trik/docs/CODEBASE_MANIFEST.md",
+            "operations.py", "operations.json", "pyproject.toml", "*/.github/workflows/*",
+            "*/agent_instructions/starter/*",
         ),
         ("--check",),
     ),
-    Gate("csharp", "check_csharp.py", ("*.cs", "*.asmdef"), ("--check",)),
+    Gate(
+        "context budget",
+        "check_context_budget.py",
+        ("AGENTS.md", "CLAUDE.md", "m3trik/workspace.json", "pyproject.toml"),
+        ("--no-runtime", "--no-memory"),
+    ),
+    Gate("csharp", "check_csharp.py", ("*.cs", "*.asmdef"), ("--check",), own=("check_csharp_baseline.json",)),
     Gate("ui spacers", "check_ui_spacers.py", ("*.ui",)),
-    Gate("scene records", "sync_scene_records.py", _CONTRACTS, ("--check",)),
+    Gate("scene records", "sync_scene_records.py", _CONTRACTS + _RECORD_READERS, ("--check",)),
     Gate("operation contract", "sync_operation_contract.py", _CONTRACTS, ("--check",)),
     Gate("unity contracts", "sync_unity_contracts.py", _CONTRACTS, ("--check",)),
     Gate("job queue", "sync_job_queue.py", ("job_queue.py", "QueueLayout.g.cs"), ("--check",)),
@@ -93,7 +111,7 @@ GATES: Tuple[Gate, ...] = (
         ("shadow_horizon.glsl", "shadow_rig.js", "ShadowPlaneHorizon.hlsl"),
         ("--check",),
     ),
-    Gate("shared bat", "sync_shared_bat.py", ("package-manager.bat",), ("--check",)),
+    Gate("shared bat", "sync_shared_bat.py", ("package-manager.bat", "pm_doctor.py"), ("--check",)),
     Gate("unity icons", "sync_unity_icons.py", ("uitk/uitk/icons/*.svg", "*/Kernel/Editor/Icons/*"), ("--check",)),
 )
 
@@ -141,11 +159,12 @@ def select(
     packages = ecosystem(workspace)
     selected = []
     for gate in gates:
+        whole = any(matches(path, pattern) for path in paths for pattern in (gate.script,) + gate.own)
         reached = [path for path in paths if any(matches(path, pattern) for pattern in gate.patterns)]
-        if not reached:
+        if not (reached or whole):
             continue
         argv = [arg.replace("{workspace}", str(workspace)) for arg in gate.args]
-        if gate.scope:
+        if gate.scope and not whole:
             heads = sorted({path.split("/", 1)[0] for path in reached if "/" in path})
             if gate.scope == "package":
                 narrowed = [head for head in heads if head in packages]

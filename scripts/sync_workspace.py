@@ -860,21 +860,25 @@ def meta_drift(
     return drift
 
 
+def repos(workspace: Path = WORKSPACE) -> List[str]:
+    """The repos checked out under *workspace*, by name: each child folder holding
+    ``.git``. Membership is measured, never listed. A hidden folder is tooling
+    state (``.claude`` keeps the ledgers' history in a repo of its own), no unit.
+    Every script that walks the workspace asks here (``push.ps1``: ``Get-MemberRepos``)."""
+    return sorted(
+        child.name
+        for child in Path(workspace).iterdir()
+        if not child.name.startswith(".") and (child / ".git").exists()
+    )
+
+
 def unclassified(workspace: Path = WORKSPACE) -> List[str]:
-    """Child repos (a folder holding ``.git``, not a hidden one: tooling
-    state, like ``.claude``'s ledger history, is no unit) with no manifest
-    entry. None beside a lone clone: the repos there are someone else's."""
+    """The repos of *workspace* (:func:`repos`) with no manifest entry. None
+    beside a lone clone: the repos there are someone else's."""
     if not is_workspace(workspace):
         return []
     declared = {unit["path"] for unit in load()["units"]}
-    return sorted(
-        child.name
-        for child in workspace.iterdir()
-        if child.is_dir()
-        and not child.name.startswith(".")
-        and (child / ".git").exists()
-        and child.name not in declared
-    )
+    return [name for name in repos(workspace) if name not in declared]
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

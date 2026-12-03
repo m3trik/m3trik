@@ -17,10 +17,12 @@ repo's root (where a workflow step runs) with this interpreter's ruff. The
 workflow stays the one place a package says what its lint is.
 
 Exit 0: every command passed. 1: a finding. 2: no answer -- no ruff here, a ruff
-that is not the pinned one (its rules are not the pull request's), a command
-only a shell could read, a linter that broke. A release stops on 2 as it does on
-1: a check that could not run has held nothing. A repo whose workflows run no
-``ruff check`` has nothing to hold, and passes.
+that is not the pinned one (its rules are not the pull request's), a version
+asked for as anything but one pin, a command only a shell could read, a lint
+named in a form this cannot run (quoted, after another command, an action), a
+linter that broke. A release stops on 2 as it does on 1: a check that could not
+run has held nothing. A repo whose workflows name no lint has nothing to hold,
+and passes.
 """
 import argparse
 import importlib.util
@@ -34,12 +36,24 @@ from typing import List, Optional, Sequence, Tuple
 
 SCRIPTS = Path(__file__).resolve().parent
 WORKSPACE = SCRIPTS.parents[1]
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import sync_workspace as sync  # noqa: E402  (which folders are repos is read once, there)
 
 #: A workflow line that runs the linter: a step's own ``run:`` value, or one line
-#: of its block. A step's ``name:`` and a comment start with something else.
-COMMAND = re.compile(r"^\s*(?:-\s+)?(?:run:\s*)?(ruff\s+check\b[^#\r\n]*)")
+#: of its block, the linter called by name or as the interpreter's module. A
+#: step's ``name:`` and a comment start with something else.
+COMMAND = re.compile(r"^\s*(?:-\s+)?(?:run:\s*)?(?:python3?\s+-m\s+)?(ruff\s+check\b[^#\r\n]*)")
+#: The lint named any other way: quoted, after another command, as an action.
+NAMED = re.compile(r"\bruff[\s\"']+check\b|\bruff-action\b")
 #: The version a workflow installs.
 PIN = re.compile(r"\bruff==(\d+(?:\.\d+)+)")
+#: A version a workflow asks of the linter, however it is written; the one form that pins.
+ASKED = re.compile(r"\bruff((?:[<>]=?|[=~!]=)[^\s\"',;]*)")
+EXACT = re.compile(r"==\d+(?:\.\d+)+")
+#: Where a line's own text starts, and where its comment does.
+_LEAD, _COMMENT = re.compile(r"^\s*(?:-\s+)?"), re.compile(r"(?:^|\s)#.*")
 #: What only a shell could read: such a command is reported, never guessed at.
 SHELL = re.compile(r"[|&;<>$`(){}*?]")
 #: The most lines of one command's report this prints.
@@ -51,18 +65,43 @@ def _workflows(repo: Path) -> List[Path]:
     return sorted(path for pattern in ("*.yml", "*.yaml") for path in folder.glob(pattern))
 
 
+def _lines(repo: Path) -> List[Tuple[str, str]]:
+    """``(workflow file, line)`` for every line of *repo*'s workflows, in file order."""
+    return [
+        (path.name, line)
+        for path in _workflows(repo)
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+    ]
+
+
+def _said(line: str) -> str:
+    """What *line* itself says: no indent, no list dash, no comment."""
+    return _LEAD.sub("", _COMMENT.sub("", line)).strip()
+
+
 def commands(repo: Path) -> List[Tuple[str, str]]:
     """``(workflow file, command)`` for each distinct ``ruff check`` *repo*'s
     workflows run, in file order."""
     found: List[Tuple[str, str]] = []
-    for path in _workflows(repo):
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            match = COMMAND.match(line)
-            if not match:
-                continue
-            command = " ".join(match.group(1).split())
-            if all(command != seen for _, seen in found):
-                found.append((path.name, command))
+    for workflow, line in _lines(repo):
+        match = COMMAND.match(line)
+        if not match:
+            continue
+        command = " ".join(match.group(1).split())
+        if all(command != seen for _, seen in found):
+            found.append((workflow, command))
+    return found
+
+
+def unread(repo: Path) -> List[Tuple[str, str]]:
+    """``(workflow file, line)`` for each line that names the lint and is no command
+    :func:`commands` reads: quoted, after another command, an action. A step's
+    ``name:`` and a comment name nothing."""
+    found = []
+    for workflow, line in _lines(repo):
+        said = _said(line)
+        if NAMED.search(said) and not said.startswith("name:") and not COMMAND.match(line):
+            found.append((workflow, said))
     return found
 
 
@@ -98,6 +137,9 @@ def _unanswered(repo: Path, ruff: Optional[Sequence[str]], here: Optional[str]) 
     answers it; empty when it can."""
     pinned = pins(repo)
     install = f"python -m pip install ruff=={pinned[0]}" if len(pinned) == 1 else "install the ruff its workflows pin"
+    loose = sorted({spec for _, line in _lines(repo) for spec in ASKED.findall(_said(line)) if not EXACT.fullmatch(spec)})
+    if loose:
+        return f"its workflows ask for ruff{loose[0]}: which linter that is, no one can say here, so they pin one (ruff==X.Y.Z)"
     if len(pinned) > 1:
         return f"its workflows pin ruff {' and '.join(pinned)}: one linter answers, so they name one version"
     if not ruff:
@@ -119,9 +161,16 @@ def check(names: Sequence[str], workspace: Path = WORKSPACE, ruff: Optional[Sequ
             print(f"[lint] not a git repo: {repo}")
             unanswered = True
             continue
-        found = commands(repo)
+        found, named = commands(repo), unread(repo)
+        for workflow, line in named:
+            print(
+                f"[lint] NO ANSWER for {name}: `{line}` ({workflow}) names the lint in a form this cannot run: "
+                "give `ruff check` a line of its own"
+            )
+            unanswered = True
         if not found:
-            print(f"[lint] {name}: no `ruff check` in its workflows, nothing to hold.")
+            if not named:
+                print(f"[lint] {name}: no `ruff check` in its workflows, nothing to hold.")
             continue
         why = _unanswered(repo, ruff, here)
         if why:
@@ -129,13 +178,17 @@ def check(names: Sequence[str], workspace: Path = WORKSPACE, ruff: Optional[Sequ
             unanswered = True
             continue
         for workflow, command in found:
-            if SHELL.search(command):
+            try:
+                words = [] if SHELL.search(command) else shlex.split(command)[1:]
+            except ValueError:  # an open quote, a line carried on to the next
+                words = []
+            if not words:
                 print(f"[lint] NO ANSWER for {name}: cannot run `{command}` ({workflow}) as written: a shell reads it")
                 unanswered = True
                 continue
             try:
                 done = subprocess.run(
-                    [*ruff, *shlex.split(command)[1:]], cwd=str(repo), stdin=subprocess.DEVNULL,
+                    [*ruff, *words], cwd=str(repo), stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600,
                 )
                 code, report = done.returncode, done.stdout.decode("utf-8", "replace")
@@ -158,12 +211,6 @@ def check(names: Sequence[str], workspace: Path = WORKSPACE, ruff: Optional[Sequ
     return 1 if failed else 2 if unanswered else 0
 
 
-def repos(workspace: Path) -> List[str]:
-    """The repos of *workspace*: its folders holding ``.git``. A hidden folder is
-    tooling state, never a unit."""
-    return sorted(path.parent.name for path in Path(workspace).glob("*/.git") if not path.parent.name.startswith("."))
-
-
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("repos", nargs="*", help="repo folders under the workspace (default: all)")
@@ -172,7 +219,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")  # a report may hold what the console cannot print
 
-    names = list(args.repos) or repos(Path(args.workspace))
+    names = list(args.repos) or sync.repos(Path(args.workspace))
     if not names:  # nothing checked is not clean
         print(f"[lint] no git repo under {args.workspace}")
         return 2

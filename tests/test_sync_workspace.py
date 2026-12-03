@@ -378,6 +378,16 @@ class TestSemantics(unittest.TestCase):
         self.assertEqual(len(drift), 1)
         self.assertTrue(drift[0].startswith("bad.yml:1:"))
 
+    def test_the_repos_are_the_child_folders_holding_git(self):
+        """Measured, never listed; a file named like a repo and a plain folder are none."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in (".claude", "zeta", "alpha"):
+                (Path(tmp) / name / ".git").mkdir(parents=True)
+            (Path(tmp) / "plain").mkdir()
+            (Path(tmp) / "notes.txt").write_text("x", encoding="utf-8")
+            self.assertEqual(sw.repos(Path(tmp)), ["alpha", "zeta"])
+            self.assertEqual(sw.repos(tmp), ["alpha", "zeta"], "a path given as text reads alike")
+
     def test_a_hidden_folder_is_no_unit_whatever_it_holds(self):
         """``.claude`` keeps the ledgers' history in a repo of its own: tooling
         state, never a member the manifest must declare."""

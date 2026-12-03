@@ -120,6 +120,20 @@ class TestSessionStart(_HookCase):
         self.hook("session-start", {})
         self.assertFalse((self.project / ".claude" / ".git").exists())
 
+    def test_a_marker_no_stop_will_read_is_removed(self):
+        """A session that ends mid-turn leaves its marker, and only its own Stop reads
+        one: thirteen had gathered. A session start removes those past their time."""
+        folder = self.data / "critique"
+        folder.mkdir()
+        old, waited, fresh, log = (folder / name for name in ("gone.txt", "gone.waited", "live.txt", "log.jsonl"))
+        for path in (old, waited, fresh, log):
+            path.write_text("x\n", encoding="utf-8")
+        long_ago = time.time() - 40 * 86400
+        for path in (old, waited, log):
+            os.utime(path, (long_ago, long_ago))
+        self.hook("session-start", {})
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["live.txt", "log.jsonl"])
+
     def test_no_backlog_or_no_entry_costs_no_context(self):
         self.assertEqual(self.hook("session-start", {}), {})
         self._backlog("# Backlog\n\nNothing open.\n")
@@ -543,6 +557,41 @@ class TestGates(_HookCase):
                 self.assertNotIn("static gates FAILED", line)
                 self.assertEqual(self.log()[-1]["gates"], verdict)
 
+    def test_a_docs_turn_whose_gates_could_not_run_is_told(self):
+        # It was told nothing: the log alone held the verdict, and the turn read as checked.
+        cases = {
+            "error": ("sys.exit(3)", 30),
+            "timeout": ("import time\ntime.sleep(60)", 6),
+        }
+        for verdict, (body, budget) in cases.items():
+            with self.subTest(verdict=verdict):
+                self.gate_selector(body)
+                self.doc()
+                line = self.stop(budget=budget)
+                self.assertIn("python m3trik/scripts/affected_gates.py docs/guide.md --run", line)
+                self.assertNotIn("affected_tests.py", line, "documents have no tests to run")
+                entry = self.log()[-1]
+                self.assertEqual((entry["asked"], entry["gates"]), (True, verdict))
+
+    def test_gates_that_pass_beside_a_shell_write_vouch_for_nothing_they_cannot_name(self):
+        # The ask said "passed; do not rerun them" of files the gates were never handed.
+        self.selector(run='print("=== affected tests: all passed ===")')
+        self.gate_selector()
+        self.code()
+        self.edit(command="sed -i 's/a/b/' pkg/b.py")
+        line = self.stop()
+        self.assertNotIn("static gates they reach passed", line)
+        self.assertIn("affected_gates.py pkg/a.py plus any file you changed through the shell --run", line)
+        self.assertEqual(self.log()[-1]["gates"], "partial")
+
+    def test_a_turn_that_wrote_only_through_the_shell_is_pointed_at_its_gates(self):
+        self.gate_selector()
+        self.edit(command="sed -i 's/a/b/' pkg/b.py")
+        line = self.stop()
+        self.assertIn("affected_gates.py <the files you changed> plus any file you changed through the shell --run", line)
+        self.assertEqual(self.gate_calls(), [], "the selector has no file to be handed")
+        self.assertEqual(self.log()[-1]["gates"], "partial")
+
     def test_a_change_no_gate_reaches_says_nothing_of_gates(self):
         self.gate_selector('print("No gate reaches these changes.")')
         self.code()
@@ -682,6 +731,72 @@ class TestGuard(_HookCase):
             with self.subTest(command=command):
                 self.assertAsks(command)
 
+    def test_a_script_of_several_lines_is_read_as_one(self):
+        """A kill and the name it reaches were paired only inside one line. Code handed
+        to an exec tool and a PowerShell block are several, so each of these ran unasked."""
+        for command in (
+            'import psutil\nfor p in psutil.process_iter():\n    if p.name().lower().startswith("maya"):\n        p.kill()',
+            'import psutil\n[p.terminate() for p in psutil.process_iter() if "blender" in p.name()]',
+            "foreach ($p in Get-Process maya) {\n  $p.Kill()\n}",
+            "Get-Process maya |\n  Stop-Process -Force",
+            "$id = (Get-Process maya).Id\nStop-Process -Id $id",
+            "$p = Get-Process maya; $p.Kill()",
+            'foreach (var p in Process.GetProcessesByName("Unity"))\n{\n    p.Kill();\n}',
+            '$n = "maya"; Stop-Process -Name $n',
+            "echo maya.exe | ForEach-Object { taskkill /F /IM $_ }",
+            "pgrep -f blender | xargs kill -9",
+        ):
+            with self.subTest(command=command):
+                self.assertAsks(command)
+
+    def test_a_kill_is_read_in_each_form_a_shell_takes(self):
+        for command in (
+            "Get-Process maya | kill",
+            "gps blender | kill",
+            "(Get-Process maya).CloseMainWindow()",
+            "Get-CimInstance Win32_Process -Filter \"name='maya.exe'\" | Invoke-CimMethod -MethodName Terminate",
+            'Stop-Process -Name "ma*" -Force',
+            "taskkill /F /IM *",
+            'Get-Process | Where-Object { $_.Path -like "*Autodesk*" } | Stop-Process',
+        ):
+            with self.subTest(command=command):
+                self.assertAsks(command)
+        processes = [(100, "maya.exe"), (99, "python.exe")]
+        self.assertAsks("Stop-Process 100 -Force", processes, about="maya.exe")
+        self.assertAsks("tskill 100", processes, about="maya.exe")
+        self.assertIsNone(self.verdict("Stop-Process 99 -Force", processes))
+        self.assertIsNone(self.verdict('Stop-Process -Name "py*" -Force', processes), "no application is named like it")
+
+    def test_a_comment_or_a_heredoc_that_is_run_hides_nothing(self):
+        # An apostrophe in a comment opened a quote that never closed, so the rest of the
+        # call was one comment; a heredoc piped to an interpreter was taken for one written.
+        for command in (
+            "# don't wait\ntaskkill /F /IM maya.exe",
+            "ls  # it's here\ntaskkill /F /IM maya.exe",
+            '// don\'t wait\nforeach (var p in Process.GetProcessesByName("Unity")) p.Kill();',
+            "cat <<'EOF' | python -\nimport os\nos.system('taskkill /F /IM maya.exe')\nEOF",
+            "# don't attach twice\nconn = MayaConnection.get_instance()\nconn.connect(force_new_instance=False)",
+        ):
+            with self.subTest(command=command):
+                self.assertAsks(command)
+
+    def test_a_name_that_only_begins_like_an_application_asks_nothing(self):
+        for command in (
+            'pkill -f "pytest mayatk"',
+            "Stop-Process -Name python  # clean up the mayatk test run",
+            'Get-ChildItem -r *.py | Select-String "Stop-Process -Name maya"',
+            'gci -r | sls "taskkill /IM maya.exe"',
+            "taskkill /IM python.exe /F; python mayatk/tests/run_tests.py",
+            'Stop-Process -Name python -Force\nblender --background --python-expr "print(1)"',
+            "proc = subprocess.Popen(['mayapy', 'x.py'])\nproc.wait(5)\nproc.kill()",
+            "python unitytk/tests/run_tests.py; kill %1",
+            # a process the call itself started is its own to end
+            "$p = Start-Process mayapy -ArgumentList 'x.py' -PassThru\nStart-Sleep 5\nStop-Process -Id $p.Id",
+            "mayapy x.py &\nsleep 5\nkill $!",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command))
+
     def test_ending_a_process_by_its_id_asks_only_when_it_is_an_application(self):
         processes = [(4321, "maya.exe"), (99, "python.exe"), (7, "Adobe Substance 3D Painter.exe")]
         self.assertAsks("taskkill /PID 4321 /F", processes, about="4321")
@@ -728,6 +843,14 @@ class TestGuard(_HookCase):
         self.assertAsks(command, [(4321, "maya.exe")], about="maya.exe")
         self.assertAsks("[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')", [(8, "blender.exe")], about="blender.exe")
         self.assertIsNone(self.verdict('grep -rn "pyautogui" .', [(4321, "maya.exe")]))
+        for focus in (  # the rule names focus too: taking it moves a person's keys to another window
+            'python -c "from pywinauto import Application; Application().connect(title=\'x\').top_window().set_focus()"',
+            'python -c "import ctypes; ctypes.windll.user32.SetForegroundWindow(hwnd)"',
+            "(New-Object -ComObject WScript.Shell).AppActivate('Untitled')",
+            'python -c "from pynput.keyboard import Controller; Controller().type(\'a\')"',
+        ):
+            with self.subTest(command=focus):
+                self.assertAsks(focus, [(4321, "maya.exe")], about="maya.exe")
 
     def test_a_command_with_nothing_to_guard_never_reads_the_process_list(self):
         def never():

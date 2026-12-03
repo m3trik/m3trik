@@ -88,6 +88,20 @@ class TestSelect(_Workspace):
         self.assertEqual(self.rows(["tools/x.py", "alpha/a.py", "loose/x.py"], gates), {"english": ["alpha", "tools"]})
         self.assertEqual(self.rows(["loose/x.py", "root.txt"], gates), {})
 
+    def test_a_change_to_a_gate_itself_runs_it_whole(self):
+        # Its script, or a file it declares its own (a baseline), can change its verdict
+        # everywhere and sits in no package: narrowed to what was touched, it ran nothing.
+        gates = (
+            ag.Gate("layers", "layers.py", ("*",), ("--check",), scope="package", own=("layers_baseline.json",)),
+            ag.Gate("english", "english.py", ("*",), scope="repo"),
+            ag.Gate("docs", "docs.py", ("*.md",)),
+        )
+        self.assertEqual(self.rows(["m3trik/scripts/layers_baseline.json"], gates), {"layers": ["--check"]})
+        self.assertEqual(self.rows(["m3trik/scripts/docs.py"], gates), {"docs": []})
+        self.assertEqual(self.rows(["tools/english.py"], gates)["english"], [], "every repo, not the one it sits in")
+        beside = self.rows(["alpha/alpha/a.py", "m3trik/scripts/layers.py"], gates)
+        self.assertEqual(beside["layers"], ["--check"], "whole, not the one package touched beside it")
+
     def test_the_workspace_is_handed_to_a_gate_that_asks_for_it(self):
         gates = (ag.Gate("docs", "docs.py", ("*.md",), ("--workspace", "{workspace}")),)
         self.assertEqual(self.rows(["alpha/README.md"], gates), {"docs": ["--workspace", str(self.workspace)]})
@@ -193,7 +207,7 @@ class TestTheRealTable(unittest.TestCase):
         import subprocess
 
         listed = []
-        for repo in sorted(p.parent for p in ag.WORKSPACE.glob("*/.git")):
+        for repo in (ag.WORKSPACE / name for name in ag.sync.repos(ag.WORKSPACE)):
             # Tracked files and new ones not yet committed (never an ignored file): the tree as it stands.
             done = subprocess.run(
                 ["git", "-C", str(repo), "ls-files", "--cached", "--others", "--exclude-standard"],
@@ -202,7 +216,7 @@ class TestTheRealTable(unittest.TestCase):
             listed += [f"{repo.name}/{line}" for line in done.stdout.splitlines()]
         self.assertTrue(listed, "git listed nothing")
         for gate in ag.GATES:
-            for pattern in gate.patterns:
+            for pattern in gate.patterns + gate.own:
                 if not any(ch.isalnum() for ch in pattern.replace("*", "").split(".")[0]):
                     continue  # ``*``, ``*.py``: a kind of file, never one place
                 with self.subTest(gate=gate.name, pattern=pattern):
@@ -216,6 +230,33 @@ class TestTheRealTable(unittest.TestCase):
         self.assertEqual(reached["layers"], ["--check", "pythontk"])
         self.assertEqual(reached["english"], ["pythontk"])
         self.assertNotIn("docs", reached)
+
+    def test_a_file_a_gate_reads_reaches_it(self):
+        # Each is read by its gate's script, and its change reached no run of it.
+        format_folder = "pythontk/pythontk/core_utils/engines/scene_export"
+        reads = {
+            "m3trik/scripts/check_layers_baseline.json": ("layers", ["--check"]),
+            "m3trik/scripts/check_layers.py": ("layers", ["--check"]),
+            "m3trik/scripts/saved_names_baseline.json": ("saved names", []),
+            "m3trik/scripts/check_csharp_baseline.json": ("csharp", ["--check"]),
+            "m3trik/scripts/check_english_only.py": ("english", []),
+            "m3trik/scripts/check_ui_spacers.py": ("ui spacers", []),
+            "m3trik/docs/CODEBASE_MANIFEST.md": ("workspace", ["--check"]),
+            "mayatk/docs/data_nodes.md": ("scene records", ["--check"]),
+            "mayatk/mayatk/env_utils/fbx_utils.py": ("scene records", ["--check"]),
+            "blendertk/blendertk/env_utils/fbx_utils.py": ("scene records", ["--check"]),
+            f"{format_folder}/DELIVERABLE_FORMAT.md": ("scene records", ["--check"]),
+            f"{format_folder}/scene_records.schema.json": ("scene records", ["--check"]),
+            "tentacle/pyproject.toml": ("scene records", ["--check"]),
+            "m3trik/pm_doctor.py": ("shared bat", ["--check"]),
+            "mayatk/mayatk/env_utils/pm_doctor.py": ("shared bat", ["--check"]),
+            "uitk/AGENTS.md": ("context budget", ["--no-runtime", "--no-memory"]),
+            "m3trik/workspace.json": ("context budget", ["--no-runtime", "--no-memory"]),
+        }
+        for path, (name, argv) in reads.items():
+            with self.subTest(path=path):
+                reached = {gate.name: args for gate, args in ag.select([path])}
+                self.assertEqual(reached.get(name), argv)
 
     def test_an_instruction_file_reaches_the_workspace_check(self):
         for path in ("pythontk/AGENTS.md", "m3trik/agents/packs/python.md", "uitk/.agents/packs/principles.md"):

@@ -182,18 +182,23 @@ def _read_readme_summary(repo_root: Path) -> str:
     return ""
 
 
+def _sync_workspace():
+    """``sync_workspace``, beside this file: the reader of what the workspace declares."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import sync_workspace
+
+    return sync_workspace
+
+
 def _declared_domains() -> dict[str, str]:
     """Repo name -> its domain line, as ``m3trik/workspace.json`` declares it.
 
     The one declared fact in an otherwise measured report. A repo with no entry
     reads Unclassified (``sync_workspace.py`` reports it too).
     """
-    here = str(Path(__file__).resolve().parent)
-    if here not in sys.path:
-        sys.path.insert(0, here)
-    import sync_workspace
-
-    return sync_workspace.domains()
+    return _sync_workspace().domains()
 
 
 def _tracked_relative_files(repo_root: Path) -> list[Path]:
@@ -638,12 +643,7 @@ def generate_inventory(workspace_root: Path, output_dir: Path) -> tuple[Path, Pa
     output_dir.mkdir(parents=True, exist_ok=True)
     domain_map = _declared_domains()
     repo_roots = sorted(
-        [
-            child
-            for child in workspace_root.iterdir()
-            # A hidden folder is tooling state (``.claude``'s ledger history), no unit.
-            if child.is_dir() and not child.name.startswith(".") and (child / ".git").exists()
-        ],
+        (workspace_root / name for name in _sync_workspace().repos(workspace_root)),
         key=lambda path: path.name.lower(),
     )
     repos = [

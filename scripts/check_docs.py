@@ -581,11 +581,12 @@ def run_workspace(
     ``skip_unversioned`` is the CI form (see the module docstring): a missing
     link target outside every child repo is a named SKIP, not a FAIL.
     """
-    repos: List[Tuple[str, Path]] = [
-        (c.name, c) for c in sorted(ws_root.iterdir())
-        # A hidden folder is tooling state (``.claude``'s ledger history), no unit.
-        if c.is_dir() and not c.name.startswith(".") and (c / ".git").exists()
-    ]
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import sync_workspace  # which folders are repos is read once, there
+
+    repos: List[Tuple[str, Path]] = [(name, ws_root / name) for name in sync_workspace.repos(ws_root)]
 
     # file -> (ws_rel_label, repo_name, is_generated)
     catalog: Dict[Path, Tuple[str, str, bool]] = {}

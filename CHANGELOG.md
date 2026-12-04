@@ -1,5 +1,7 @@
 # m3trik — Changelog
 
+- **2026-12-04 -- Docs: the docs standard's Writing section loses its preamble and work history (`docs/DOCS_STANDARD.md`).** Its rules and examples are unchanged.
+
 - **2026-12-04 -- Fixed: the docs sweep counts an absolute GitHub link to a workspace repo's file as an inbound link (`scripts/check_docs.py`).** Cross-repo links and PyPI pages are absolute, so a design note linked only from its tool guide in another repo read as an orphan.
   - Test: `tests/test_check_docs.py` `TestAbsoluteRepoLinksAreInbound`.
 

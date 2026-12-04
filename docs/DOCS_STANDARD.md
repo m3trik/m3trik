@@ -51,7 +51,7 @@ Vendored trees are never linted: `comfyui/app/**` (upstream ComfyUI + node packs
 
 ## Writing — each doc has one reader and one job
 
-The sections above keep docs wired; this one keeps them worth reading. An entry that states the obvious, or describes a tool its author did not understand, costs the codebase more credibility than a missing entry does: a reader who catches one such line discounts the rest. The rules an agent loads when it touches a doc are the [`docs` pack](../agents/packs/docs.md); this is their long form.
+An entry that states the obvious, or describes a tool its author did not understand, costs more credibility than a missing one: a reader who catches one such line discounts the rest. The [`docs` pack](../agents/packs/docs.md) is the short form an agent loads; this is the long form.
 
 ### What each kind is for
 
@@ -84,7 +84,7 @@ What a guide used to hold goes where it is read and cannot drift: behavior in de
 
 An entry is written from the tool, never from its name or from the entry it replaces.
 
-1. **State the concept first.** Before any prose, write three to five sentences: who the tool is for, the work it replaces, what it does at each stage of its pipeline, and which part of its design is the centerpiece. Take it from the concept of record: the maintainer's own statement, at the head of the topic's design note (in the workspace, "What it is" in `.claude/<topic>_design.md`). Where there is none, draft it. For a pitch (a front-page README, the profile README, a showcase or demo page), ask the maintainer to confirm or correct the draft before writing. For a guide or a reference, write from the draft and put it at the head of the reply that hands the doc over, where the maintainer can correct it. A confirmed concept is recorded in the design note. A guide says what a tool does and never why it exists, so a page written from guides alone comes out as a feature list. *The showcase page was written that way twice: it said the Shot Manifest "makes a shot per step" where its concept is setup automated on a scene's existing assets and QA of the scene against the sheet, and it gave the behavior system, the pipeline's centerpiece, one closing line.*
+1. **State the concept first.** Before any prose, write three to five sentences: who the tool is for, the work it replaces, what it does at each stage of its pipeline, and which part of its design is the centerpiece. Take it from the concept of record: the maintainer's own statement, at the head of the topic's design note (in the workspace, "What it is" in `.claude/<topic>_design.md`). Where there is none, draft it. For a pitch (a front-page README, the profile README, a showcase or demo page), ask the maintainer to confirm or correct the draft before writing. For a guide or a reference, write from the draft and put it at the head of the reply that hands the doc over, where the maintainer can correct it. A confirmed concept is recorded in the design note. A guide says what a tool does and never why it exists, so a page written from guides alone comes out as a feature list.
 2. **Read before describing.** First what holds the design: the topic's design note, its format's spec and the rules beside its code (`AGENTS.md`). Then the tool's guide, its public class's docstring, the names of its tests (they list the hard cases), its CHANGELOG entries (they record what was hard to get right) and, for a panel, its help text. Then one real run, or the output of one.
 3. **Name the problem it solves that a stock tool does not, and say it in the entry.** If that does not fit in one sentence, the entry is not ready: keep reading, or leave the tool out. An entry says what the tool is, why it is needed and what makes it novel, and the work as it is without the tool comes before what the tool does.
 4. **Put every sentence to the swap test.** Would it be as true of the host's built-in, or of any tool of the kind? Then it is table stakes, and it goes. *An instancer that "matches duplicates by geometry, whatever their rotation or name" is every instancer. This one takes a single combined mesh, sorts its shells back into the repeated assemblies they came from, and instances those: that is the entry.*
@@ -95,8 +95,6 @@ An entry is written from the tool, never from its name or from the entry it repl
 9. **Write in the reader's words.** A user's page names what they see and do. An internal class or module is named as something to call or as a link's target, never as the explanation.
 
 ### What makes a doc read as unconsidered
-
-Each of these has appeared in a README here, and each has a fix.
 
 | Tell | Example | Fix |
 |:--|:--|:--|

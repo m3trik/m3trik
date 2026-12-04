@@ -200,7 +200,7 @@ class TestReadersAgainstTheCorpus(unittest.TestCase):
         if not executable:
             self.skipTest(f"no {app} to run the corpus in")
         store = ptk.TempArtifacts("material_corpus")
-        raw = run_app(app, executable, Path(store.path()) / app)
+        raw = run_app(app, executable, Path(store.dir_path()) / app)
         self.assertEqual(
             {script: kinds for script, kinds in raw["node_tables"].items() if kinds},
             {},

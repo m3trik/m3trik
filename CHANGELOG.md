@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-12-04 -- Fixed: CI's gate suite leaves the material corpus out, as it does the Unity end-to-end suite (`.github/workflows/tests.yml`; `tests/material_corpus/test_readers.py`).** The corpus launches mayapy and Blender where they are installed, for minutes, and plain `pytest tests/` collected it; `affected_tests.py` runs it alone. Its readers' run folder is now a `TempArtifacts` directory (`dir_path`), not a file-style name, as the there-and-back test's is.
+  - Test(s): the corpus, 10 passed and 1 expected failure; m3trik's 59 tests the workflow reaches pass.
+
 - **2026-12-04 -- Fixed: a change to a script a gate imports runs that gate whole (`scripts/affected_gates.py` `imported_scripts`).** `check_docs.py` and `check_english_only.py` call `sync_workspace.repos`, and the English gate reads files through `check_public_hygiene.py`, but a change to either ran no `docs` gate and an `english` gate narrowed to m3trik, which could not see the break. Each gate's sibling imports are now read from its source, transitively, and count as its own; the hand-listed `american_spelling.py` they restated is gone from `english`'s `own`.
   - Test(s): `tests/test_affected_gates.py` new `test_a_script_a_gate_imports_runs_it_whole` (red first: no `docs` run); the module's 22 tests pass.
 

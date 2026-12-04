@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-12-04 -- Fixed: the API surface check counts a class or constant as moved only to a module its old one can have moved to (`scripts/check_api_surface.py` `_tied`).** A removed name read as moved when one of the same name was added anywhere in the package: `img_utils/a.py::DEFAULTS` gone while an unrelated `video_utils/b.py::DEFAULTS` arrived printed `## Moved`, and `--semver` owed no bump for an import path that broke. A move now needs a tie: a module of the old one's own folder, the package it became (`usd.py` -> `usd/_usd.py`), or the module a package collapsed into; a class member follows its class the same way. Every package's current change report is the same before and after.
+  - Test(s): `tests/test_check_api_surface.py` new `test_a_name_that_turns_up_somewhere_unrelated_is_still_removed` (red first: both kinds read as moved) and `test_a_class_split_into_a_sibling_module_is_moved`; a renamed subpackage's member is now moved out by its row, not moved (`test_a_renamed_subpackage_row_accounts_for_every_name_under_it`); the module's 160 tests pass; `check_api_surface.py --check` passes.
+
 - **2026-12-04 -- Fixed: a damaged spelling baseline is named, not read as empty (`scripts/american_spelling.py` `load_baseline`).** A baseline that was not JSON read as no baseline, so the gate failed every file holding a British word and never said why; it raises now, naming the file. A missing file still reads as empty.
   - Test: `tests/test_american_spelling.py` `test_a_damaged_baseline_is_named_not_read_as_empty`.
 

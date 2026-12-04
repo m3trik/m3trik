@@ -552,7 +552,8 @@ class TestSemverVerdict(unittest.TestCase):
             ["old_sub_extra/util.py::PARAMS", "old_sub_extra/util.py::add_layer"],
         )
         self.assertIn("old_sub/util.py::add_layer", delta.moved_out)
-        self.assertIn("old_sub/mod.py::Widget.spin", delta.moved)  # it turned up in new_sub
+        # Its row accounts for it: a renamed folder leaves no old path that resolves.
+        self.assertIn("old_sub/mod.py::Widget.spin", delta.moved_out)
         self.assertEqual(delta.destinations["old_sub/util.py::PARAMS"], ("pkg.new_sub", "0.9.0"))
 
     def test_a_subpackage_moved_table_covers_its_own_subpackage(self):
@@ -1373,6 +1374,35 @@ class TestReexportedConstantIsMoved(unittest.TestCase):
 
         md = g.emit_changes_markdown(after, self._prior(before), reexports={})
         self.assertNotIn("## Removed", md, f"a moved constant read as removed:\n{md}")
+
+    def test_a_name_that_turns_up_somewhere_unrelated_is_still_removed(self):
+        """A constant or class leaves a module while one of the same name is
+        added in another subpackage: two names, not a move, so the removal
+        stands (2026-12-04 review: ``## Moved`` and no bump owed)."""
+        for kind in ("constant", "class"):
+            with self.subTest(kind=kind):
+                before = _pkg("pythontk", [_mod("img_utils/a.py", [])])
+                after = _pkg("pythontk", [_mod("video_utils/b.py", [])])
+                if kind == "constant":
+                    before.modules[0].constants = [_const("DEFAULTS")]
+                    after.modules[0].constants = [_const("DEFAULTS")]
+                else:
+                    before.modules[0].classes = [_cls("Defaults")]
+                    after.modules[0].classes = [_cls("Defaults")]
+                md = g.emit_changes_markdown(after, self._prior(before), reexports={})
+                self.assertIn("## Removed", md, f"an unrelated name hid a removal:\n{md}")
+
+    def test_a_class_split_into_a_sibling_module_is_moved(self):
+        """mayatk's ``GraphCollector`` left ``shader_templates/_shader_templates.py``
+        for ``shader_templates/graph_collector.py``: one subpackage, one name."""
+        folder = "mat_utils/shader_templates"
+        before = _pkg("mayatk", [_mod(f"{folder}/_shader_templates.py", [_cls("GraphCollector")])])
+        after = _pkg(
+            "mayatk",
+            [_mod(f"{folder}/_shader_templates.py", []), _mod(f"{folder}/graph_collector.py", [_cls("GraphCollector")])],
+        )
+        md = g.emit_changes_markdown(after, self._prior(before), reexports={})
+        self.assertNotIn("## Removed", md, f"a class split into a sibling read as removed:\n{md}")
 
 
 class TestHoistIsMovedNotRemoved(unittest.TestCase):

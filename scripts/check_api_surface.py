@@ -1489,12 +1489,14 @@ def compute_api_delta(
     foreign_members = foreign_members or {}
     reexports = reexports or {}
     resolved, by_name = _class_index(_pkg_class_entries(pkg), foreign_members)
-    # A class only counts as moved if it actually appeared somewhere new. Its
-    # name merely surviving proves nothing -- five bridges ship a `Parameters`.
-    reappeared = {key.split("::", 1)[1] for key in added if new.get(key) == "(class)"}
-    # A module constant that turned up in another module of the package moved
-    # with it, as a class does (pythontk's USD_EXTENSIONS into usd/_usd.py).
-    reappeared_constants = {key.split("::", 1)[1] for key in added if new.get(key) == "(constant)"}
+    # A class or module constant only counts as moved if it appeared somewhere
+    # new that its old module can have moved to (:func:`_tied`). Its name merely
+    # surviving proves nothing -- five bridges ship a `Parameters`.
+    homes: dict[tuple[str, str], list[str]] = {}
+    for key in added:
+        if new.get(key) in ("(class)", "(constant)"):
+            relpath, symbol = key.split("::", 1)
+            homes.setdefault((new[key], symbol), []).append(relpath)
     moved: list[str] = []
     still_removed: list[str] = []
     for key in removed:
@@ -1507,7 +1509,7 @@ def compute_api_delta(
                 # The class left this module; follow it within the package
                 # when its name is unambiguous here.
                 candidates = by_name.get(owner, ())
-                if len(candidates) == 1:
+                if len(candidates) == 1 and _tied(relpath, candidates[0][0]):
                     names = resolved[candidates[0]]
             if names is None and owner in reexports.get(relpath, ()):
                 # The module still imports it from a sibling package, so the
@@ -1521,8 +1523,7 @@ def compute_api_delta(
             # did change.
             kind = prior.get(key)
             gone = not (
-                (kind == "(class)" and symbol in reappeared)
-                or (kind == "(constant)" and symbol in reappeared_constants)
+                any(_tied(relpath, home) for home in homes.get((kind, symbol), ()))
                 or (
                     kind in ("(class)", "(constant)")
                     and symbol in reexports.get(relpath, ())
@@ -1563,6 +1564,20 @@ def compute_api_delta(
         destinations=destinations,
     )
 
+
+
+def _tied(old: str, new: str) -> bool:
+    """Whether module *new* is where a symbol of module *old* can have moved
+    (package-relative posix paths): a module of *old*'s own folder, the package
+    *old* became (``file_utils/usd.py`` -> ``file_utils/usd/_usd.py``), or the
+    module a package of *old*'s collapsed into. A name added in another
+    subpackage is another name, not the one that left."""
+    old_stem, new_stem = old.rsplit(".", 1)[0], new.rsplit(".", 1)[0]
+    return (
+        old.rpartition("/")[0] == new.rpartition("/")[0]
+        or new.startswith(old_stem + "/")
+        or old.startswith(new_stem + "/")
+    )
 
 def emit_changes_markdown(
     pkg: PackageSurface,

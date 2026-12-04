@@ -733,8 +733,13 @@ LOOKUP = re.compile(
     r"|pgrep|pidof)\b",
     re.IGNORECASE,
 )
+#: A lookup that lists processes rather than taking one by id: a kill it feeds ends
+#: whatever it lists, so what it names (or that it names nothing) decides.
+ENUMERATES = re.compile(r"\b(?:Get-Process|gps|Get-CimInstance|Get-WmiObject|GetProcesses|process_iter|pgrep|pidof)\b", re.IGNORECASE)
 #: A process name given as a variable (``-Name $n``, ``/IM $_``): what it holds is set elsewhere.
 NAME_HANDED = re.compile(r"(?:/IM|-Name|-ProcessName)[\s=:]+[\"']?[$%]", re.IGNORECASE)
+#: A process id given as a variable (``-Id $p.Id``): what it holds is set elsewhere.
+ID_HANDED = re.compile(r"(?:/PID|-Id|--pid)[\s=:]+[\"']?[$%]", re.IGNORECASE)
 #: The process ids a command names: after a flag, as ``kill``'s arguments, as ``os.kill``'s
 #: first, or where ``Stop-Process`` and ``tskill`` take one with no flag.
 KILL_IDS = re.compile(
@@ -744,7 +749,8 @@ KILL_IDS = re.compile(
 )
 #: The process names a command writes out, ``*`` and ``?`` included (never a variable).
 KILL_NAMES = re.compile(
-    r"(?:/IM|-Name|-ProcessName)[\s=:]+[\"']?([\w.*?-]+)|\b(?:pkill|killall)\s+(?:-\w+\s+)*[\"']?([\w.*?-]+)", re.IGNORECASE
+    r"(?:/IM|-Name|-ProcessName)[\s=:]+[\"']?([\w.*?-]+)|\b(?:pkill|killall|pgrep|pidof)\s+(?:-\w+\s+)*[\"']?([\w.*?-]+)",
+    re.IGNORECASE,
 )
 #: Attaching to whichever Maya holds the port: the two spellings the rule forbids.
 ATTACH = re.compile(r"\bforce_new_instance\s*=\s*False\b")
@@ -763,10 +769,11 @@ GUARDED = re.compile(
     + INPUT.pattern,
     re.IGNORECASE,
 )
-#: Commands that read or print text: what they name is not run.
+#: Commands that read or print text: what they quote is not run (:func:`_bare`), what
+#: they do not quote is read as any command's. ``find`` and ``awk`` run commands.
 READERS = frozenset(
     "grep egrep fgrep rg findstr select-string sls echo printf write-output write-host cat type get-content gc "
-    "head tail less more git gh ls dir get-childitem gci find sed awk wc diff rem tasklist".split()
+    "head tail less more git gh ls dir get-childitem gci sed wc diff rem tasklist".split()
 )
 #: The permission modes in which no prompt is shown, so an ask would reach nobody.
 UNASKED = ("bypassPermissions",)
@@ -775,18 +782,43 @@ UNASKED = ("bypassPermissions",)
 WRITTEN_HEREDOC = re.compile(r"(?ms)^[ \t]*(?:cat|tee)\b[^\n|]*<<-?\s*['\"]?(\w+)['\"]?[^\n|]*\n.*?^\s*\1\s*$")
 
 
+def _opens_quote(text: str, index: int) -> bool:
+    """Whether the character at *index* of *text* opens a quoted string: a quote mark
+    another closes, and never an apostrophe inside a word (``it's``), which would
+    otherwise take the next line, and a command on it, into a string."""
+    char = text[index]
+    if char not in "\"'" or (char == "'" and index and text[index - 1].isalnum()):
+        return False
+    return text.find(char, index + 1) >= 0
+
+
+def _bare(statement: str) -> str:
+    """*statement* with its quoted strings taken out: what a reader prints or searches
+    for is not run, and what is left (``$(...)``, a command after it) is."""
+    out, quote = [], ""
+    for index, char in enumerate(statement):
+        if quote:
+            quote = "" if char == quote else quote
+        elif _opens_quote(statement, index):
+            quote = char
+        else:
+            out.append(char)
+    return "".join(out)
+
+
 def _statements(text: str) -> list:
-    """*text* split where one command ends (a newline, ``;``, ``&&``, ``||``, a pipe),
-    never inside a quoted string: code handed to ``python -c "..."`` stays with its
-    command. A comment is left out (``#`` where a word starts, a line of ``//``): an
-    apostrophe in one opens no quote."""
+    """*text* split where one command ends (a newline, ``;``, ``&``, ``&&``, ``||``, a
+    pipe), never inside a quoted string (:func:`_opens_quote`): code handed to
+    ``python -c "..."`` stays with its command. A redirection's ``&`` (``2>&1``,
+    ``&>``) ends nothing. A comment is left out (``#`` where a word starts, a line of
+    ``//``): an apostrophe in one opens no quote."""
     found, start, quote, index = [], 0, "", 0
     while index < len(text):
         char = text[index]
         if quote:
             if char == quote:
                 quote = ""
-        elif char in "\"'":
+        elif _opens_quote(text, index):
             quote = char
         elif (char == "#" and (index == 0 or text[index - 1].isspace())) or (
             text.startswith("//", index) and not text[text.rfind("\n", 0, index) + 1 : index].strip()
@@ -795,7 +827,7 @@ def _statements(text: str) -> list:
             end = len(text) if end < 0 else end
             text = text[:index] + text[end:]
             continue
-        elif char in "\n;|" or text.startswith("&&", index):
+        elif char in "\n;|" or (char == "&" and text[index - 1 : index] not in ("<", ">") and not text.startswith("&>", index)):
             found.append(text[start:index])
             index += 1 if text.startswith(("&&", "||"), index) else 0
             start = index + 1
@@ -856,7 +888,7 @@ def _guard(text: str, processes=_processes):
     )
     for statement in _statements(text):
         if _reads(statement):
-            continue
+            statement = _bare(statement)
         if ATTACH.search(statement) or (connects and ATTACH_LAUNCH.search(statement)):
             return rule + "this attaches to whichever Maya holds the port, usually one a person has open. Launch a new instance."
         if KILL.search(statement) or (looks_up and KILL_METHOD.search(statement)):
@@ -883,11 +915,30 @@ def _guard(text: str, processes=_processes):
             found = [f"{name} (process {pid})" for pid, name in sorted(running().items()) if _windowed(name)]
             if found:
                 return rule + f"this sends real mouse or keyboard input, which goes to whatever has focus, and {', '.join(found[:3])} is open."
-    named = APP_WORD.search(text) if handed else None
+    if not handed:
+        return None
+    named = APP_WORD.search(text)
     if named:  # a kill handed its target: what it reaches is named elsewhere in the call
         return (
             rule + f"this ends processes it looks up or is handed, and the call names {named.group(1)}: a person's "
             "instance may be among them. Close only an instance the tooling launched, through the API that launched it."
+        )
+    # What the lookup takes decides what it hands on: its ids, the names it matches.
+    ids = [int(n) for group in KILL_IDS.findall(text) for part in group for n in re.findall(r"\d+", part)]
+    if ids and running() is None:
+        return rule + f"this ends process {ids[0]}, and the process list could not be read to see what it is."
+    for pid in ids:
+        name = running().get(pid)
+        if name and _app(name):
+            return rule + f"process {pid} is {name}. Allow this only if the tooling launched that instance."
+    names = [name.lower() for pair in KILL_NAMES.findall(text) for name in pair if name]
+    for name in names:
+        if any(fnmatch.fnmatchcase(app + end, name) for app in APPS for end in ("", ".exe")):
+            return rule + by_name.format(f"{name}, which an application's matches")
+    if ENUMERATES.search(text) and not (ids or names or NAME_HANDED.search(text) or ID_HANDED.search(text)):
+        return (
+            rule + "this ends what a lookup of processes hands it, and the lookup names none: every application a "
+            "person has open is among them. Close only an instance the tooling launched, through the API that launched it."
         )
     return None
 

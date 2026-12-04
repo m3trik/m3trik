@@ -780,6 +780,29 @@ class TestGuard(_HookCase):
             with self.subTest(command=command):
                 self.assertAsks(command)
 
+    def test_a_kill_behind_a_reader_an_apostrophe_or_a_lookup_is_put_to_the_person(self):
+        """2026-12-04 review: each of these ran unasked. A single ``&`` ended no
+        statement, so a reader first hid the kill after it; an apostrophe in a
+        word opened a quote that swallowed the next line; ``find`` and ``awk``
+        run commands; a lookup's own name or no name at all was never read."""
+        processes = [(100, "maya.exe")]
+        for command in (
+            "echo done & taskkill /F /IM maya.exe",
+            "tasklist | findstr maya & taskkill /F /IM maya.exe",
+            "echo it's ok\ntaskkill /F /IM maya.exe",
+            "find . -name x -exec taskkill /IM maya.exe \\;",
+            "awk 'BEGIN{system(\"taskkill /IM maya.exe\")}'",
+            'Get-Process -Name "ma*" | Stop-Process',
+            "Get-Process | Where-Object { $_.MainWindowTitle } | Stop-Process",
+            "echo $(taskkill /F /IM maya.exe)",
+        ):
+            with self.subTest(command=command):
+                self.assertAsks(command, processes)
+        self.assertAsks("git status & taskkill /F /PID 100", processes, about="maya.exe")
+        self.assertAsks("Get-Process -Id 100 | Stop-Process", processes, about="maya.exe")
+        self.assertIsNone(self.verdict("Get-Process -Name notepad | Stop-Process", processes))
+        self.assertIsNone(self.verdict("pgrep -f run_tests.py | xargs kill", processes))
+
     def test_a_name_that_only_begins_like_an_application_asks_nothing(self):
         for command in (
             'pkill -f "pytest mayatk"',

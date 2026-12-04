@@ -161,7 +161,13 @@ def ecosystem(workspace: Path = WORKSPACE) -> Tuple[str, ...]:
 @functools.lru_cache(maxsize=None)
 def imported_scripts(script: str, scripts: Path = SCRIPTS) -> Tuple[str, ...]:
     """The scripts beside *script* that it imports, and those they import, read
-    from their source: each can change the gate's verdict as its own file can."""
+    from their source: each can change the gate's verdict as its own file can.
+
+    Weighed (CODE_STANDARD section 15): the standard library's ``modulefinder``
+    follows every import, the standard library's and a package's own included,
+    resolving each on ``sys.path``; only the scripts beside *script* matter here,
+    and reading their import statements with ``ast`` names them without running
+    or resolving anything."""
     seen, todo = set(), [script]
     while todo:
         name = todo.pop()

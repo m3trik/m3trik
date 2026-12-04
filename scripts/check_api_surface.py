@@ -1565,7 +1565,6 @@ def compute_api_delta(
     )
 
 
-
 def _tied(old: str, new: str) -> bool:
     """Whether module *new* is where a symbol of module *old* can have moved
     (package-relative posix paths): a module of *old*'s own folder, the package
@@ -1578,6 +1577,7 @@ def _tied(old: str, new: str) -> bool:
         or new.startswith(old_stem + "/")
         or old.startswith(new_stem + "/")
     )
+
 
 def emit_changes_markdown(
     pkg: PackageSurface,

@@ -803,6 +803,47 @@ class TestGuard(_HookCase):
         self.assertIsNone(self.verdict("Get-Process -Name notepad | Stop-Process", processes))
         self.assertIsNone(self.verdict("pgrep -f run_tests.py | xargs kill", processes))
 
+    def test_a_lookup_that_hands_on_its_whole_list_or_a_quote_that_hides_a_kill_is_put_to_the_person(self):
+        """2026-12-04 release review: each of these but one ran unasked. An id or
+        a name handed on (``-Id $_.Id``) passed as a process the call had
+        started; ``tasklist`` and ``ps`` were no lookups; a kill with no target
+        of its own was asked about only beside a lookup, though the call named an
+        application; ``pkill``'s pattern was read as a glob; an escaped quote
+        closed the string a reader printed, and a reader's double quotes hid the
+        command they substitute. The one that asked already (a backslash before
+        a closing single quote) holds the escape-aware reading to shells that
+        read no escape."""
+        processes = [(100, "maya.exe")]
+        for command in (
+            "Get-Process | ForEach-Object { Stop-Process -Id $_.Id -Force }",
+            "Get-Process | ForEach-Object { Stop-Process -Name $_.Name }",
+            "for /f \"tokens=2\" %p in ('tasklist /NH') do taskkill /F /PID %p",
+            "ps -e -o pid= | xargs kill",
+            "pid=$(cat /tmp/maya.pid); kill $pid",
+            "pkill -f ay",
+            'echo "\\"" ; taskkill /F /PID 100 ; echo "\\""',
+            "echo 'C:\temp\' ; taskkill /F /PID 100 ; echo 'x'",
+            'echo "$(taskkill /F /IM maya.exe)"',
+        ):
+            with self.subTest(command=command):
+                self.assertAsks(command, processes)
+        # What a lookup narrows to decides, and a process the call started is its own.
+        self.assertAsks("Get-Process | Where-Object { $_.ProcessName -like 'ma*' } | Stop-Process", processes)
+        for command in (
+            "$p = Start-Process notepad -PassThru; Stop-Process -Id $p.Id",
+            "$p = Start-Process notepad -PassThru; Get-Process -Id $p.Id | Stop-Process",
+            "Get-Process | Where-Object { $_.Name -eq 'notepad' } | Stop-Process",
+            "Get-CimInstance Win32_Process -Filter \"Name='notepad.exe'\" | Invoke-CimMethod -MethodName Terminate",
+            "Get-Process notepad | Stop-Process",
+            "proc = subprocess.Popen(['mayapy', 'x.py'])\nos.kill(proc.pid, 9)",
+            # a reader's own words never run, wherever they stand
+            'grep -rn "Get-Process" docs; grep -rn Stop-Process docs',
+            "grep -rn pyautogui .",
+            "grep -rn force_new_instance=False mayatk/",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command, processes))
+
     def test_a_name_that_only_begins_like_an_application_asks_nothing(self):
         for command in (
             'pkill -f "pytest mayatk"',

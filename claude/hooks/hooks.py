@@ -730,16 +730,29 @@ KILL = re.compile(
 KILL_METHOD = re.compile(r"\.(?:Kill|Terminate|CloseMainWindow)\(", re.IGNORECASE)
 LOOKUP = re.compile(
     r"\b(?:Get-Process|gps|Get-CimInstance|Get-WmiObject|GetProcesses|GetProcessesByName|GetProcessById|psutil|process_iter"
-    r"|pgrep|pidof)\b",
+    r"|pgrep|pidof|tasklist|ps)\b",
     re.IGNORECASE,
 )
 #: A lookup that lists processes rather than taking one by id: a kill it feeds ends
-#: whatever it lists, so what it names (or that it names nothing) decides.
-ENUMERATES = re.compile(r"\b(?:Get-Process|gps|Get-CimInstance|Get-WmiObject|GetProcesses|process_iter|pgrep|pidof)\b", re.IGNORECASE)
-#: A process name given as a variable (``-Name $n``, ``/IM $_``): what it holds is set elsewhere.
-NAME_HANDED = re.compile(r"(?:/IM|-Name|-ProcessName)[\s=:]+[\"']?[$%]", re.IGNORECASE)
-#: A process id given as a variable (``-Id $p.Id``): what it holds is set elsewhere.
-ID_HANDED = re.compile(r"(?:/PID|-Id|--pid)[\s=:]+[\"']?[$%]", re.IGNORECASE)
+#: whatever it lists, so what it narrows to (or that it narrows to nothing) decides.
+ENUMERATES = re.compile(
+    r"\b(?:Get-Process|gps|Get-CimInstance|Get-WmiObject|GetProcesses|process_iter|pgrep|pidof|tasklist|ps)\b", re.IGNORECASE
+)
+#: A process name given as a variable (``-Name $n``, ``/IM $_``, ``pkill "$n"``): what it holds is set elsewhere.
+NAME_HANDED = re.compile(
+    r"(?:/IM|-Name|-ProcessName)[\s=:]+[\"']?[$%]|\b(?:pkill|killall|pgrep)\s+(?:-\S+\s+)*[\"']?[$%]", re.IGNORECASE
+)
+#: A process id or name handed to a lookup or a kill as a variable (``-Id $p.Id``): the variable.
+HANDED_VAR = re.compile(r"(?:/PID|-Id|--pid|/IM|-Name|-ProcessName)[\s=:]+[\"']?[$%](\w+|!)", re.IGNORECASE)
+#: The variables a kill's statement reads: ``$p``, ``%p``, ``$!``, ``os.kill``'s first
+#: argument and the object a kill method is called on (``proc.kill()``).
+KILL_VARS = re.compile(r"[$%](\w+|!)|\bos\.kill\(\s*(\w+)|\b(\w+)\s*\.\s*(?:Kill|Terminate|CloseMainWindow)\(", re.IGNORECASE)
+#: A process the call starts, by the variable that holds it (``$p = Start-Process``,
+#: ``proc = subprocess.Popen(``): one handed only that variable, or ``$!``, is the call's own.
+STARTED = re.compile(
+    r"\$(\w+)\s*=\s*(?:Start-Process\b|\[(?:System\.)?Diagnostics\.Process\]::Start\()|\b(\w+)\s*=\s*(?:subprocess\.)?Popen\(",
+    re.IGNORECASE,
+)
 #: The process ids a command names: after a flag, as ``kill``'s arguments, as ``os.kill``'s
 #: first, or where ``Stop-Process`` and ``tskill`` take one with no flag.
 KILL_IDS = re.compile(
@@ -747,11 +760,18 @@ KILL_IDS = re.compile(
     r"|\bos\.kill\(\s*(\d+)|\b(?:Stop-Process|spps|tskill)\s+(\d+(?:\s*,\s*\d+)*)",
     re.IGNORECASE,
 )
-#: The process names a command writes out, ``*`` and ``?`` included (never a variable).
+#: The process names a command writes out, ``*`` and ``?`` included: never a variable
+#: or a flag, and where a lookup narrows its list by one (``-Filter "Name='x'"``,
+#: ``$_.Name -eq 'x'``, ``Get-Process x``).
 KILL_NAMES = re.compile(
-    r"(?:/IM|-Name|-ProcessName)[\s=:]+[\"']?([\w.*?-]+)|\b(?:pkill|killall|pgrep|pidof)\s+(?:-\w+\s+)*[\"']?([\w.*?-]+)",
+    r"(?:/IM|-Name|-ProcessName)[\s=:]+[\"']?([\w.*?][\w.*?-]*)|\b(?:killall|pidof)\s+(?:-\S+\s+)*[\"']?([\w.*?][\w.*?-]*)"
+    r"|\b(?:Name|ProcessName)\s*(?:=|-[ci]?(?:eq|like|match)\b)\s*[\"']?([\w.*?][\w.*?-]*)"
+    r"|\b(?:Get-Process|gps)\s+[\"']?([\w*?][\w.*?-]*)",
     re.IGNORECASE,
 )
+#: The patterns ``pkill`` and ``pgrep`` take: a regular expression a process's name is
+#: searched with, never a glob (``pkill -f ay`` ends Maya).
+KILL_PATTERNS = re.compile(r"\b(?:pkill|pgrep)\s+(?:-\S+\s+)*(?:\"([^\"]+)\"|'([^']+)'|([^\s\"'|;&$%-][^\s\"'|;&]*))", re.IGNORECASE)
 #: Attaching to whichever Maya holds the port: the two spellings the rule forbids.
 ATTACH = re.compile(r"\bforce_new_instance\s*=\s*False\b")
 ATTACH_LAUNCH = re.compile(r"\blaunch\s*=\s*False\b")
@@ -769,8 +789,8 @@ GUARDED = re.compile(
     + INPUT.pattern,
     re.IGNORECASE,
 )
-#: Commands that read or print text: what they quote is not run (:func:`_bare`), what
-#: they do not quote is read as any command's. ``find`` and ``awk`` run commands.
+#: Commands that read or print text: their own words are not run, the commands they
+#: substitute are (:func:`_substitutions`). ``find`` and ``awk`` run commands.
 READERS = frozenset(
     "grep egrep fgrep rg findstr select-string sls echo printf write-output write-host cat type get-content gc "
     "head tail less more git gh ls dir get-childitem gci sed wc diff rem tasklist".split()
@@ -782,58 +802,108 @@ UNASKED = ("bypassPermissions",)
 WRITTEN_HEREDOC = re.compile(r"(?ms)^[ \t]*(?:cat|tee)\b[^\n|]*<<-?\s*['\"]?(\w+)['\"]?[^\n|]*\n.*?^\s*\1\s*$")
 
 
-def _opens_quote(text: str, index: int) -> bool:
+def _closing(text: str, index: int, escapes: bool = False) -> int:
+    """Where the quoted string opened at *index* of *text* closes, or -1. With
+    *escapes*, a backslash takes the character after it (``\\"`` in a shell's
+    double quotes, ``\\'`` in Python's), which a shell's single quotes and
+    PowerShell never do: :func:`_commands` reads a call both ways."""
+    char, at = text[index], index + 1
+    while at < len(text):
+        if escapes and text[at] == "\\":
+            at += 2
+            continue
+        if text[at] == char:
+            return at
+        at += 1
+    return -1
+
+
+def _opens_quote(text: str, index: int, escapes: bool = False) -> bool:
     """Whether the character at *index* of *text* opens a quoted string: a quote mark
-    another closes, and never an apostrophe inside a word (``it's``), which would
-    otherwise take the next line, and a command on it, into a string."""
+    another closes (:func:`_closing`), and never an apostrophe inside a word
+    (``it's``), which would otherwise take the next line, and a command on it, into a
+    string, nor, with *escapes*, a mark a backslash takes."""
     char = text[index]
     if char not in "\"'" or (char == "'" and index and text[index - 1].isalnum()):
         return False
-    return text.find(char, index + 1) >= 0
+    if escapes and index and text[index - 1] == "\\":
+        return False
+    return _closing(text, index, escapes) >= 0
 
 
-def _bare(statement: str) -> str:
-    """*statement* with its quoted strings taken out: what a reader prints or searches
-    for is not run, and what is left (``$(...)``, a command after it) is."""
-    out, quote = [], ""
-    for index, char in enumerate(statement):
-        if quote:
-            quote = "" if char == quote else quote
-        elif _opens_quote(statement, index):
-            quote = char
-        else:
-            out.append(char)
-    return "".join(out)
+def _substitutions(statement: str, escapes: bool = False) -> str:
+    """What a reader's *statement* runs: the commands it substitutes (``$(...)``, a
+    backtick span), outside single quotes and inside double quotes alike. Its own
+    words are printed or searched for, never run, wherever they stand."""
+    found, index = [], 0
+    while index < len(statement):
+        char = statement[index]
+        if char == "'" and _opens_quote(statement, index, escapes):
+            index = _closing(statement, index, escapes) + 1
+            continue
+        if statement.startswith("$(", index):
+            depth, end = 0, index + 1
+            while end < len(statement):
+                depth += {"(": 1, ")": -1}.get(statement[end], 0)
+                if not depth:
+                    break
+                end += 1
+            found.append(statement[index + 2 : end])
+            index = end + 1
+            continue
+        end = statement.find("`", index + 1) if char == "`" else -1
+        if end > index:
+            found.append(statement[index + 1 : end])
+            index = end
+        index += 1
+    return "\n".join(found)
 
 
-def _statements(text: str) -> list:
+def _statements(text: str, escapes: bool = False) -> list:
     """*text* split where one command ends (a newline, ``;``, ``&``, ``&&``, ``||``, a
     pipe), never inside a quoted string (:func:`_opens_quote`): code handed to
     ``python -c "..."`` stays with its command. A redirection's ``&`` (``2>&1``,
     ``&>``) ends nothing. A comment is left out (``#`` where a word starts, a line of
     ``//``): an apostrophe in one opens no quote."""
-    found, start, quote, index = [], 0, "", 0
+    found, start, index = [], 0, 0
     while index < len(text):
         char = text[index]
-        if quote:
-            if char == quote:
-                quote = ""
-        elif _opens_quote(text, index):
-            quote = char
-        elif (char == "#" and (index == 0 or text[index - 1].isspace())) or (
+        if _opens_quote(text, index, escapes):
+            index = _closing(text, index, escapes) + 1
+            continue
+        if (char == "#" and (index == 0 or text[index - 1].isspace())) or (
             text.startswith("//", index) and not text[text.rfind("\n", 0, index) + 1 : index].strip()
         ):
             end = text.find("\n", index)
             end = len(text) if end < 0 else end
             text = text[:index] + text[end:]
             continue
-        elif char in "\n;|" or (char == "&" and text[index - 1 : index] not in ("<", ">") and not text.startswith("&>", index)):
+        if char in "\n;|" or (char == "&" and text[index - 1 : index] not in ("<", ">") and not text.startswith("&>", index)):
             found.append(text[start:index])
             index += 1 if text.startswith(("&&", "||"), index) else 0
             start = index + 1
         index += 1
     found.append(text[start:])
     return [part for part in found if part.strip()]
+
+
+def _commands(text: str, depth: int = 0):
+    """The statements of *text* that run, read with escapes and without (a shell's or
+    Python's backslash, PowerShell's none: where they disagree, the guard reads
+    both): a reader's own words are left out, and the commands it substitutes are
+    read in turn."""
+    seen = set()
+    for escapes in (False, True):
+        for statement in _statements(text, escapes):
+            if statement in seen:
+                continue
+            seen.add(statement)
+            if not _reads(statement):
+                yield statement
+            elif depth < 4:
+                inner = _substitutions(statement, escapes)
+                if inner.strip():
+                    yield from _commands(inner, depth + 1)
 
 
 def _reads(statement: str) -> bool:
@@ -850,6 +920,16 @@ def _app(name: str) -> bool:
 def _windowed(name: str) -> bool:
     """Whether the process *name* is an application with a window (``maya.exe``, never ``mayapy.exe``)."""
     return os.path.splitext(str(name).lower())[0] in APPS
+
+
+def _searches_app(pattern: str) -> bool:
+    """Whether the ``pkill`` / ``pgrep`` *pattern* finds an application's process name:
+    a regular expression searched for, so one that does not compile is taken to."""
+    try:
+        found = re.compile(pattern, re.IGNORECASE)
+    except re.error:
+        return True
+    return any(found.search(app + end) for app in APPS for end in ("", ".exe"))
 
 
 def _processes():
@@ -881,34 +961,51 @@ def _guard(text: str, processes=_processes):
         return table
 
     text = WRITTEN_HEREDOC.sub("", text)
-    connects, looks_up, handed = CONNECTION.search(text), LOOKUP.search(text), False
+    connects, looks_up, handed, targets = CONNECTION.search(text), LOOKUP.search(text), False, []
     by_name = (
         "this ends processes by name, and the name is {}: every one running, a person's included. "
         "Close only an instance the tooling launched, through the API that launched it."
     )
-    for statement in _statements(text):
-        if _reads(statement):
-            statement = _bare(statement)
+
+    def reached(source: str):
+        """The ids, names and patterns *source* names, and why one is an application's, or ``None``."""
+        ids = [int(n) for group in KILL_IDS.findall(source) for part in group for n in re.findall(r"\d+", part)]
+        names = [name.lower() for found in KILL_NAMES.findall(source) for name in found if name]
+        patterns = [pattern for found in KILL_PATTERNS.findall(source) for pattern in found if pattern]
+        why = None
+        if ids and running() is None:
+            why = f"this ends process {ids[0]}, and the process list could not be read to see what it is."
+        for pid in ids if why is None else ():
+            name = running().get(pid)
+            if name and _app(name):
+                why = f"process {pid} is {name}. Allow this only if the tooling launched that instance."
+                break
+        for name in names if why is None else ():  # written out, so only a pattern can still reach an application
+            if any(fnmatch.fnmatchcase(app + end, name) for app in APPS for end in ("", ".exe")):
+                why = by_name.format(f"{name}, which an application's matches")
+                break
+        for pattern in patterns if why is None else ():
+            if _searches_app(pattern):
+                why = by_name.format(f"any matching {pattern}, which an application's name does")
+                break
+        return ids, names, patterns, why
+
+    for statement in _commands(text):
         if ATTACH.search(statement) or (connects and ATTACH_LAUNCH.search(statement)):
             return rule + "this attaches to whichever Maya holds the port, usually one a person has open. Launch a new instance."
         if KILL.search(statement) or (looks_up and KILL_METHOD.search(statement)):
             named = APP_WORD.search(statement)
             if named:
                 return rule + by_name.format(named.group(1))
-            ids = [int(n) for group in KILL_IDS.findall(statement) for part in group for n in re.findall(r"\d+", part)]
-            if ids and running() is None:
-                return rule + f"this ends process {ids[0]}, and the process list could not be read to see what it is."
-            for pid in ids:
-                name = running().get(pid)
-                if name and _app(name):
-                    return rule + f"process {pid} is {name}. Allow this only if the tooling launched that instance."
-            names = [name.lower() for pair in KILL_NAMES.findall(statement) for name in pair if name]
-            for name in names:  # written out, so only a pattern can still reach an application
-                if any(fnmatch.fnmatchcase(app + end, name) for app in APPS for end in ("", ".exe")):
-                    return rule + by_name.format(f"{name}, which an application's matches")
-            # No target of its own, and one found or named elsewhere: never the id of a
-            # process the call itself started (``Stop-Process -Id $started.Id``, ``kill $!``).
-            handed = handed or (not (ids or names) and bool(looks_up or NAME_HANDED.search(statement)))
+            ids, names, patterns, why = reached(statement)
+            if why:
+                return rule + why
+            targets += [var for found in KILL_VARS.findall(statement) for var in found if var]
+            # No target of its own: it ends what is found or named elsewhere in the call
+            # (a lookup, a variable, an application the call names).
+            handed = handed or (
+                not (ids or names or patterns) and bool(looks_up or NAME_HANDED.search(statement) or APP_WORD.search(text))
+            )
         if INPUT.search(statement):
             if running() is None:
                 return rule + "this sends real mouse or keyboard input, and the process list could not be read."
@@ -917,28 +1014,25 @@ def _guard(text: str, processes=_processes):
                 return rule + f"this sends real mouse or keyboard input, which goes to whatever has focus, and {', '.join(found[:3])} is open."
     if not handed:
         return None
+    # A process the call started is its own to end: every variable the kill, or the
+    # lookup feeding it, is handed holds one (``$p = Start-Process ...``, ``$!``).
+    started = {name.lower() for found in STARTED.findall(text) for name in found if name}
+    targets += HANDED_VAR.findall(text)
+    own = bool(targets) and all(var == "!" or var.lower() in started for var in targets)
     named = APP_WORD.search(text)
-    if named:  # a kill handed its target: what it reaches is named elsewhere in the call
+    if named and not own:  # a kill handed its target: what it reaches is named elsewhere in the call
         return (
             rule + f"this ends processes it looks up or is handed, and the call names {named.group(1)}: a person's "
             "instance may be among them. Close only an instance the tooling launched, through the API that launched it."
         )
-    # What the lookup takes decides what it hands on: its ids, the names it matches.
-    ids = [int(n) for group in KILL_IDS.findall(text) for part in group for n in re.findall(r"\d+", part)]
-    if ids and running() is None:
-        return rule + f"this ends process {ids[0]}, and the process list could not be read to see what it is."
-    for pid in ids:
-        name = running().get(pid)
-        if name and _app(name):
-            return rule + f"process {pid} is {name}. Allow this only if the tooling launched that instance."
-    names = [name.lower() for pair in KILL_NAMES.findall(text) for name in pair if name]
-    for name in names:
-        if any(fnmatch.fnmatchcase(app + end, name) for app in APPS for end in ("", ".exe")):
-            return rule + by_name.format(f"{name}, which an application's matches")
-    if ENUMERATES.search(text) and not (ids or names or NAME_HANDED.search(text) or ID_HANDED.search(text)):
+    # What the lookup takes decides what it hands on: its ids, the names or patterns it matches.
+    ids, names, patterns, why = reached(text)
+    if why:
+        return rule + why
+    if ENUMERATES.search(text) and not (ids or names or patterns or own):
         return (
-            rule + "this ends what a lookup of processes hands it, and the lookup names none: every application a "
-            "person has open is among them. Close only an instance the tooling launched, through the API that launched it."
+            rule + "this ends what a lookup of processes hands it, and the lookup narrows to none: every application "
+            "a person has open is among them. Close only an instance the tooling launched, through the API that launched it."
         )
     return None
 

@@ -385,6 +385,14 @@ class TestTheGate(_Repo):
         self.assertIn("centre -> center (line 2)", out)
         self.assertIn("2 British spelling(s), 1 frozen", out)
 
+    def test_a_damaged_baseline_is_named_not_read_as_empty(self):
+        """A baseline that is not JSON read as no baseline, so the gate failed every file that holds
+        a British word and never said why. Fixed: 2026-12-04"""
+        self.baseline.write_text('{"demo": {"a.py": 1}', encoding="utf-8")
+        with self.assertRaises(ValueError) as caught:
+            sp.load_baseline(str(self.baseline))
+        self.assertIn(str(self.baseline), str(caught.exception))
+
     def test_a_new_file_holds_none(self):
         self.write("docs/guide.md", b"Pick a colour.\n")
         code, out = self.run_main(gate, "demo")

@@ -6,6 +6,7 @@ writes, and that a file may never hold more of them than were frozen for it.
 """
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -447,7 +448,16 @@ class TestTheGate(_Repo):
         self.repo = demo
         self.write("a.py", b'print("the colour here")\n')
         self.baseline.write_text(json.dumps({"demo": {"a.py": 1}, "other": {"b.py": 1}}), encoding="utf-8")
-        here = mock.patch.object(gate, "scan_repo", side_effect=AssertionError("read in this process"))
+        # A read in this process fails. A forked worker (Linux) inherits the patch, so
+        # the patch tells the processes apart and lets a worker's read through.
+        parent, scan_repo = os.getpid(), gate.scan_repo
+
+        def in_a_worker(*args, **kwargs):
+            if os.getpid() == parent:
+                raise AssertionError("read in this process")
+            return scan_repo(*args, **kwargs)
+
+        here = mock.patch.object(gate, "scan_repo", side_effect=in_a_worker)
         with here:
             code, out = self.run_main(gate, "demo", "other")
         self.assertEqual(code, 0, out)

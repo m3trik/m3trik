@@ -955,7 +955,10 @@ class TestGuard(_HookCase):
         table = self.hooks._processes()
         self.assertIsNotNone(table)
         self.assertIn(os.getpid(), table)
-        self.assertIn("python", table[os.getpid()].lower())
+        # The OS names the process after what was started: the interpreter, or a
+        # console script (CI starts `pytest`, and Linux names its process `pytest`).
+        started = {Path(path).name.lower()[:15] for path in (sys.executable, sys.argv[0])}
+        self.assertIn(table[os.getpid()].lower()[:15], started)
 
 
 if __name__ == "__main__":

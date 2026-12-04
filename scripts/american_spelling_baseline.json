@@ -90,7 +90,7 @@
   "mayatk/mat_utils/render_opacity/render_effects.py": 2,
   "mayatk/mat_utils/substance_bridge/parameters.py": 1,
   "mayatk/mat_utils/substance_bridge/templates/export_textures.py": 1,
-  "mayatk/rig_utils/shadow_rig/_shadow_rig.py": 24,
+  "mayatk/rig_utils/shadow_rig/_shadow_rig.py": 23,
   "mayatk/rig_utils/shadow_rig/shadow_preview.py": 2,
   "mayatk/uv_utils/rizom_bridge/_rizom_bridge.py": 1,
   "mayatk/uv_utils/rizom_bridge/parameters.py": 3,

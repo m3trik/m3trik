@@ -14,7 +14,6 @@
   "mayatk/env_utils/fbx_utils.py::FbxUtils.embed_dependencies = blendertk/env_utils/fbx_utils.py::FbxUtils.embed_dependencies",
   "mayatk/env_utils/scene_exporter/_task_checks.py::_TaskChecksMixin.check_output_writable = blendertk/env_utils/scene_exporter/_task_checks.py::_TaskChecksMixin.check_output_writable",
   "mayatk/env_utils/scene_exporter/_task_data.py::_TaskDataMixin._resolved_output_type = blendertk/env_utils/scene_exporter/_task_data.py::_TaskDataMixin._resolved_output_type",
-  "mayatk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker._rebake = blendertk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker._rebake",
   "mayatk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker._reused_tile = blendertk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker._reused_tile",
   "mayatk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker._write_in_place = blendertk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker._write_in_place",
   "mayatk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker.combine_sizes = blendertk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker.combine_sizes",

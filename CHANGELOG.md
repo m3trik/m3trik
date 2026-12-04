@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-12-04 -- Docs: the docs standard says what uitk's two front pages share (`docs/DOCS_STANDARD.md`).** Its PyPI page and its GitHub page share the Install note and the Quickstart in `sync:` blocks, where it called them the same page.
+  - Tests: `check_docs.py --workspace .` passes.
+
 - **2026-12-04 -- Fixed: the American-spelling check knows "recolour" and "colourway" (`scripts/american_spelling.py`, `scripts/sync_unity_icons.py`).** Prose in six repos wrote "recolours", "recoloured" or "colourways" and the English gate passed it: `recolour` was no stem of the -our family and `colourway` no word. Both are now, every repo's prose is swapped to the American forms, and two docstring words here are too.
   - Tests: `tests/test_american_spelling.py::TestTheWords::test_a_prefixed_or_compound_form_is_found_too` (red first: five forms unread); `check_english_only.py` passes.
 
@@ -21,7 +24,7 @@
 - **2026-12-04 -- Fixed: a damaged spelling baseline is named, not read as empty (`scripts/american_spelling.py` `load_baseline`).** A baseline that was not JSON read as no baseline, so the gate failed every file holding a British word and never said why; it raises now, naming the file. A missing file still reads as empty.
   - Test: `tests/test_american_spelling.py` `test_a_damaged_baseline_is_named_not_read_as_empty`.
 
-- **2026-12-04 -- Docs: the docs standard's Writing section loses its preamble and work history (`docs/DOCS_STANDARD.md`).** Its rules and examples are unchanged.
+- **2026-12-04 -- Docs: the docs standard's Writing section loses its preamble and work history (`docs/DOCS_STANDARD.md`).** Its rules are unchanged; of its examples, only the account of how the showcase page went wrong goes, being history.
 
 - **2026-12-04 -- Fixed: the docs sweep counts an absolute GitHub link to a workspace repo's file as an inbound link (`scripts/check_docs.py`).** Cross-repo links and PyPI pages are absolute, so a design note linked only from its tool guide in another repo read as an orphan.
   - Test: `tests/test_check_docs.py` `TestAbsoluteRepoLinksAreInbound`.

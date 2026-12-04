@@ -47,6 +47,7 @@ Usage:
 """
 
 import argparse
+import inspect
 import json
 import posixpath
 import re
@@ -502,6 +503,15 @@ def _instructions():
     return AgentInstructions
 
 
+def pythontk_is_the_checkout(workspace: Path = WORKSPACE) -> bool:
+    """Whether the pythontk imported is *workspace*'s own checkout: what it
+    ships (the starter set) is checked and written there alone. An installed
+    copy beside a lone clone is someone else's."""
+    checkout = (workspace / "pythontk").resolve()
+    imported = Path(inspect.getfile(_instructions())).resolve()
+    return is_workspace(workspace) and checkout in imported.parents
+
+
 def instruction_problems(workspace: Path = WORKSPACE) -> List[str]:
     """Every way the instruction tree breaks its layout (once each), and each
     declared pack a root does not carry."""
@@ -566,10 +576,21 @@ def starter_text(text: str, rule: dict) -> str:
     return "\n".join(lines[: title + 1] + ["", rule["intro"], ""] + kept)
 
 
-def _starter(data: Optional[dict], packs: Path, starter: Optional[Path]) -> Tuple[Path, Dict[str, str]]:
-    """pythontk's starter folder and the text each of its files should hold."""
-    folder = Path(starter) if starter is not None else Path(_instructions().STARTER)
-    texts = {}
+def _starter(data: Optional[dict], packs: Path, starter: Optional[Path]) -> Tuple[Optional[Path], Dict[str, str]]:
+    """pythontk's starter folder and the text each of its files should hold;
+    no folder where the pythontk imported is not the checkout
+    (:func:`pythontk_is_the_checkout`).
+
+    Raises:
+        ValueError: The checkout predates the set, or a declared pack is missing.
+    """
+    if starter is None:
+        if not pythontk_is_the_checkout():
+            return None, {}
+        starter = getattr(_instructions(), "STARTER", None)
+        if starter is None:
+            raise ValueError("the pythontk here has no AgentInstructions.STARTER (bring it up to date)")
+    folder, texts = Path(starter), {}
     for name, rule in (load() if data is None else data).get("starter", {}).items():
         pack = packs / f"{name}.md"
         if not pack.is_file():
@@ -585,12 +606,12 @@ def starter_problems(
     rule ``workspace.json`` declares for it (``starter``), and each no rule
     declares: the set is generated, so a new codebase starts from the rules as
     they stand here."""
-    if starter is None and not hasattr(_instructions(), "STARTER"):
-        return ["starter: the pythontk here has no AgentInstructions.STARTER (bring it up to date)"]
     try:
         folder, texts = _starter(data, packs, starter)
     except (OSError, ValueError) as exc:
         return [f"starter: {exc}"]
+    if folder is None:
+        return []
     out = []
     for name in sorted(set(texts) | {path.name for path in folder.glob("*.md")}):
         target = folder / name
@@ -607,6 +628,8 @@ def write_starter(
     """Write the starter set from the packs, and remove a file of it no rule
     declares; the paths written or removed."""
     folder, texts = _starter(data, packs, starter)
+    if folder is None:
+        return []
     changed = []
     for name, wanted in sorted(texts.items()):
         target = folder / name
@@ -909,6 +932,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         else:
             print(f"[{'WROTE' if changed else 'OK'}] dispatch table")
     try:
+        if not pythontk_is_the_checkout():
+            print("[SKIP] starter: the pythontk imported is not this workspace's checkout")
         if args.check:
             failures += root_problems()
             if not (ROOT_AGENTS.is_file() and is_workspace()):
@@ -918,13 +943,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             failures += starter_problems()
             failures += catalog_problems()
         else:
-            written = []
-            if is_workspace():
-                written += write_root()
-            else:
+            if not is_workspace():
                 print("[SKIP] root: this clone stands alone, so nothing is written outside it")
-            for path in written + write_instructions() + write_starter() + write_catalogs():
-                print(f"[WROTE] {path}")
+            # Each step's paths as it ends: a later step's failure hides none.
+            for write in ((write_root,) if is_workspace() else ()) + (write_instructions, write_starter, write_catalogs):
+                for path in write():
+                    print(f"[WROTE] {path}")
     except ImportError as exc:
         print(f"[SKIP] instructions: pythontk is not importable here ({exc})")
     except ValueError as exc:

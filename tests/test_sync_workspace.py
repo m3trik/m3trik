@@ -11,6 +11,7 @@ looks like, and that a drifted CI loop or a missing charter is reported.
 
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -220,6 +221,42 @@ class TestStarter(unittest.TestCase):
             self.assertEqual(len(sw.starter_problems(data, packs, starter)), 1)
             self.assertEqual(len(sw.write_starter(data, packs, starter)), 1)
             self.assertEqual(sw.starter_problems(data, packs, starter), [])
+
+    @staticmethod
+    def _imported_from(path, **attrs):
+        """An ``AgentInstructions`` stand-in whose module was imported from *path*."""
+        module = types.ModuleType(f"pythontk_at_{abs(hash(str(path)))}")
+        module.__file__ = str(path)
+        agent = type("AgentInstructions", (), dict(attrs, __module__=module.__name__))
+        return mock.patch.dict(sys.modules, {module.__name__: module}), mock.patch.object(sw, "_instructions", return_value=agent)
+
+    def test_an_installed_pythontk_is_neither_checked_nor_written(self):
+        """The set ships in this workspace's checkout of pythontk; an installed
+        copy (beside a lone clone) is someone else's, whatever its age."""
+        with tempfile.TemporaryDirectory() as td:
+            installed = Path(td) / "site-packages" / "pythontk"
+            starter = installed / "starter"
+            starter.mkdir(parents=True)
+            (starter / "principles.md").write_text("# Released\n", encoding="utf-8")
+            for attrs in ({"STARTER": str(starter)}, {}):
+                modules, agent = self._imported_from(installed / "__init__.py", **attrs)
+                with self.subTest(starter="STARTER" in attrs), modules, agent:
+                    self.assertEqual(sw.write_starter(), [])
+                    self.assertEqual(sw.starter_problems(), [])
+                    self.assertFalse(sw.pythontk_is_the_checkout())
+            self.assertEqual([p.name for p in starter.iterdir()], ["principles.md"])
+            self.assertEqual((starter / "principles.md").read_text(encoding="utf-8"), "# Released\n")
+
+    def test_a_checkout_older_than_the_set_is_reported_on_either_path(self):
+        if not sw.is_workspace():
+            self.skipTest("no workspace here")
+        modules, agent = self._imported_from(sw.WORKSPACE / "pythontk" / "pythontk" / "__init__.py")
+        with modules, agent:
+            self.assertTrue(sw.pythontk_is_the_checkout())
+            self.assertEqual(len(sw.starter_problems()), 1)
+            with self.assertRaises(ValueError) as raised:
+                sw.write_starter()
+            self.assertIn("bring it up to date", str(raised.exception))
 
     def test_a_starter_rule_must_be_an_intro_and_a_list_of_rules(self):
         base = dict(sw.load())

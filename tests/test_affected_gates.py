@@ -88,6 +88,14 @@ class TestSelect(_Workspace):
         self.assertEqual(self.rows(["tools/x.py", "alpha/a.py", "loose/x.py"], gates), {"english": ["alpha", "tools"]})
         self.assertEqual(self.rows(["loose/x.py", "root.txt"], gates), {})
 
+    def test_a_hidden_folder_holding_a_repo_is_no_repo_of_a_repo_gate(self):
+        # .claude keeps the ledgers' history in a git repo of its own: tooling state,
+        # which no gate reads whole, so a ledger edit narrows a repo gate to nothing.
+        (self.workspace / ".claude" / ".git").mkdir(parents=True)
+        gates = (ag.Gate("english", "english.py", ("*",), scope="repo"),)
+        self.assertEqual(self.rows([".claude/BACKLOG.md"], gates), {})
+        self.assertEqual(self.rows([".claude/BACKLOG.md", "alpha/a.py"], gates), {"english": ["alpha"]})
+
     def test_a_change_to_a_gate_itself_runs_it_whole(self):
         # Its script, or a file it declares its own (a baseline), can change its verdict
         # everywhere and sits in no package: narrowed to what was touched, it ran nothing.

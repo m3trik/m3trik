@@ -59,8 +59,8 @@ class Gate:
     #: Arguments every run gets; ``{workspace}`` is the workspace root.
     args: Tuple[str, ...] = ()
     #: What the run is narrowed to, appended to *args*: ``"package"`` (the touched
-    #: ecosystem packages), ``"repo"`` (the touched repos) or nothing. A narrowed
-    #: gate whose change touched none is not run.
+    #: ecosystem packages), ``"repo"`` (the touched repos, as ``sync_workspace.repos``
+    #: names them) or nothing. A narrowed gate whose change touched none is not run.
     scope: str = ""
     #: Patterns of the files that are the gate's own beside its script (a baseline):
     #: a change to one, or to the script, runs the gate whole, never narrowed.
@@ -172,7 +172,8 @@ def select(
             if gate.scope == "package":
                 narrowed = [head for head in heads if head in packages]
             else:
-                narrowed = [head for head in heads if (workspace / head / ".git").exists()]
+                repos = sync.repos(workspace)  # a hidden folder's repo is tooling state
+                narrowed = [head for head in heads if head in repos]
             if not narrowed:
                 continue
             argv += narrowed

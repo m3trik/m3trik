@@ -400,6 +400,19 @@ class TestTheGate(_Repo):
         with self.assertRaises(ValueError) as caught:
             sp.load_baseline(str(self.baseline))
         self.assertIn(str(self.baseline), str(caught.exception))
+        # Bytes that are not UTF-8, or JSON that holds no counts, are damaged too
+        # (release review: one raised a bare decode error, the other an AttributeError).
+        for damaged in (b"\xff\xfe{}", b"[1, 2]", b'{"demo": [1]}'):
+            with self.subTest(baseline=damaged):
+                self.baseline.write_bytes(damaged)
+                with self.assertRaises(ValueError) as caught:
+                    sp.load_baseline(str(self.baseline))
+                self.assertIn(str(self.baseline), str(caught.exception))
+        # ...and the gate says so and stops (exit 2), never a traceback.
+        self.write("a.py", b"# the colour\n")
+        code, out = self.run_main(gate, "demo")
+        self.assertEqual(code, 2, out)
+        self.assertIn("not a valid baseline", out)
 
     def test_a_new_file_holds_none(self):
         self.write("docs/guide.md", b"Pick a colour.\n")

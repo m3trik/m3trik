@@ -265,6 +265,8 @@ def _repo_lines(repo_dir: str, label: str, baseline: Optional[str]) -> Tuple[Lis
         return [], [], f"git could not list {repo_dir}: {reason or error}"
     except OSError as error:  # no git on PATH
         return [], [], f"could not run git: {error}"
+    except ValueError as error:  # the frozen counts are damaged: say so, never read them as none
+        return [], [], str(error)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

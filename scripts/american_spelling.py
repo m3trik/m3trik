@@ -701,17 +701,23 @@ def convert(rel: str, text: str, fix: Sequence[str] = ()) -> Tuple[List[tuple], 
 # --- The frozen counts -------------------------------------------------------------------
 def load_baseline(path: Optional[str] = None) -> Dict[str, Dict[str, int]]:
     """``{repo: {path: count}}``: the British spellings each file held when frozen; ``{}`` with no
-    file. A file that is not JSON raises ``ValueError`` naming it, never reads as empty."""
+    file. A file that is not UTF-8 JSON of that shape raises ``ValueError`` naming it, never
+    reads as empty."""
     path = path or BASELINE
     try:
-        with open(path, encoding="utf-8") as handle:
-            text = handle.read()
+        with open(path, "rb") as handle:
+            data = handle.read()
     except OSError:
         return {}
     try:
-        return json.loads(text)
-    except ValueError as error:
+        frozen = json.loads(data.decode("utf-8"))
+    except ValueError as error:  # UnicodeDecodeError too
         raise ValueError(f"{path} is not a valid baseline: {error}") from error
+    if not isinstance(frozen, dict) or not all(
+        isinstance(counts, dict) and all(isinstance(count, int) for count in counts.values()) for counts in frozen.values()
+    ):
+        raise ValueError(f"{path} is not a valid baseline: not {{repo: {{path: count}}}}")
+    return frozen
 
 
 def write_baseline(frozen: Dict[str, Dict[str, int]], path: Optional[str] = None) -> None:

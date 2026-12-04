@@ -233,6 +233,17 @@ class TestTheRealTable(unittest.TestCase):
                         f"{gate.name}: nothing in the workspace matches {pattern!r} (fnmatch: {fnmatch.translate(pattern)})",
                     )
 
+    def test_a_script_a_gate_imports_runs_it_whole(self):
+        """``check_docs`` and ``check_english_only`` call ``sync_workspace.repos``,
+        and the English gate reads files through ``check_public_hygiene``: a
+        change to either can change their verdict everywhere (2026-12-04 review:
+        ``docs`` was not run, ``english`` ran narrowed to m3trik)."""
+        reached = {gate.name: argv for gate, argv in ag.select(["m3trik/scripts/sync_workspace.py"])}
+        self.assertEqual(reached.get("docs"), ["--workspace", str(ag.WORKSPACE)])
+        self.assertEqual(reached.get("english"), [])
+        reached = {gate.name: argv for gate, argv in ag.select(["m3trik/scripts/check_public_hygiene.py"])}
+        self.assertEqual(reached.get("english"), [])
+
     def test_a_python_edit_in_a_package_reaches_the_gates_that_read_it(self):
         reached = {gate.name: argv for gate, argv in ag.select(["pythontk/pythontk/core_utils/_core_utils.py"])}
         self.assertEqual(reached["layers"], ["--check", "pythontk"])

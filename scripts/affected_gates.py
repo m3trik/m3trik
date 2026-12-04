@@ -13,8 +13,9 @@ change reaches), and it is the same command by hand.
 A gate is one row of :data:`GATES`: a script the gates table in ``AGENTS.md``
 already names, the changed paths that reach it, and what its run is narrowed to
 (the ecosystem packages the change touched, the repos it touched, or nothing).
-A change to the gate itself (its script, or a file it declares its own: a
-baseline) reaches it too, and runs it whole: it can change the verdict anywhere.
+A change to the gate itself (its script, a script it imports, or a file it
+declares its own: a baseline) reaches it too, and runs it whole: it can change
+the verdict anywhere.
 So this adds no check, only an earlier run of one. A row belongs here when its
 script answers in a few seconds; the slow ones stay with CI and the release (the
 twins' written-once scan, public hygiene, the API surface).
@@ -23,7 +24,9 @@ A pattern is ``fnmatch`` against the workspace-relative path; one that names no
 folder is matched against the file's name alone, wherever the file is.
 """
 import argparse
+import ast
 import fnmatch
+import functools
 import json
 import os
 import posixpath
@@ -63,7 +66,8 @@ class Gate:
     #: names them) or nothing. A narrowed gate whose change touched none is not run.
     scope: str = ""
     #: Patterns of the files that are the gate's own beside its script (a baseline):
-    #: a change to one, or to the script, runs the gate whole, never narrowed.
+    #: a change to one, to the script or to a script it imports
+    #: (:func:`imported_scripts`) runs the gate whole, never narrowed.
     own: Tuple[str, ...] = ()
 
 
@@ -81,7 +85,7 @@ GATES: Tuple[Gate, ...] = (
     Gate("saved names", "check_saved_names.py", ("*.ui", "*.py"), scope="package", own=("saved_names_baseline.json",)),
     Gate(
         "english", "check_english_only.py", ("*",), scope="repo",
-        own=("american_spelling.py", "american_spelling_baseline.json"),
+        own=("american_spelling_baseline.json",),
     ),
     Gate("docs", "check_docs.py", ("*.md",), ("--workspace", "{workspace}")),
     Gate(
@@ -154,6 +158,31 @@ def ecosystem(workspace: Path = WORKSPACE) -> Tuple[str, ...]:
     return sync.ecosystem_packages(data)
 
 
+@functools.lru_cache(maxsize=None)
+def imported_scripts(script: str, scripts: Path = SCRIPTS) -> Tuple[str, ...]:
+    """The scripts beside *script* that it imports, and those they import, read
+    from their source: each can change the gate's verdict as its own file can."""
+    seen, todo = set(), [script]
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        try:
+            tree = ast.parse((scripts / name).read_text(encoding="utf-8"))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                heads = [alias.name.split(".")[0] for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                heads = [node.module.split(".")[0]]
+            else:
+                continue
+            todo.extend(f"{head}.py" for head in heads if (scripts / f"{head}.py").is_file())
+    return tuple(sorted(seen - {script}))
+
+
 def select(
     files: Sequence[str], workspace: Path = WORKSPACE, gates: Sequence[Gate] = GATES
 ) -> List[Tuple[Gate, List[str]]]:
@@ -162,7 +191,8 @@ def select(
     packages = ecosystem(workspace)
     selected = []
     for gate in gates:
-        whole = any(matches(path, pattern) for path in paths for pattern in (gate.script,) + gate.own)
+        owned = (gate.script,) + gate.own + imported_scripts(gate.script)
+        whole = any(matches(path, pattern) for path in paths for pattern in owned)
         reached = [path for path in paths if any(matches(path, pattern) for pattern in gate.patterns)]
         if not (reached or whole):
             continue

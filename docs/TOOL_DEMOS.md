@@ -60,6 +60,16 @@ Graph Editor, the sequencer and an export read the same curves.
 
 An export is where a scene's problems get through, and where a scene gets altered to suit one engine.
 
+One press takes a scene to its target. First its **validation checks** hold the scene to what a
+delivery must be: no part on a default material, no hidden or overlapping geometry, no texture that
+fails to resolve, no file reference left in. A failed check stops the export before anything is
+written, and its dialog and the log name the object. It writes FBX and USD, and **GLB, which Maya does
+not export itself**, converted from the FBX it has just checked. What a target needs changed is
+changed **for the file only**: constraints, IK and driven keys are baked to plain keys on a layer of
+their own, and textures are packed into the layout the target reads (Unity, Unreal, glTF) in staged
+copies; then what was staged is put back. So one authored scene serves several targets, each a
+**saved preset**. In an FBX, each shot ships as takes under their own names, ready to import as clips.
+
 ![An export stopped by a check: the dialog and the log name the shape on a default material; with that fixed, every check passes and the FBX and GLB are written](https://raw.githubusercontent.com/m3trik/mayatk/main/docs/images/scene_exporter_checks.gif)
 
 [At a glance](https://github.com/m3trik/tentacle/blob/main/docs/tools/scene_exporter.md) ·

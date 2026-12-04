@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-12-04 -- The line budget is 694,635 (`workspace.json` `line_budget`, was 692,881).** The count read 1,754 over, all of it fixes since the 2026-12-03 raise, from the audit and the release review: pythontk +705 (the shared primitives those fixes call: Polyline's tube centering for the tube rigs, `PointCloud.match_one_to_one` for Mirror UVs, `FileUtils`' cleanup helpers for the shadow rigs, `ShadowHorizon.bake_key`; the image utilities +112; USD and mesh conversion +131); mayatk +576 (Smart Bake +216, the Blender bridge +130, the lightmap baker +94); blendertk +430 (the Maya bridge +95, the tube rig +75, the animation utilities and Smart Bake +89, the telescope rig +40); uitk +33; tentacle +10. Raised as the 2026-12-03 raise was, the growing change raising it (`CONTEXT_BUDGET.md`).
+  - Test(s): `check_context_budget.py --no-runtime --no-memory`: no LINES warning at the new ceiling; `sync_workspace.py --check` clean.
+
 - **2026-12-04 -- Docs: the docs standard says what uitk's two front pages share (`docs/DOCS_STANDARD.md`).** Its PyPI page and its GitHub page share the Install note and the Quickstart in `sync:` blocks, where it called them the same page.
   - Tests: `check_docs.py --workspace .` passes.
 

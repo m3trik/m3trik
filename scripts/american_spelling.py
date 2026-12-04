@@ -58,7 +58,7 @@ BASELINE = os.path.join(SCRIPTS, "american_spelling_baseline.json")
 
 # --- The words -------------------------------------------------------------------------
 # Stems that take the -our/-or family.
-_OUR = ["colour", "behaviour", "favour", "flavour", "honour", "humour", "neighbour", "labour",
+_OUR = ["colour", "recolour", "behaviour", "favour", "flavour", "honour", "humour", "neighbour", "labour",
         "harbour", "rumour", "vapour", "endeavour", "savour", "odour", "rigour", "vigour",
         "armour", "parlour", "splendour", "tumour", "valour", "fervour", "clamour"]
 # -re/-er nouns.
@@ -151,7 +151,8 @@ _WORDS = {"grey": "gray", "greys": "grays", "greyed": "grayed", "greying": "gray
           "spectres": "specters", "sabres": "sabers", "recentre": "recenter",
           "recentred": "recentered", "recentring": "recentering", "recentres": "recenters",
           "behavioural": "behavioral", "behaviourally": "behaviorally", "colourful": "colorful",
-          "colourless": "colorless", "favourite": "favorite", "favourites": "favorites",
+          "colourless": "colorless", "colourway": "colorway", "colourways": "colorways",
+          "favourite": "favorite", "favourites": "favorites",
           "favourable": "favorable", "neighbourhood": "neighborhood",
           "neighbourhoods": "neighborhoods", "neighbouring": "neighboring",
           "honourable": "honorable", "humourous": "humorous", "labourious": "laborious",

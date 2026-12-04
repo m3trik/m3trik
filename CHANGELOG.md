@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-12-04 -- Fixed: the American-spelling check knows "recolour" and "colourway" (`scripts/american_spelling.py`, `scripts/sync_unity_icons.py`).** Prose in six repos wrote "recolours", "recoloured" or "colourways" and the English gate passed it: `recolour` was no stem of the -our family and `colourway` no word. Both are now, every repo's prose is swapped to the American forms, and two docstring words here are too.
+  - Tests: `tests/test_american_spelling.py::TestTheWords::test_a_prefixed_or_compound_form_is_found_too` (red first: five forms unread); `check_english_only.py` passes.
+
 - **2026-12-04 -- Fixed: `sync_workspace.py` writes and checks pythontk's starter set only in this workspace's own checkout (`scripts/sync_workspace.py` `pythontk_is_the_checkout`, `_starter`, `main`).** It wrote into whichever pythontk was imported, so beside a lone clone a run rewrote an installed copy's files, and one older than the set stopped the run with an `AttributeError`. Now an installed copy is left alone (`[SKIP] starter: ...` in both modes), a checkout older than the set is a reported failure, and each write step reports its paths as it ends, so a later step's failure no longer hides what an earlier one wrote.
   - Test(s): `tests/test_sync_workspace.py` new `test_an_installed_pythontk_is_neither_checked_nor_written` and `test_a_checkout_older_than_the_set_is_reported_on_either_path` (red first: the copy's file was rewritten, and the older one raised `AttributeError`); affected tests 142 passed; `sync_workspace.py --check` clean.
 

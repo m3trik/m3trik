@@ -42,6 +42,14 @@ class TestTheWords(unittest.TestCase):
             with self.subTest(word=british):
                 self.assertEqual(sp.american(british), american)
 
+    def test_a_prefixed_or_compound_form_is_found_too(self):
+        # Prose wrote these where the gate saw none (uitk's row tags, its color editor).
+        cases = {"recoloured": "recolored", "Recolour": "Recolor", "recolouring": "recoloring",
+                 "colourways": "colorways", "colourway": "colorway"}
+        for british, american in cases.items():
+            with self.subTest(word=british):
+                self.assertEqual(sp.american(british), american)
+
     def test_a_word_american_keeps_is_no_finding(self):
         for word in ("analysis", "emphasis", "promise", "precise", "otherwise", "color", "exercise", "Polaris",
                      "kidnapped", "worshipped", "worshipper"):

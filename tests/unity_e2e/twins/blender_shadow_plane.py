@@ -3,7 +3,7 @@
 The Maya recipe's scene (``unity_samples/shadow_plane.py``: the ground, the
 box, the chair and the awning, the lamp's sweep, the sun, one rig each) built
 with bpy and blendertk's Shadow Rig and exported through blendertk's Scene
-Exporter. The scene's unit is the recipe's centimetre (``scale_length``
+Exporter. The scene's unit is the recipe's centimeter (``scale_length``
 0.01), so the record states the sample's lengths. Blender is Z up and its
 FBX writer turns only the root nodes upright, so every plane and contact
 below them reaches Unity in its Blender-local frame: ``ShadowPlaneSampleTests``
@@ -43,7 +43,7 @@ def build(out_dir: str) -> list:
     scene.render.fps, scene.render.fps_base = 24, 1.0
     scene.frame_start, scene.frame_end = recipe.FRAMES
     scene.unit_settings.system = "METRIC"
-    scene.unit_settings.scale_length = 0.01  # one unit is the recipe's centimetre
+    scene.unit_settings.scale_length = 0.01  # one unit is the recipe's centimeter
     scene.frame_set(recipe.FRAMES[0])
     # The rigs write their maps into the file's project, outside the delivery,
     # as a person's do: the export embeds them from there.

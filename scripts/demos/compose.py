@@ -51,13 +51,13 @@ STRIP = 48  # the caption strip under the stage, in pixels
 #: A caption's size, and the smallest a line too long for its strip is set at (a panel alone is a narrow frame).
 CAPTION, CAPTION_FLOOR = 20, 13
 GIF_WIDTH = 1280
-#: How a segment's GIF is drawn: at :data:`GIF_WIDTH`, half the beat rate, on one palette of up to 256 colours counted
+#: How a segment's GIF is drawn: at :data:`GIF_WIDTH`, half the beat rate, on one palette of up to 256 colors counted
 #: over every whole frame. Counted over what changes between frames (``diff``) it starved what holds still, the scene in
 #: a viewport: an orange door went red-brown in bands; whole frames cost a few per cent (210 to 214 KB on the same clip).
 GIF = {"width": GIF_WIDTH, "fps": FPS // 2, "stats": "full", "colors": 256, "dither": "bayer:bayer_scale=5"}
 #: A clip whose frames are a camera's render (shaded, lit, the whole view moving as the eyes turn) packs into a GIF
 #: many times worse than a window's: the walked task is drawn from 800 wide at 10 frames a second, ordered-dithered on
-#: the full 256 colours (832 wide at 8 with error diffusion, the look before the room wore photographed surfaces, came
+#: the full 256 colors (832 wide at 8 with error diffusion, the look before the room wore photographed surfaces, came
 #: to 6.4 MB). Photographed concrete hides the banding an ordered dither drew across the old flat walls (USER 11-28),
 #: and 10 frames a second keeps a tool's ease into the hand smooth. The width is where it starts: 38 s of the task
 #: weighed 3.3 MB at 704, and :data:`GIF_LIMIT` narrows a heavier run.

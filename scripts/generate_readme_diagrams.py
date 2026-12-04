@@ -130,7 +130,7 @@ class Edge:
 
 @dataclass(frozen=True)
 class Pair:
-    """Two nodes in one row joined by a labelled link."""
+    """Two nodes in one row joined by a labeled link."""
 
     a: str
     b: str
@@ -526,7 +526,7 @@ class Layout:
     wire: Dict[Edge, List[Point]]
     #: Each link within a row (an Edge or a Pair): its left and right ends.
     side: Dict[object, Tuple[Point, Point]]
-    label: Dict[Edge, Point]  # the pill centre of each labelled link between rows
+    label: Dict[Edge, Point]  # the pill center of each labeled link between rows
     footer: float  # where the legend or the step sentences start
     title: bool
 
@@ -606,7 +606,7 @@ def _link_gap(label: str) -> float:
 
 def _place(rows: List[List[str]], neighbours: Dict[str, List[str]], gap: Callable[[str, str], float],
            card_w: float) -> Dict[str, float]:
-    """Each card's centre x. A row of several cards is centred, so the rows
+    """Each card's center x. A row of several cards is centred, so the rows
     stack symmetrically; a lone card sits at the mean of its neighbours placed
     before it, working out from the widest row (with none, centred)."""
 

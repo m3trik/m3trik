@@ -1,0 +1,296 @@
+{
+ "blender": {
+  "another_component": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "bump": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "bump_over_a_normal_map": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "color_and_alpha": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "in_a_group": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "inverted": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "lobe": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "mixed": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "normal_map": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "one_image_two_channels": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "packed_by_channel": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "packed_in_the_file": {
+   "blendertk MatManifest (delivery, push)": "reads; names a file not on disk: baseColor",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "nothing; missing: baseColor",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "nothing; missing: baseColor",
+   "mayatk pull script (FBX), its reading": "reads; names a file not on disk: baseColor",
+   "mayatk pull script (USD)": "nothing; missing: baseColor",
+   "mayatk pull script (USD), its reading": "reads; names a file not on disk: baseColor"
+  },
+  "through_a_pass": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "tiled": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "one tile",
+   "blendertk MayaBridge (push)": "one tile",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "one tile",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "one tile",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "tinted": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
+  "whole_image": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  }
+ },
+ "maya": {
+  "bump": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  },
+  "bump_over_a_normal_map": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  },
+  "color_and_alpha": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  },
+  "inverted": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  },
+  "lobe": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  },
+  "mixed": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  },
+  "normal_map": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  },
+  "one_image_two_channels": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  },
+  "packed_by_channel": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  },
+  "through_a_pass": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  },
+  "tiled": {
+   "blendertk pull script (FBX)": "one tile",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "one tile",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "one tile",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "one tile"
+  },
+  "tinted": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  },
+  "whole_image": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  }
+ }
+}

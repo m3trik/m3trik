@@ -3,18 +3,42 @@
 
     hooks.py session-start   SessionStart: the backlog, graded in one line of context, and the prompt ledger's open items
                              (and the ledgers' own history, one local commit)
+    hooks.py guard           PreToolUse: a command that would end, attach to or type into an
+                             application a person may have open is put to that person
     hooks.py edit            PostToolUse (async): note a file the turn changed
     hooks.py stop            Stop: after a turn that changed repo files, the gates a machine
-                             can run (lint, the affected tests), then one critique pass for
-                             what is left; nothing at all after a turn that changed only docs
+                             can run (lint, the static gates, the affected tests), then one
+                             critique pass for what is left; after a turn that changed only
+                             docs, their static gates alone, and a word only when one fails
 
-Stop decides in three steps, cheapest first. A turn that changed only documents asks
-nothing (the docs check is their gate). Otherwise it lints the changed Python files for
-what is broken at any age and runs the affected tests itself, inside ``--budget``
-seconds, so a passing run costs the model nothing and a failing one arrives with its
-output. Only then does it ask for the critique, saying what the gates already settled.
+Stop decides in steps, cheapest first. It lints the changed Python files for what is
+broken at any age, runs the static gates the change reaches (``affected_gates.py``: the
+layer order, saved names, links, the instruction tree, generated copies) and the affected
+tests itself, inside ``--budget`` seconds, so a passing run costs the model nothing and a
+failing one arrives with its output, in the turn that caused it. Only then does it ask
+for the critique, saying what the gates already settled. A turn that changed only
+documents gets their gates and no critique, and a word only when one fails or could
+not run. Gates and tests judge the files the hook can name: beside a write made through
+the shell, a pass is partial, and the ask says so. A stop with background work in flight
+waits, so the turn that finishes the work gets the check; each task buys one wait,
+so one that lasts the session (a watch, a server) cannot silence the check.
+
+The guard holds the session-safety rule where a rule alone cannot: it reads a shell
+command (or code handed to an exec tool) for a process ended by name or by an id that
+names an application, an attach to a running Maya, and real mouse or keyboard input (or
+a window brought to the front) while an application is open. A call is read whole: a
+kill that takes its target from a lookup or from a name held in a variable (a
+pipeline's input, a method on what was found) asks when the call names an application
+anywhere. It answers ``ask``:
+no record says which instances the tooling launched, so the person whose session it may
+be decides. A run nobody can answer (``claude -p``, the SDK) denies an ask by itself;
+where prompts are switched off (bypass mode) the guard refuses instead. It reads the
+call's text only: a script run by name is not opened, and text that holds such a
+command as data is asked about too.
+
 Every decision is one line in ``log.jsonl`` beside the markers (files, lines, verdict,
-seconds, and whether the critique that followed changed anything): the record the
+seconds, a check put off and for which kinds of task, and whether the critique that
+followed changed anything): the record the
 thresholds of a proportional review are to be set from. A hook that outlasts its
 entry's timeout has its output discarded, so the budget ends first; an entry loaded
 before ``--budget`` existed gets ``BUDGET``, which fits its old 15 seconds.
@@ -35,6 +59,7 @@ in ``CLAUDE_PLUGIN_DATA``, the plugin's own data folder (a temp folder without i
 """
 
 import datetime
+import fnmatch
 import json
 import os
 import re
@@ -101,6 +126,12 @@ PLAN_WAIT = 20
 RUN_WAIT = 20
 KILL_WAIT = 5
 LABEL_WAIT = 4
+#: Seconds the static gates may take together: they run side by side, each a few seconds.
+GATE_WAIT = 30
+#: The last lines of a failing gate run the ask carries.
+GATE_TAIL = 45
+#: Days a marker may sit unread before a session start removes it: its session ended mid-turn.
+MARKER_DAYS = 30
 
 
 def _input() -> dict:
@@ -184,7 +215,20 @@ def session_start(data: dict, today: datetime.date = None) -> None:
             _emit("SessionStart", " ".join(notes))
     finally:
         sys.stdout.flush()
+        _sweep()
         _checkpoint(_project() / ".claude")
+
+
+def _sweep(now: float = None) -> None:
+    """Remove the markers (and the waits kept beside them) no Stop will read: a
+    session that ended mid-turn leaves its own, and nothing else ever looks at it."""
+    limit = (time.time() if now is None else now) - MARKER_DAYS * 86400
+    for path in _data().iterdir():
+        try:
+            if path.suffix in (".txt", ".waited") and path.stat().st_mtime < limit:
+                path.unlink()
+        except OSError:
+            pass
 
 
 def _grade(today: datetime.date) -> list:
@@ -464,11 +508,58 @@ def _tests(project: Path, files: list, timeout: float, run=_run) -> tuple:
     return ("idle" if "RAN NOTHING" in summary else "error"), ""
 
 
-def _ask(listed: str, target: str, shell_note: str, tests: str, detail: str, lint: list) -> str:
-    """The one message a turn's changes earn, by what the gates already settled."""
+def _gates(project: Path, files: list, timeout: float, run=_run, shell: bool = False) -> tuple:
+    """Run the static gates *files* reach (``affected_gates.py``): ``(verdict, detail)``.
+
+    The selector names only gates that answer in seconds and runs them side by side, so
+    there is no plan step: ``passed`` and ``failed`` are judged here. Handed back to the
+    model: ``skipped`` (no selector, or no change to name), ``none`` (no gate reached),
+    ``timeout``, ``error``, and ``partial``: with *shell*, files changed that nobody can
+    name, so a run that did not fail vouches for the named ones only."""
+    script = project / "m3trik" / "scripts" / "affected_gates.py"
+    if not script.is_file() or not (files or shell):
+        return "skipped", ""
+    if not files:
+        return "partial", ""
+    if timeout < 3:
+        return "timeout", ""
+    wait = min(timeout, GATE_WAIT)
+    command = [_tool(project, "python") or sys.executable, str(script), *files, "--run", "--timeout", str(max(1, int(wait - 2)))]
+    code, out = run(command, project, wait)
+    if code is None:
+        return "timeout", ""
+    lines = out.splitlines()
+    summary = next((line for line in reversed(lines) if line.startswith("=== affected gates:")), "")
+    if code == 0:
+        return ("partial" if shell else "passed" if "all passed" in summary else "none"), ""
+    if "FAILED" in summary:
+        return "failed", "\n".join(lines[-GATE_TAIL:])
+    return "error", ""
+
+
+def _ask(
+    listed: str, target: str, shell_note: str, tests: str, detail: str, lint: list,
+    gates: str = "skipped", gate_detail: str = "", critique: bool = True,
+) -> str:
+    """The one message a turn's changes earn, by what the gates already settled;
+    without *critique* (a turn that changed only documents), the gates' part alone."""
     head = f"This turn changed {listed}."
     if lint:
         head += " The linter calls this broken:\n" + "\n".join("  " + line for line in lint) + "\n"
+    regate = f"python m3trik/scripts/affected_gates.py {target}{shell_note} --run"
+    if gates == "failed":
+        head += (
+            f" These static gates FAILED when the hook ran them:\n{gate_detail}\nFix the cause (never a retry, "
+            f"never a baseline update to hide it) and verify with {regate}."
+        )
+    elif gates == "passed":
+        head += " The static gates they reach passed; do not rerun them."
+    elif gates == "partial":
+        head += f" The hook ran the static gates only of the files it could name: for what the shell changed, run {regate}."
+    elif gates in ("timeout", "error"):
+        head += f" The hook could not finish their static gates: run {regate}."
+    if not critique:
+        return head
     rerun = f"python m3trik/scripts/affected_tests.py {target}{shell_note} --run"
     if tests == "passed":
         return (
@@ -509,13 +600,52 @@ def _budget(argv: list) -> int:
         return BUDGET
 
 
+def _tasks(data: dict) -> list:
+    """The background tasks the Stop input lists as in flight, each as ``(key, label)``:
+    its id (else its type), and ``type:status``. The payload is the harness's, so it is
+    read as loosely as it may be shaped, and never for a command or a description."""
+    raw = data.get("background_tasks")
+    tasks = []
+    for entry in raw if isinstance(raw, list) else [raw] if raw else []:
+        entry = entry if isinstance(entry, dict) else {"id": entry}
+        kind = " ".join(str(entry.get("type") or "task").split())
+        key = " ".join(str(entry.get("id") or kind).split())
+        tasks.append((key, f"{kind}:{entry.get('status') or 'unknown'}"))
+    return tasks
+
+
+def _waits(session: str, marker: Path, tasks: list) -> bool:
+    """Whether this stop puts the check off: *tasks* holds one the session has not
+    waited on before. What it waited on is kept beside *marker* while anything is in
+    flight, so each task buys one wait; the wait is one line in the log."""
+    waited = marker.with_suffix(".waited")
+    if not tasks:
+        waited.unlink(missing_ok=True)
+        return False
+    if not marker.is_file():
+        return False  # nothing to put off: a task first met with changes still earns its wait
+    keys = sorted({key for key, _ in tasks})
+    try:
+        seen = waited.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        seen = []
+    waited.write_text("\n".join(keys), encoding="utf-8")
+    if set(keys) <= set(seen):
+        return False
+    _log({"event": "waiting", "session": session, "tasks": [label for _, label in tasks]})
+    return True
+
+
 def stop(data: dict) -> None:
     """After a turn that changed repo files: lint them, run their affected tests
     (never a full suite here: CODE_STANDARD section 9), then ask for one critique
     pass that names them and says what the gates settled. Nothing when the turn is
     already that pass, changed nothing, changed only documents, ``.claude/`` or
-    files outside the project, or is waiting on background work (its marker is kept
-    for the turn that finishes it: a gate run then would judge work in progress)."""
+    files outside the project, or waits on a background task for the first time (its
+    marker is kept for the turn that finishes the work: a gate run then would judge
+    work in progress). A task still in flight at a later stop is nothing a turn waits
+    on, so one that lasts the session (a watch, a server) costs one wait, never the
+    check."""
     started = time.monotonic()
     session = str(data.get("session_id") or "")
     marker = _marker(session)
@@ -525,7 +655,8 @@ def stop(data: dict) -> None:
         _log({"event": "critique", "session": session, "changed": marker.is_file()})
         marker.unlink(missing_ok=True)
         return
-    if data.get("background_tasks") or not marker.is_file():
+    tasks = _tasks(data)
+    if _waits(session, marker, tasks) or not marker.is_file():
         return
     lines = marker.read_text(encoding="utf-8").splitlines()
     marker.unlink(missing_ok=True)
@@ -547,17 +678,10 @@ def stop(data: dict) -> None:
         "event": "stop", "session": session, "code": len(code), "docs": len(files) - len(code),
         "shell": shell, "lines": sum(count for _, count in changes),
     }
-    if not code and not shell:
-        _log(dict(record, asked=False, tests="docs", lint=0, seconds=round(time.monotonic() - started, 1)))
-        return
-
+    if tasks:
+        record["in_flight"] = [label for _, label in tasks]
     budget = _budget(sys.argv)
     left = lambda: budget - (time.monotonic() - started)  # noqa: E731
-    lint = _lint(workspace, code, min(left() - 1, 10))
-    tests, detail = _tests(workspace, files, left() - 2)
-    if shell and tests == "passed":
-        tests = "partial"  # the shell changed files nobody can name: a pass vouches for the named ones only
-
     target = " ".join(shown) + (f" (+{more} more)" if more > 0 else "") if shown else "<the files you changed>"
     listed = (
         ", ".join(label for label, _ in changes) + (f" and {more} more" if more > 0 else "")
@@ -565,11 +689,374 @@ def stop(data: dict) -> None:
         else "files through the shell"
     )
     shell_note = " plus any file you changed through the shell" if shell else ""
-    _emit("Stop", _ask(listed, target, shell_note, tests, detail, lint))
-    _log(dict(record, asked=True, tests=tests, lint=len(lint), seconds=round(time.monotonic() - started, 1)))
+
+    if not code and not shell:
+        # Documents: their gates are their whole check, and only a failing one earns a word.
+        gates, gate_detail = _gates(workspace, files, left() - 2)
+        asked = gates in ("failed", "timeout", "error")  # a gate nobody ran is no pass
+        if asked:
+            _emit("Stop", _ask(listed, target, shell_note, "docs", "", [], gates, gate_detail, critique=False))
+        _log(dict(record, asked=asked, tests="docs", gates=gates, lint=0, seconds=round(time.monotonic() - started, 1)))
+        return
+
+    lint = _lint(workspace, code, min(left() - 1, 10))
+    gates, gate_detail = _gates(workspace, files, left() - 2, shell=shell)
+    tests, detail = _tests(workspace, files, left() - 2)
+    if shell and tests == "passed":
+        tests = "partial"  # the shell changed files nobody can name: a pass vouches for the named ones only
+
+    _emit("Stop", _ask(listed, target, shell_note, tests, detail, lint, gates, gate_detail))
+    _log(dict(record, asked=True, tests=tests, gates=gates, lint=len(lint), seconds=round(time.monotonic() - started, 1)))
 
 
-EVENTS = {"session-start": session_start, "edit": edit, "stop": stop}
+# -- PreToolUse -----------------------------------------------------------------
+#: The applications a person may have open with unsaved work, as a process's name
+#: starts (lower case): the hosts the session-safety rule names, and the two the
+#: standalone apps drive.
+APPS = ("maya", "blender", "unity", "adobe substance 3d painter", "toolbag", "rizomuv")
+#: The same applications (and who makes them) as a word in a command that ends
+#: processes: where a name starts, and never this codebase's packages (``mayatk``).
+APP_WORD = re.compile(r"(?<![a-z0-9])(maya|blender|unity|painter|toolbag|rizom|autodesk|substance|marmoset)(?!tk)", re.IGNORECASE)
+#: A command that ends a process: by name or id (the tools), or by ``kill`` where a
+#: command starts or ``xargs`` runs it (the word alone is ordinary English).
+KILL = re.compile(
+    r"\b(taskkill|tskill|pkill|killall|Stop-Process|spps)\b|\bwmic\s+process\b|\bos\.kill\("
+    r"|(?:^|[;&|({`\"'])\s*kill(?=\s|$)|\bxargs\s+(?:-\S+\s+)*kill\b"
+    r"|\bInvoke-(?:Cim|Wmi)Method\b.*\bTerminate\b",
+    re.IGNORECASE | re.DOTALL,
+)
+#: A method that ends the process it is called on. It is a kill only in a call that
+#: looks processes up (:data:`LOOKUP`): a script's own child (``proc.kill()``) is its own.
+KILL_METHOD = re.compile(r"\.(?:Kill|Terminate|CloseMainWindow)\(", re.IGNORECASE)
+LOOKUP = re.compile(
+    r"\b(?:Get-Process|gps|Get-CimInstance|Get-WmiObject|GetProcesses|GetProcessesByName|GetProcessById|psutil|process_iter"
+    r"|pgrep|pidof|tasklist|ps)\b",
+    re.IGNORECASE,
+)
+#: A lookup that lists processes rather than taking one by id: a kill it feeds ends
+#: whatever it lists, so what it narrows to (or that it narrows to nothing) decides.
+ENUMERATES = re.compile(
+    r"\b(?:Get-Process|gps|Get-CimInstance|Get-WmiObject|GetProcesses|process_iter|pgrep|pidof|tasklist|ps)\b", re.IGNORECASE
+)
+#: A process name given as a variable (``-Name $n``, ``/IM $_``, ``pkill "$n"``): what it holds is set elsewhere.
+NAME_HANDED = re.compile(
+    r"(?:/IM|-Name|-ProcessName)[\s=:]+[\"']?[$%]|\b(?:pkill|killall|pgrep)\s+(?:-\S+\s+)*[\"']?[$%]", re.IGNORECASE
+)
+#: A process id or name handed to a lookup or a kill as a variable (``-Id $p.Id``): the variable.
+HANDED_VAR = re.compile(r"(?:/PID|-Id|--pid|/IM|-Name|-ProcessName)[\s=:]+[\"']?[$%](\w+|!)", re.IGNORECASE)
+#: The variables a kill's statement reads: ``$p``, ``%p``, ``$!``, ``os.kill``'s first
+#: argument and the object a kill method is called on (``proc.kill()``).
+KILL_VARS = re.compile(r"[$%](\w+|!)|\bos\.kill\(\s*(\w+)|\b(\w+)\s*\.\s*(?:Kill|Terminate|CloseMainWindow)\(", re.IGNORECASE)
+#: A process the call starts, by the variable that holds it (``$p = Start-Process``,
+#: ``proc = subprocess.Popen(``): one handed only that variable, or ``$!``, is the call's own.
+STARTED = re.compile(
+    r"\$(\w+)\s*=\s*(?:Start-Process\b|\[(?:System\.)?Diagnostics\.Process\]::Start\()|\b(\w+)\s*=\s*(?:subprocess\.)?Popen\(",
+    re.IGNORECASE,
+)
+#: The process ids a command names: after a flag, as ``kill``'s arguments, as ``os.kill``'s
+#: first, or where ``Stop-Process`` and ``tskill`` take one with no flag.
+KILL_IDS = re.compile(
+    r"(?:/PID|-Id|--pid)[\s=:]+[\"']?(\d+(?:\s*,\s*\d+)*)|(?:^|[;&|({`\"'\s])kill\s+(?:-\w+\s+)*(\d+(?:\s+\d+)*)"
+    r"|\bos\.kill\(\s*(\d+)|\b(?:Stop-Process|spps|tskill)\s+(\d+(?:\s*,\s*\d+)*)",
+    re.IGNORECASE,
+)
+#: The process names a command writes out, ``*`` and ``?`` included: never a variable
+#: or a flag, and where a lookup narrows its list by one (``-Filter "Name='x'"``,
+#: ``$_.Name -eq 'x'``, ``Get-Process x``).
+KILL_NAMES = re.compile(
+    r"(?:/IM|-Name|-ProcessName)[\s=:]+[\"']?([\w.*?][\w.*?-]*)|\b(?:killall|pidof)\s+(?:-\S+\s+)*[\"']?([\w.*?][\w.*?-]*)"
+    r"|\b(?:Name|ProcessName)\s*(?:=|-[ci]?(?:eq|like|match)\b)\s*[\"']?([\w.*?][\w.*?-]*)"
+    r"|\b(?:Get-Process|gps)\s+[\"']?([\w*?][\w.*?-]*)",
+    re.IGNORECASE,
+)
+#: The patterns ``pkill`` and ``pgrep`` take: a regular expression a process's name is
+#: searched with, never a glob (``pkill -f ay`` ends Maya).
+KILL_PATTERNS = re.compile(r"\b(?:pkill|pgrep)\s+(?:-\S+\s+)*(?:\"([^\"]+)\"|'([^']+)'|([^\s\"'|;&$%-][^\s\"'|;&]*))", re.IGNORECASE)
+#: Attaching to whichever Maya holds the port: the two spellings the rule forbids.
+ATTACH = re.compile(r"\bforce_new_instance\s*=\s*False\b")
+ATTACH_LAUNCH = re.compile(r"\blaunch\s*=\s*False\b")
+CONNECTION = re.compile(r"MayaConnection|maya_connection")
+#: Real input: it goes to whatever window has focus, whoever opened it.
+INPUT = re.compile(
+    r"pyautogui|pydirectinput|pynput|pywinauto|SendKeys|keybd_event|mouse_event|\bSendInput\b|SetCursorPos"
+    r"|SetForegroundWindow|AppActivate|\bxdotool\b|\bydotool\b|AutoHotkey"
+    r"|\bnircmd(?:\.exe)?\s+(?:sendkey|sendkeypress|sendmouse|setcursor)",
+    re.IGNORECASE,
+)
+#: Whether a command holds anything the guard reads at all: the one check most commands pay.
+GUARDED = re.compile(
+    r"kill|Stop-Process|\bspps\b|wmic\s+process|Terminate|CloseMainWindow|force_new_instance|launch\s*=\s*False|"
+    + INPUT.pattern,
+    re.IGNORECASE,
+)
+#: Commands that read or print text: their own words are not run, the commands they
+#: substitute are (:func:`_substitutions`). ``find`` and ``awk`` run commands.
+READERS = frozenset(
+    "grep egrep fgrep rg findstr select-string sls echo printf write-output write-host cat type get-content gc "
+    "head tail less more git gh ls dir get-childitem gci sed wc diff rem tasklist".split()
+)
+#: The permission modes in which no prompt is shown, so an ask would reach nobody.
+UNASKED = ("bypassPermissions",)
+#: A heredoc whose text a reader takes (``cat > file <<EOF``): written, not run. One
+#: piped on (``cat <<EOF | python -``) is run, and is read.
+WRITTEN_HEREDOC = re.compile(r"(?ms)^[ \t]*(?:cat|tee)\b[^\n|]*<<-?\s*['\"]?(\w+)['\"]?[^\n|]*\n.*?^\s*\1\s*$")
+
+
+def _closing(text: str, index: int, escapes: bool = False) -> int:
+    """Where the quoted string opened at *index* of *text* closes, or -1. With
+    *escapes*, a backslash takes the character after it (``\\"`` in a shell's
+    double quotes, ``\\'`` in Python's), which a shell's single quotes and
+    PowerShell never do: :func:`_commands` reads a call both ways."""
+    char, at = text[index], index + 1
+    while at < len(text):
+        if escapes and text[at] == "\\":
+            at += 2
+            continue
+        if text[at] == char:
+            return at
+        at += 1
+    return -1
+
+
+def _opens_quote(text: str, index: int, escapes: bool = False) -> bool:
+    """Whether the character at *index* of *text* opens a quoted string: a quote mark
+    another closes (:func:`_closing`), and never an apostrophe inside a word
+    (``it's``), which would otherwise take the next line, and a command on it, into a
+    string, nor, with *escapes*, a mark a backslash takes."""
+    char = text[index]
+    if char not in "\"'" or (char == "'" and index and text[index - 1].isalnum()):
+        return False
+    if escapes and index and text[index - 1] == "\\":
+        return False
+    return _closing(text, index, escapes) >= 0
+
+
+def _substitutions(statement: str, escapes: bool = False) -> str:
+    """What a reader's *statement* runs: the commands it substitutes (``$(...)``, a
+    backtick span), outside single quotes and inside double quotes alike. Its own
+    words are printed or searched for, never run, wherever they stand."""
+    found, index = [], 0
+    while index < len(statement):
+        char = statement[index]
+        if char == "'" and _opens_quote(statement, index, escapes):
+            index = _closing(statement, index, escapes) + 1
+            continue
+        if statement.startswith("$(", index):
+            depth, end = 0, index + 1
+            while end < len(statement):
+                depth += {"(": 1, ")": -1}.get(statement[end], 0)
+                if not depth:
+                    break
+                end += 1
+            found.append(statement[index + 2 : end])
+            index = end + 1
+            continue
+        end = statement.find("`", index + 1) if char == "`" else -1
+        if end > index:
+            found.append(statement[index + 1 : end])
+            index = end
+        index += 1
+    return "\n".join(found)
+
+
+def _statements(text: str, escapes: bool = False) -> list:
+    """*text* split where one command ends (a newline, ``;``, ``&``, ``&&``, ``||``, a
+    pipe), never inside a quoted string (:func:`_opens_quote`): code handed to
+    ``python -c "..."`` stays with its command. A redirection's ``&`` (``2>&1``,
+    ``&>``) ends nothing. A comment is left out (``#`` where a word starts, a line of
+    ``//``): an apostrophe in one opens no quote."""
+    found, start, index = [], 0, 0
+    while index < len(text):
+        char = text[index]
+        if _opens_quote(text, index, escapes):
+            index = _closing(text, index, escapes) + 1
+            continue
+        if (char == "#" and (index == 0 or text[index - 1].isspace())) or (
+            text.startswith("//", index) and not text[text.rfind("\n", 0, index) + 1 : index].strip()
+        ):
+            end = text.find("\n", index)
+            end = len(text) if end < 0 else end
+            text = text[:index] + text[end:]
+            continue
+        if char in "\n;|" or (char == "&" and text[index - 1 : index] not in ("<", ">") and not text.startswith("&>", index)):
+            found.append(text[start:index])
+            index += 1 if text.startswith(("&&", "||"), index) else 0
+            start = index + 1
+        index += 1
+    found.append(text[start:])
+    return [part for part in found if part.strip()]
+
+
+def _commands(text: str, depth: int = 0):
+    """The statements of *text* that run, read with escapes and without (a shell's or
+    Python's backslash, PowerShell's none: where they disagree, the guard reads
+    both): a reader's own words are left out, and the commands it substitutes are
+    read in turn."""
+    seen = set()
+    for escapes in (False, True):
+        for statement in _statements(text, escapes):
+            if statement in seen:
+                continue
+            seen.add(statement)
+            if not _reads(statement):
+                yield statement
+            elif depth < 4:
+                inner = _substitutions(statement, escapes)
+                if inner.strip():
+                    yield from _commands(inner, depth + 1)
+
+
+def _reads(statement: str) -> bool:
+    """Whether *statement* only reads or prints (a search, a log, a comment)."""
+    words = statement.strip().lstrip("(&{ ").split()
+    first = words[0].lower() if words else ""
+    return first.startswith("#") or (first[:-4] if first.endswith(".exe") else first) in READERS
+
+
+def _app(name: str) -> bool:
+    return str(name).lower().startswith(APPS)
+
+
+def _windowed(name: str) -> bool:
+    """Whether the process *name* is an application with a window (``maya.exe``, never ``mayapy.exe``)."""
+    return os.path.splitext(str(name).lower())[0] in APPS
+
+
+def _searches_app(pattern: str) -> bool:
+    """Whether the ``pkill`` / ``pgrep`` *pattern* finds an application's process name:
+    a regular expression searched for, so one that does not compile is taken to."""
+    try:
+        found = re.compile(pattern, re.IGNORECASE)
+    except re.error:
+        return True
+    return any(found.search(app + end) for app in APPS for end in ("", ".exe"))
+
+
+def _processes():
+    """``{pid: name}`` of every running process, or ``None`` when the list cannot be read."""
+    try:
+        if os.name == "nt":
+            out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, timeout=8).stdout.decode("utf-8", "replace")
+            rows = (line.strip().strip('"').split('","') for line in out.splitlines())
+            return {int(row[1]): row[0] for row in rows if len(row) > 1 and row[1].isdigit()}
+        out = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, timeout=8).stdout.decode("utf-8", "replace")
+        rows = (line.strip().split(None, 1) for line in out.splitlines())
+        return {int(row[0]): os.path.basename(row[1]) for row in rows if len(row) == 2 and row[0].isdigit()}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def _guard(text: str, processes=_processes):
+    """Why the command or code *text* needs the person's word (session safety), or
+    ``None``. *processes* is asked for the process list only when a verdict needs it."""
+    if not GUARDED.search(text):
+        return None
+    rule = "Session safety (AGENTS.md): "
+    table = unread = object()
+
+    def running():
+        nonlocal table
+        if table is unread:
+            table = processes()
+        return table
+
+    text = WRITTEN_HEREDOC.sub("", text)
+    connects, looks_up, handed, targets = CONNECTION.search(text), LOOKUP.search(text), False, []
+    by_name = (
+        "this ends processes by name, and the name is {}: every one running, a person's included. "
+        "Close only an instance the tooling launched, through the API that launched it."
+    )
+
+    def reached(source: str):
+        """The ids, names and patterns *source* names, and why one is an application's, or ``None``."""
+        ids = [int(n) for group in KILL_IDS.findall(source) for part in group for n in re.findall(r"\d+", part)]
+        names = [name.lower() for found in KILL_NAMES.findall(source) for name in found if name]
+        patterns = [pattern for found in KILL_PATTERNS.findall(source) for pattern in found if pattern]
+        why = None
+        if ids and running() is None:
+            why = f"this ends process {ids[0]}, and the process list could not be read to see what it is."
+        for pid in ids if why is None else ():
+            name = running().get(pid)
+            if name and _app(name):
+                why = f"process {pid} is {name}. Allow this only if the tooling launched that instance."
+                break
+        for name in names if why is None else ():  # written out, so only a pattern can still reach an application
+            if any(fnmatch.fnmatchcase(app + end, name) for app in APPS for end in ("", ".exe")):
+                why = by_name.format(f"{name}, which an application's matches")
+                break
+        for pattern in patterns if why is None else ():
+            if _searches_app(pattern):
+                why = by_name.format(f"any matching {pattern}, which an application's name does")
+                break
+        return ids, names, patterns, why
+
+    for statement in _commands(text):
+        if ATTACH.search(statement) or (connects and ATTACH_LAUNCH.search(statement)):
+            return rule + "this attaches to whichever Maya holds the port, usually one a person has open. Launch a new instance."
+        if KILL.search(statement) or (looks_up and KILL_METHOD.search(statement)):
+            named = APP_WORD.search(statement)
+            if named:
+                return rule + by_name.format(named.group(1))
+            ids, names, patterns, why = reached(statement)
+            if why:
+                return rule + why
+            targets += [var for found in KILL_VARS.findall(statement) for var in found if var]
+            # No target of its own: it ends what is found or named elsewhere in the call
+            # (a lookup, a variable, an application the call names).
+            handed = handed or (
+                not (ids or names or patterns) and bool(looks_up or NAME_HANDED.search(statement) or APP_WORD.search(text))
+            )
+        if INPUT.search(statement):
+            if running() is None:
+                return rule + "this sends real mouse or keyboard input, and the process list could not be read."
+            found = [f"{name} (process {pid})" for pid, name in sorted(running().items()) if _windowed(name)]
+            if found:
+                return rule + f"this sends real mouse or keyboard input, which goes to whatever has focus, and {', '.join(found[:3])} is open."
+    if not handed:
+        return None
+    # A process the call started is its own to end: every variable the kill, or the
+    # lookup feeding it, is handed holds one (``$p = Start-Process ...``, ``$!``).
+    started = {name.lower() for found in STARTED.findall(text) for name in found if name}
+    targets += HANDED_VAR.findall(text)
+    own = bool(targets) and all(var == "!" or var.lower() in started for var in targets)
+    named = APP_WORD.search(text)
+    if named and not own:  # a kill handed its target: what it reaches is named elsewhere in the call
+        return (
+            rule + f"this ends processes it looks up or is handed, and the call names {named.group(1)}: a person's "
+            "instance may be among them. Close only an instance the tooling launched, through the API that launched it."
+        )
+    # What the lookup takes decides what it hands on: its ids, the names or patterns it matches.
+    ids, names, patterns, why = reached(text)
+    if why:
+        return rule + why
+    if ENUMERATES.search(text) and not (ids or names or patterns or own):
+        return (
+            rule + "this ends what a lookup of processes hands it, and the lookup narrows to none: every application "
+            "a person has open is among them. Close only an instance the tooling launched, through the API that launched it."
+        )
+    return None
+
+
+def guard(data: dict) -> None:
+    """Put a command the session-safety rule forbids to the person (``ask``, the
+    reason shown to them): only they know whose instance it is. A run nobody can
+    answer denies an ask by itself; where prompts are switched off (``UNASKED``)
+    the call is refused here, the reason going to the agent."""
+    tool_input = data.get("tool_input") or {}
+    text = str(tool_input.get("command") or tool_input.get("code") or "")
+    reason = _guard(text) if text else None
+    if not reason:
+        return
+    answer = "ask"
+    if str(data.get("permission_mode") or "") in UNASKED:
+        answer, reason = "deny", reason + " Nobody is asked in this permission mode, so the call is refused."
+    decision = {"hookEventName": "PreToolUse", "permissionDecision": answer, "permissionDecisionReason": reason}
+    sys.stdout.write(json.dumps({"hookSpecificOutput": decision}))
+    entry = {"event": "guard", "session": str(data.get("session_id") or ""), "tool": str(data.get("tool_name") or "")}
+    _log(dict(entry, answer=answer, reason=reason))
+
+
+EVENTS = {"session-start": session_start, "guard": guard, "edit": edit, "stop": stop}
 
 if __name__ == "__main__":
     handler = EVENTS.get(sys.argv[1] if len(sys.argv) > 1 else "")

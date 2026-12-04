@@ -14,7 +14,7 @@ How markdown is organized, wired, and kept from drifting across every repo in `_
 ## Per-repo shape
 
 - **`AGENTS.md`** — the agent front door (`CLAUDE.md` beside it is a one-line stub importing it). Small, stable, high-signal; sizes capped by [CONTEXT_BUDGET.md](CONTEXT_BUDGET.md). Its `**Nav**:` line links the repo's other front doors (including `docs/README.md` where one exists). Never log work history here.
-- **`README.md` / `docs/README.md`** — the human front door. Ecosystem packages point `pyproject.toml → readme` at `docs/README.md` (GitHub also renders it when no root README exists); uitk keeps both, the same page in each. extapps' front page is its root `README.md`, which its `readme` names, and its `docs/README.md` is the usage guide. Front doors are pitches with pointers — depth belongs in topic docs; what a pitch holds and how it is written is [Writing](#writing--each-doc-has-one-reader-and-one-job).
+- **`README.md` / `docs/README.md`** — the human front door. Ecosystem packages point `pyproject.toml → readme` at `docs/README.md` (GitHub also renders it when no root README exists); uitk keeps both: `docs/README.md` is its PyPI page (deep links absolute), the root `README.md` its GitHub page, and they share the Install note and the Quickstart in `sync:` blocks. extapps' front page is its root `README.md`, which its `readme` names, and its `docs/README.md` is the usage guide. Front doors are pitches with pointers — depth belongs in topic docs; what a pitch holds and how it is written is [Writing](#writing--each-doc-has-one-reader-and-one-job).
 - **`CHANGELOG.md`** — the *only* home for work history. Entries describe the tree as it was when they landed, so their links rot by design and are **exempt from link checks** — never retro-edit history to fix a link.
 - **`docs/*.md`** — topic docs, each reachable from a hub.
 - **Co-located docs** (a format spec or tuning guide next to the code that consumes it) are encouraged — but link them from the repo's docs hub so they're discoverable. A directory-level `README.md` is self-describing in place and exempt.
@@ -51,7 +51,7 @@ Vendored trees are never linted: `comfyui/app/**` (upstream ComfyUI + node packs
 
 ## Writing — each doc has one reader and one job
 
-The sections above keep docs wired; this one keeps them worth reading. An entry that states the obvious, or describes a tool its author did not understand, costs the codebase more credibility than a missing entry does: a reader who catches one such line discounts the rest. The rules an agent loads when it touches a doc are the [`docs` pack](../agents/packs/docs.md); this is their long form.
+An entry that states the obvious, or describes a tool its author did not understand, costs more credibility than a missing one: a reader who catches one such line discounts the rest. The [`docs` pack](../agents/packs/docs.md) is the short form an agent loads; this is the long form.
 
 ### What each kind is for
 
@@ -84,7 +84,7 @@ What a guide used to hold goes where it is read and cannot drift: behavior in de
 
 An entry is written from the tool, never from its name or from the entry it replaces.
 
-1. **State the concept first.** Before any prose, write three to five sentences: who the tool is for, the work it replaces, what it does at each stage of its pipeline, and which part of its design is the centerpiece. Take it from the concept of record: the maintainer's own statement, at the head of the topic's design note (in the workspace, "What it is" in `.claude/<topic>_design.md`). Where there is none, draft it. For a pitch (a front-page README, the profile README, a showcase or demo page), ask the maintainer to confirm or correct the draft before writing. For a guide or a reference, write from the draft and put it at the head of the reply that hands the doc over, where the maintainer can correct it. A confirmed concept is recorded in the design note. A guide says what a tool does and never why it exists, so a page written from guides alone comes out as a feature list. *The showcase page was written that way twice: it said the Shot Manifest "makes a shot per step" where its concept is setup automated on a scene's existing assets and QA of the scene against the sheet, and it gave the behavior system, the pipeline's centerpiece, one closing line.*
+1. **State the concept first.** Before any prose, write three to five sentences: who the tool is for, the work it replaces, what it does at each stage of its pipeline, and which part of its design is the centerpiece. Take it from the concept of record: the maintainer's own statement, at the head of the topic's design note (in the workspace, "What it is" in `.claude/<topic>_design.md`). Where there is none, draft it. For a pitch (a front-page README, the profile README, a showcase or demo page), ask the maintainer to confirm or correct the draft before writing. For a guide or a reference, write from the draft and put it at the head of the reply that hands the doc over, where the maintainer can correct it. A confirmed concept is recorded in the design note. A guide says what a tool does and never why it exists, so a page written from guides alone comes out as a feature list.
 2. **Read before describing.** First what holds the design: the topic's design note, its format's spec and the rules beside its code (`AGENTS.md`). Then the tool's guide, its public class's docstring, the names of its tests (they list the hard cases), its CHANGELOG entries (they record what was hard to get right) and, for a panel, its help text. Then one real run, or the output of one.
 3. **Name the problem it solves that a stock tool does not, and say it in the entry.** If that does not fit in one sentence, the entry is not ready: keep reading, or leave the tool out. An entry says what the tool is, why it is needed and what makes it novel, and the work as it is without the tool comes before what the tool does.
 4. **Put every sentence to the swap test.** Would it be as true of the host's built-in, or of any tool of the kind? Then it is table stakes, and it goes. *An instancer that "matches duplicates by geometry, whatever their rotation or name" is every instancer. This one takes a single combined mesh, sorts its shells back into the repeated assemblies they came from, and instances those: that is the entry.*
@@ -95,8 +95,6 @@ An entry is written from the tool, never from its name or from the entry it repl
 9. **Write in the reader's words.** A user's page names what they see and do. An internal class or module is named as something to call or as a link's target, never as the explanation.
 
 ### What makes a doc read as unconsidered
-
-Each of these has appeared in a README here, and each has a fix.
 
 | Tell | Example | Fix |
 |:--|:--|:--|
@@ -111,8 +109,10 @@ Each of these has appeared in a README here, and each has a fix.
 | Internal names as the explanation | "built on `HandoffBridge`, with a per-mode `Deliverer` strategy" | describe the behavior; link the class once |
 | A count that disagrees with itself | 50 panels in the intro, 49 in the table, 48 of them "shared" | state a count once, where the page lists what it counts; elsewhere round it or drop it |
 | A placeholder | `_TBD_` in a Docs column | write it, or leave the cell empty |
+| The account's name for the codebase | "every m3trik repo", "the m3trik pipeline" | "the ecosystem" or "the workspace"; `m3trik` names the account's repo, its URLs and the identifiers that carry it |
+| One word spelled two ways | "colour" in a guide whose panel says `color` | American spelling in everything a person reads; a published identifier keeps the spelling it shipped with |
 | Contributor rules in a user's doc | "consult it before renaming a public symbol" | `AGENTS.md` |
-| A plan presented beside features | a design note for an unbuilt mode, linked above the tour | the Links list, labelled as a design note |
+| A plan presented beside features | a design note for an unbuilt mode, linked above the tour | the Links list, labeled as a design note |
 | Filler voice | "seamlessly", "powerful", "robust", "just works", "a curated subset", "rounds out"; parentheses inside parentheses; a dash in every sentence | a plain statement of fact, one idea to a sentence |
 
 ### Before it ships

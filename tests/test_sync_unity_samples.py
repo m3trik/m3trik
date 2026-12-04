@@ -544,7 +544,7 @@ class TestTheCommittedArticulatedRigSample(unittest.TestCase):
     the articulation record v2 its recipe's rig made -- every joint the node
     the rig built, chained by its parent links, on the identity anchor, its
     channels the joint type's and its limits the stops the recipe posed, in
-    metres for the slide -- every moving part a grab part, the rig's controls
+    meters for the slide -- every moving part a grab part, the rig's controls
     gone, and one take, the shot, keying each channel on its joint.
     Added: 2026-11-08"""
 
@@ -570,7 +570,7 @@ class TestTheCommittedArticulatedRigSample(unittest.TestCase):
             self.assertEqual(joint["anchor"], {"t": [0, 0, 0], "q": [0, 0, 0, 1]}, f"{part}: a Maya rig's identity anchor")
             self.assertEqual([c["channel"] for c in joint["channels"]], channels[kind], part)
             for c in joint["channels"]:
-                unit = 0.01 if c["channel"] == "tx" else 1.0  # centimetres to metres
+                unit = 0.01 if c["channel"] == "tx" else 1.0  # centimeters to meters
                 lo, hi = self.recipe.STOPS[(part, c["channel"])]
                 self.assertAlmostEqual(c["min"], lo * unit, places=9, msg=f"{part} {c['channel']}: from its pose")
                 self.assertAlmostEqual(c["max"], hi * unit, places=9, msg=f"{part} {c['channel']}: from its pose")

@@ -11,6 +11,7 @@ looks like, and that a drifted CI loop or a missing charter is reported.
 
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -84,10 +85,190 @@ class TestRealManifest(unittest.TestCase):
     def test_every_committed_operation_catalog_is_current(self):
         self.assertEqual(sw.catalog_problems(), [])
 
+    def test_every_pack_rule_names_what_holds_it(self):
+        """CODE_STANDARD section 16 answers for each rule of the packs: a
+        check, review, or both (``AgentInstructions.coverage``)."""
+        self.assertEqual(sw.coverage_problems(), [])
+
+    def test_a_pack_rule_no_row_answers_for_fails_the_check(self):
+        with tempfile.TemporaryDirectory() as td:
+            packs = Path(td) / "packs"
+            packs.mkdir()
+            (packs / "principles.md").write_text(
+                "# Principles\n- **Stay small**: few lines.\n- **New rule**: just added.\n", encoding="utf-8"
+            )
+            standard = Path(td) / "STANDARD.md"
+            standard.write_text(
+                "## 16. Held\n\n| Pack | Rule | Held by |\n|:--|:--|:--|\n| principles | Stay small | review |\n",
+                encoding="utf-8",
+            )
+            problems = sw.coverage_problems(standard, packs)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("New rule", problems[0])
+            self.assertTrue(problems[0].startswith("STANDARD.md: "), problems[0])
+
+    def test_pythontks_starter_set_is_the_packs_by_its_declared_rule(self):
+        """The packs a new codebase starts from (``AgentInstructions.init``) are
+        generated from the workspace's own, so the two cannot drift."""
+        self.assertEqual(sw.starter_problems(), [])
+
+    def test_the_starter_set_names_no_standard_account_or_host(self):
+        """It ships inside pythontk, which sits below every host and names no
+        repo of this workspace: a codebase that starts from it has neither."""
+        starter = Path(sw._instructions().STARTER)
+        texts = {p.name: p.read_text(encoding="utf-8") for p in starter.glob("*.md")}
+        self.assertEqual(sorted(texts), sorted(f"{n}.md" for n in sw.load()["starter"]))
+        for name, text in texts.items():
+            for word in ("§", "m3trik", "CODE_STANDARD", "DOCS_STANDARD", "Maya", "Blender", "Unity", "Painter"):
+                with self.subTest(pack=name, word=word):
+                    self.assertNotIn(word, text)
+
+
+class TestStarter(unittest.TestCase):
+    """A pack as a codebase with no standard starts from it."""
+
+    PACK = (
+        "# Principles\n\nEvery repo here follows these; the rationale is the standard (`§N`).\n\n"
+        "## Shape\n- **One shape** (§0): a unit has one charter.\n"
+        "- **Export is plug-and-play** (§13).\n\n"
+        "## Work\n- **Findings: fix now.** A finding is fixed in its turn (§9), or logged.\n"
+        "- **English only**, test data included. **Hygiene** (§11): no client names.\n"
+    )
+    RULE = {"intro": "How this codebase is built.", "without": ["Export is plug-and-play"]}
+
+    def test_the_named_rules_and_every_citation_are_left_out(self):
+        self.assertEqual(
+            sw.starter_text(self.PACK, self.RULE),
+            "# Principles\n\nHow this codebase is built.\n\n"
+            "## Shape\n- **One shape**: a unit has one charter.\n\n"
+            "## Work\n- **Findings: fix now.** A finding is fixed in its turn, or logged.\n"
+            "- **English only**, test data included. **Hygiene**: no client names.\n",
+        )
+
+    def test_a_rule_is_named_by_its_first_bold_lead_whatever_its_closing_mark(self):
+        text = sw.starter_text(self.PACK, {"intro": "x", "without": ["Findings: fix now", "English only"]})
+        self.assertNotIn("Findings", text)
+        self.assertNotIn("Hygiene", text)  # the second lead of the line it shares
+        self.assertIn("**One shape**", text)
+
+    def test_a_pack_with_no_sections_keeps_every_rule_and_loses_each_citation_form(self):
+        pack = (
+            "# Python\n\nHow they are spelled in Python; the rationale is the standard (`§N`).\n\n"
+            "- **Versions**: 3.9+; style at review (§1, §2).\n- **Layout** (§3): one class per module.\n"
+        )
+        self.assertEqual(
+            sw.starter_text(pack, {"intro": "For Python.", "without": []}),
+            "# Python\n\nFor Python.\n\n- **Versions**: 3.9+; style at review.\n- **Layout**: one class per module.\n",
+        )
+
+    def test_a_scoped_pack_keeps_its_frontmatter(self):
+        pack = '---\npaths:\n  - "**/*.py"\n---\n# Python\n\nSpelled for this workspace.\n\n- **Layout**: one class per module.\n'
+        self.assertEqual(
+            sw.starter_text(pack, {"intro": "For Python.", "without": []}),
+            '---\npaths:\n  - "**/*.py"\n---\n# Python\n\nFor Python.\n\n- **Layout**: one class per module.\n',
+        )
+
+    def test_a_declared_pack_that_is_not_there_is_reported_and_never_written(self):
+        with tempfile.TemporaryDirectory() as td:
+            packs, starter, _ = self._tree(td)
+            data = {"starter": {"gone": self.RULE}}
+            problems = sw.starter_problems(data, packs, starter)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("'gone'", problems[0])
+            with self.assertRaises(ValueError):
+                sw.write_starter(data, packs, starter)
+            self.assertEqual(list(starter.iterdir()), [])
+
+    def test_a_rule_the_pack_no_longer_states_is_refused(self):
+        with self.assertRaises(ValueError) as raised:
+            sw.starter_text(self.PACK, {"intro": "x", "without": ["A rule that moved"]})
+        self.assertIn("A rule that moved", str(raised.exception))
+
+    def _tree(self, td, starter_text=None):
+        packs, starter = Path(td) / "packs", Path(td) / "starter"
+        packs.mkdir()
+        starter.mkdir()
+        (packs / "principles.md").write_bytes(self.PACK.replace("\n", "\r\n").encode("utf-8"))
+        if starter_text is not None:
+            (starter / "principles.md").write_bytes(starter_text.encode("utf-8"))
+        return packs, starter, {"starter": {"principles": self.RULE}}
+
+    def test_a_starter_in_step_passes_whatever_the_packs_newlines(self):
+        with tempfile.TemporaryDirectory() as td:
+            packs, starter, data = self._tree(td, sw.starter_text(self.PACK, self.RULE))
+            self.assertEqual(sw.starter_problems(data, packs, starter), [])
+            self.assertEqual(sw.write_starter(data, packs, starter), [])
+
+    def test_a_starter_that_drifted_fails_the_check_and_is_written_again(self):
+        with tempfile.TemporaryDirectory() as td:
+            packs, starter, data = self._tree(td, "# Principles\n\nEdited by hand.\n")
+            (starter / "python.md").write_text("# Python\n", encoding="utf-8")
+            problems = sw.starter_problems(data, packs, starter)
+            self.assertEqual(len(problems), 2, problems)
+            self.assertIn("principles.md", problems[0])
+            self.assertIn("python.md", problems[1])  # a pack no rule declares
+            written = sw.write_starter(data, packs, starter)
+            self.assertEqual(sorted(Path(p).name for p in written), ["principles.md", "python.md"])
+            self.assertEqual(
+                (starter / "principles.md").read_bytes().decode("utf-8"), sw.starter_text(self.PACK, self.RULE)
+            )
+            self.assertFalse((starter / "python.md").exists())
+            self.assertEqual(sw.starter_problems(data, packs, starter), [])
+
+    def test_a_missing_starter_file_is_reported_and_written(self):
+        with tempfile.TemporaryDirectory() as td:
+            packs, starter, data = self._tree(td)
+            self.assertEqual(len(sw.starter_problems(data, packs, starter)), 1)
+            self.assertEqual(len(sw.write_starter(data, packs, starter)), 1)
+            self.assertEqual(sw.starter_problems(data, packs, starter), [])
+
+    @staticmethod
+    def _imported_from(path, **attrs):
+        """An ``AgentInstructions`` stand-in whose module was imported from *path*."""
+        module = types.ModuleType(f"pythontk_at_{abs(hash(str(path)))}")
+        module.__file__ = str(path)
+        agent = type("AgentInstructions", (), dict(attrs, __module__=module.__name__))
+        return mock.patch.dict(sys.modules, {module.__name__: module}), mock.patch.object(sw, "_instructions", return_value=agent)
+
+    def test_an_installed_pythontk_is_neither_checked_nor_written(self):
+        """The set ships in this workspace's checkout of pythontk; an installed
+        copy (beside a lone clone) is someone else's, whatever its age."""
+        with tempfile.TemporaryDirectory() as td:
+            installed = Path(td) / "site-packages" / "pythontk"
+            starter = installed / "starter"
+            starter.mkdir(parents=True)
+            (starter / "principles.md").write_text("# Released\n", encoding="utf-8")
+            for attrs in ({"STARTER": str(starter)}, {}):
+                modules, agent = self._imported_from(installed / "__init__.py", **attrs)
+                with self.subTest(starter="STARTER" in attrs), modules, agent:
+                    self.assertEqual(sw.write_starter(), [])
+                    self.assertEqual(sw.starter_problems(), [])
+                    self.assertFalse(sw.pythontk_is_the_checkout())
+            self.assertEqual([p.name for p in starter.iterdir()], ["principles.md"])
+            self.assertEqual((starter / "principles.md").read_text(encoding="utf-8"), "# Released\n")
+
+    def test_a_checkout_older_than_the_set_is_reported_on_either_path(self):
+        if not sw.is_workspace():
+            self.skipTest("no workspace here")
+        modules, agent = self._imported_from(sw.WORKSPACE / "pythontk" / "pythontk" / "__init__.py")
+        with modules, agent:
+            self.assertTrue(sw.pythontk_is_the_checkout())
+            self.assertEqual(len(sw.starter_problems()), 1)
+            with self.assertRaises(ValueError) as raised:
+                sw.write_starter()
+            self.assertIn("bring it up to date", str(raised.exception))
+
+    def test_a_starter_rule_must_be_an_intro_and_a_list_of_rules(self):
+        base = dict(sw.load())
+        for bad in ({"principles": ["Export"]}, {"principles": {"intro": "", "without": []}}, {"principles": {"intro": "x", "without": "Export"}}, ["principles"]):
+            with self.subTest(starter=bad):
+                self.assertTrue(any("starter" in p for p in sw.validate(dict(base, starter=bad))))
+        self.assertEqual(sw.validate(dict(base, starter={"principles": self.RULE})), sw.validate(base))
+
     def test_the_unity_editors_operations_agree_with_their_twins_in_the_other_hosts(self):
         """``unity.scene.view`` takes the arguments ``maya.scene.view`` and
         ``blender.scene.view`` take: twins across hosts never differ. The Unity
-        editor's operations are C#, catalogued in unitytk's
+        editor's operations are C#, cataloged in unitytk's
         ``editor_operations.json`` beside its ``operations.py``; unitytk names
         no other host, so the workspace holds the three together."""
         workspace = sw.WORKSPACE
@@ -233,6 +414,16 @@ class TestSemantics(unittest.TestCase):
             drift = sw.workflow_drift(Path(tmp))
         self.assertEqual(len(drift), 1)
         self.assertTrue(drift[0].startswith("bad.yml:1:"))
+
+    def test_the_repos_are_the_child_folders_holding_git(self):
+        """Measured, never listed; a file named like a repo and a plain folder are none."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in (".claude", "zeta", "alpha"):
+                (Path(tmp) / name / ".git").mkdir(parents=True)
+            (Path(tmp) / "plain").mkdir()
+            (Path(tmp) / "notes.txt").write_text("x", encoding="utf-8")
+            self.assertEqual(sw.repos(Path(tmp)), ["alpha", "zeta"])
+            self.assertEqual(sw.repos(tmp), ["alpha", "zeta"], "a path given as text reads alike")
 
     def test_a_hidden_folder_is_no_unit_whatever_it_holds(self):
         """``.claude`` keeps the ledgers' history in a repo of its own: tooling

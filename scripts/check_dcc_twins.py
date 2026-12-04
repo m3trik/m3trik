@@ -190,27 +190,23 @@ LEDGER: List[TwinSpec] = [
     TwinSpec(
         rel="env_utils/usd.py",
         reason=(
-            "The two UsdUtils are the mirrored public API a tentacle slot calls "
-            "branch-free, so BOTH packages have to expose these. Their bodies are "
-            "pure pxr with no DCC call in them, but the only shared tier below is "
-            "pythontk, which is zero-dependency by contract (numpy + Pillow) and "
-            "pxr ships only inside a DCC host -- hosting them there would give the "
-            "core a module that cannot import on a bare interpreter."
+            "Each host's UsdUtils.sanitize_prim_name states how ITS OWN exporter "
+            "spells a prim name (mayaUSDExport's and Blender's USD exporter, each "
+            "probe-verified on its host); the bridges and rig ids match what "
+            "that exporter wrote. The two rules coincide today, but each is "
+            "pinned to a different exporter, so a host upgrade may move one "
+            "alone: two contracts, not a copy."
         ),
-        symbols=(
-            "UsdUtils.sanitize_prim_name",
-            "UsdUtils.skinning_methods",
-            "UsdUtils.author_lod_variants",
-            "UsdUtils.expand_lod_variants",
-        ),
+        symbols=("UsdUtils.sanitize_prim_name",),
         note=(
-            "4 of the 8 shared names are identical (the LOD variant pair joined "
-            "2026-11-10: pxr cannot enter pythontk, which plans the variant sets "
-            "as plain data, ptk.LodChain.variant_plan). The other 4 (export, "
-            "import_scene, is_usd_file, sampling_frame_range) each wrap their own "
-            "host's importer and are expected to differ. sanitize_prim_name also "
-            "has a third, dependency-free copy in mayatk's _import_scene_usd "
-            "template, executed by that suite's template guards."
+            "The pure-pxr names both packages carried identically "
+            "(author_lod_variants, expand_lod_variants, skinning_methods) "
+            "moved to ptk.UsdLayers on 2026-12-02, over the interpreter's own "
+            "pxr. The other shared names (export, import_scene, is_usd_file, "
+            "sampling_frame_range) each wrap their own host's importer and are "
+            "expected to differ. sanitize_prim_name also has a third, "
+            "dependency-free copy in mayatk's _import_scene_usd template, "
+            "executed by that suite's template guards."
         ),
     ),
     TwinSpec(
@@ -723,7 +719,7 @@ def host_normalized(lines: Sequence[str], code_aware: bool = False) -> List[str]
 
 
 def comment_stripped(lines: Sequence[str], marker: str) -> List[str]:
-    """Drop whole-line *marker* comments -- the non-Python analogue of docstrings.
+    """Drop whole-line *marker* comments -- the non-Python analog of docstrings.
 
     A ``.lua`` preset's leading ``--`` block is its description and names its host
     exactly like a module docstring does; the code below it is the twin contract.

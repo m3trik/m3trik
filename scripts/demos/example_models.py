@@ -1,5 +1,5 @@
 # coding=utf-8
-"""The example's own parts, modelled: the unit, its door and latch, the filters and their seat, the status LEDs, the room.
+"""The example's own parts, modeled: the unit, its door and latch, the filters and their seat, the status LEDs, the room.
 
 Each part is built from code, so the recorder rebuilds it from the public repo with nothing to fetch, and
 :mod:`example` places it. A part function takes its place from its caller, and the caller's material getter
@@ -44,7 +44,7 @@ GRIP = (9.0, 2.0, 1.25)
 
 
 class _Mesh:
-    """Primitives, each bevelled and shaded, joined into one mesh per part."""
+    """Primitives, each beveled and shaded, joined into one mesh per part."""
 
     @classmethod
     def finish(cls, node, shade, bevel=0.0, soft=45.0, segments=2):
@@ -122,7 +122,7 @@ class _Mesh:
     def turned(cls, profile, at, shade, sides=64):
         """A part turned on a lathe, about the Z axis through *at*: *profile* its outline, ``(radius, z)`` points from
         its back round its outside to its front, an end at radius 0 closing it. A third value rounds that corner by so
-        much (:meth:`rounded`): its flats stay flat, where a bevelled cylinder's cap shades as a pillow."""
+        much (:meth:`rounded`): its flats stay flat, where a beveled cylinder's cap shades as a pillow."""
         import maya.api.OpenMaya as om
         import maya.cmds as cmds
 
@@ -282,7 +282,7 @@ class _Mesh:
 
     @staticmethod
     def world_uvs(node, tile, origin=(0.0, 0.0, 0.0)):
-        """*node*'s UVs from where each face stands in the world, *tile* centimetres to a unit: each face projected along
+        """*node*'s UVs from where each face stands in the world, *tile* centimeters to a unit: each face projected along
         its own facing (a floor's top by X and Z, a wall by its run and its height), so a tiling map keeps one size and
         its rows level across every part that wears it. *origin*: where the map's corner stands (a map that does not
         tile is laid so its part sits inside one copy)."""
@@ -319,7 +319,7 @@ PLATE_TILE = 110.0
 
 def plate_uvs(node, centre):
     """*node*'s UVs for the painted-steel photo: laid at its real size with *centre* (the unit's) at its middle, so the
-    unit and its door, each under a metre, sit inside one copy of a photo that does not tile."""
+    unit and its door, each under a meter, sit inside one copy of a photo that does not tile."""
     return _Mesh.world_uvs(node, PLATE_TILE, origin=[c - PLATE_TILE / 2.0 for c in centre])
 
 
@@ -369,7 +369,7 @@ class _Face:
                               sides=sides, bevel=0)
 
     def label(self, material, u, v, size, lines, n=0.0):
-        """A white label *size* ``(width, height)`` centred at (*u*, *v*), *n* off the surface, its lines of print
+        """A white label *size* ``(width, height)`` centered at (*u*, *v*), *n* off the surface, its lines of print
         left-aligned: ``(height above the label's centre, length, thickness)`` each."""
         pieces = [self.box(u, v, n + 0.15, (size[0], size[1], 0.3), material("FILTER_NEW"), 0.08)]
         for y, length, thick in lines:
@@ -881,8 +881,8 @@ def services(interior, material, unit_at, unit_size):
 
 def floor(at, size, material, tile=300.0):
     """``FLOOR``: one sealed concrete slab (USER 11-28: "it should be concrete"; a grid of chamfered tiles drew a dark line
-    every metre), its transform at its centre *at*, its top on the ground (it is *size*'s height thin, below it); its
-    map spans *tile* centimetres, by world position (a photo of 3 m of floor: ``example._Tools.FLOOR``)."""
+    every meter), its transform at its centre *at*, its top on the ground (it is *size*'s height thin, below it); its
+    map spans *tile* centimeters, by world position (a photo of 3 m of floor: ``example._Tools.FLOOR``)."""
     node = _Mesh.join("FLOOR", [_Mesh.box(size, at, material("FLOOR"), 0.0, segments=1)], at)
     return _Mesh.world_uvs(node, tile)
 
@@ -897,7 +897,7 @@ def room(interior, material, doorway=("-x", 0.78), cell=60.0):
 
     - ``FLOOR``: one concrete slab, under the walls too.
     - ``WALL``: four plain walls of cast concrete, a photographed material (USER 11-28 night: "truly photo-real, keep
-      things simple before having anything look like basic CG": no modelled panels, fasteners or skirting), and a
+      things simple before having anything look like basic CG": no modeled panels, fasteners or skirting), and a
       steel-framed door with a vision panel, kick plate, lever and sign on the wall *doorway* names (``"-x"``, ``"x"``,
       ``"-z"`` or ``"z"``), its centre that fraction along the wall. Nothing else hangs on a wall (USER 11-28: "get
       rid of the extra wall widgets"): a switch plate by the door stood at the edge of a viewport, cut by it.

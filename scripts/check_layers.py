@@ -97,7 +97,7 @@ and are exempt, as ruff already treats them.
    Words are read with identifiers split at case and underscores, so
    ``MayaSurface`` and ``maya_surface`` name Maya while ``mayatk`` names only
    mayatk. History and agent maps (``CHANGELOG.md``, ``AGENTS.md``,
-   ``CLAUDE.md``) name their neighbours by design and are not read; nor are
+   ``CLAUDE.md``) name their neighbors by design and are not read; nor are
    exec-templates, ``plugin_src/``, build output or test scratch. A violation
    reads ``<repo-relative path> names <word> (names)``.
 
@@ -839,7 +839,7 @@ NAME_SUFFIXES = {
     ".py", ".pyi", ".cs", ".hlsl", ".cginc", ".shader", ".compute",
     ".js", ".mjs", ".ts", ".md", ".asmdef", ".ui", ".uxml", ".uss",
 }
-#: History and agent maps name a unit's neighbours by design.
+#: History and agent maps name a unit's neighbors by design.
 NAME_SKIP_FILES = {"CHANGELOG.md", "AGENTS.md", "CLAUDE.md"}
 NAME_SKIP_DIRS = EXEMPT_DIRS | {
     "temp_tests", "test_output", "build", "dist", "node_modules",

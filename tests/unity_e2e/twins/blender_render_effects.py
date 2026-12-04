@@ -67,7 +67,7 @@ def build(out_dir: str) -> list:
         obj.location = at
         return obj
 
-    # Maya's centimetres, Y up, in Blender's metres, Z up: Maya (x, y, z) is Blender (x, -z, y).
+    # Maya's centimeters, Y up, in Blender's meters, Z up: Maya (x, y, z) is Blender (x, -z, y).
     size, spacing, up = recipe.SIZE / 100.0, recipe.SPACING / 100.0, recipe.SIZE / 200.0
     box = mesh("Box", lambda bm: bmesh.ops.create_cube(bm, size=size, calc_uvs=True), (-spacing, 0.0, up))
     box.data.materials.append(surface("Box_MAT", (0.8, 0.3, 0.2)))

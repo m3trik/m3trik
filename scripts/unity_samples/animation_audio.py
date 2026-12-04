@@ -35,7 +35,7 @@ SHOTS = (("Approach", 1, 24), ("Exit", 25, 48))
 SOUND = ("chime", 18, 0.5)
 #: The tone's pitch (Hz) and the file's sample rate.
 TONE = (880.0, 22050)
-#: ``(frame, attribute, value)``: the motion the shots cut (centimetres, degrees).
+#: ``(frame, attribute, value)``: the motion the shots cut (centimeters, degrees).
 KEYS = (
     (1, "translateX", -300.0),
     (24, "translateX", 0.0),

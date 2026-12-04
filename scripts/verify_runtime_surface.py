@@ -141,7 +141,7 @@ def runtime_surface_from_package(pkg_name: str) -> dict[str, list[dict]]:
     seen: set[int] = set()
     # Enumerate the FULL public surface, not dir(pkg): these packages use a lazy
     # module resolver (bootstrap_package / __getattr__), so class names are
-    # materialised only on attribute access - dir() would miss the unresolved
+    # materialized only on attribute access - dir() would miss the unresolved
     # ones and the gate would silently see an almost-empty surface. Prefer the
     # resolver's own class registry (populated by its build-time AST scan, so it
     # knows every public class before import); fall back to __all__, then dir().

@@ -10,7 +10,7 @@ import os
 
 from PIL import Image, ImageDraw, ImageFont
 
-#: The decals: ``name: (width, height)`` in centimetres; :func:`write` draws each with its ``_draw_<name>``.
+#: The decals: ``name: (width, height)`` in centimeters; :func:`write` draws each with its ``_draw_<name>``.
 SIZES = {
     "door_label": (24.0, 10.0),
     "hazard": (9.0, 9.0),
@@ -21,7 +21,7 @@ SIZES = {
     "rating_plate": (18.0, 12.0),
     "cartridge_label": (5.6, 1.9),
 }
-#: Pixels a centimetre: a label read from a step away (40), a legend under a light read from close up (240).
+#: Pixels a centimeter: a label read from a step away (40), a legend under a light read from close up (240).
 DENSITY = {"legend_fault": 240, "legend_ok": 240, "controller_label": 120, "cartridge_label": 160}
 INK, PAPER, YELLOW, PLATE = (24, 24, 26), (242, 240, 234), (247, 196, 0), (214, 217, 220)
 
@@ -36,7 +36,7 @@ def _font(size, bold=False):
 
 
 class _Sheet:
-    """One decal's canvas in centimetres: text, lines and boxes placed by their size on the label."""
+    """One decal's canvas in centimeters: text, lines and boxes placed by their size on the label."""
 
     def __init__(self, size, density, paper):
         self.cm = density

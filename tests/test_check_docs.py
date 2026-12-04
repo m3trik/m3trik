@@ -197,5 +197,42 @@ class TestGitIgnoredTreesAreNotSwept(unittest.TestCase):
         self.assertNotIn("missing_non_ascii.md", "\n".join(report.fails))
 
 
+class TestAbsoluteRepoLinksAreInbound(unittest.TestCase):
+    """A doc linked only by an absolute GitHub URL from another repo (the form every cross-repo link and
+    PyPI page uses) has an inbound link: the orphan check counted relative links alone, so a design note
+    its tool guide links across repos read as an orphan. Fixed: 2026-12-04"""
+
+    def setUp(self):
+        import shutil
+        import subprocess
+
+        if not shutil.which("git"):
+            self.skipTest("git not on PATH")
+        self._td = tempfile.TemporaryDirectory()
+        self.ws_root = Path(self._td.name)
+        for name in ("guide", "lib"):
+            (self.ws_root / name).mkdir()
+            subprocess.run(["git", "init", "-q", str(self.ws_root / name)], check=True)
+            (self.ws_root / name / "README.md").write_text("# %s\n" % name, encoding="utf-8")
+        (self.ws_root / "lib" / "docs").mkdir()
+        (self.ws_root / "lib" / "docs" / "note.md").write_text("# Note\n", encoding="utf-8")
+        (self.ws_root / "lib" / "docs" / "stray.md").write_text("# Stray\n", encoding="utf-8")
+        (self.ws_root / "guide" / "README.md").write_text(
+            "[the note](https://github.com/owner/lib/blob/main/docs/note.md#a-section)\n"
+            "[a namesake elsewhere](https://github.com/owner/not-here/blob/main/docs/stray.md)\n",
+            encoding="utf-8",
+        )
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def test_an_absolute_link_to_a_workspace_repo_file_is_inbound(self):
+        report = check_docs.Report()
+        check_docs.run_workspace(self.ws_root, report)
+        orphans = "\n".join(f for f in report.fails if "no inbound links" in f)
+        self.assertNotIn("lib/docs/note.md", orphans)
+        self.assertIn("lib/docs/stray.md", orphans)
+
+
 if __name__ == "__main__":
     unittest.main()

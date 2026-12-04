@@ -57,11 +57,16 @@ class _HookCase(unittest.TestCase):
     def marker(self, session: str = "s1") -> Path:
         return self.data / "critique" / f"{session}.txt"
 
+    def log(self) -> list:
+        """The decision log's records, oldest first."""
+        path = self.data / "critique" / "log.jsonl"
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
+
 
 class TestHooksJson(unittest.TestCase):
     def test_every_event_runs_the_script_with_no_shell(self):
         config = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-        self.assertEqual(set(config), {"SessionStart", "PostToolUse", "Stop"})
+        self.assertEqual(set(config), {"SessionStart", "PreToolUse", "PostToolUse", "Stop"})
         for event, groups in config.items():
             for hook in (h for g in groups for h in g["hooks"]):
                 with self.subTest(event=event):
@@ -72,6 +77,12 @@ class TestHooksJson(unittest.TestCase):
         (stop,) = config["Stop"][0]["hooks"]
         budget = int(stop["args"][stop["args"].index("--budget") + 1])
         self.assertLess(budget, stop["timeout"], "a hook that times out has its output discarded: the gates end first")
+        (guard,) = config["PreToolUse"]
+        self.assertNotIn("async", guard["hooks"][0], "a guard answers before the tool call runs")
+        for tool in ("Bash", "PowerShell", "mcp__plugin_m3trik_ops-apply__python_exec"):
+            self.assertRegex(tool, f"^(?:{guard['matcher']})$")
+        for tool in ("Edit", "Write", "Read"):
+            self.assertNotRegex(tool, f"^(?:{guard['matcher']})$", "a file is not run by being written")
 
 
 class TestSessionStart(_HookCase):
@@ -86,7 +97,7 @@ class TestSessionStart(_HookCase):
 
     def test_a_ledger_folder_that_is_a_repo_gets_one_local_commit_per_change(self):
         """``git init`` inside ``.claude/`` makes the ledgers' history: each
-        session start commits what changed since the last, honouring the
+        session start commits what changed since the last, honoring the
         folder's ``.gitignore``, and commits nothing when nothing changed."""
         self._git("init", "-q")
         self._git("config", "user.name", "t")
@@ -108,6 +119,20 @@ class TestSessionStart(_HookCase):
         self._backlog("# Backlog\n\nNothing open.\n")
         self.hook("session-start", {})
         self.assertFalse((self.project / ".claude" / ".git").exists())
+
+    def test_a_marker_no_stop_will_read_is_removed(self):
+        """A session that ends mid-turn leaves its marker, and only its own Stop reads
+        one: thirteen had gathered. A session start removes those past their time."""
+        folder = self.data / "critique"
+        folder.mkdir()
+        old, waited, fresh, log = (folder / name for name in ("gone.txt", "gone.waited", "live.txt", "log.jsonl"))
+        for path in (old, waited, fresh, log):
+            path.write_text("x\n", encoding="utf-8")
+        long_ago = time.time() - 40 * 86400
+        for path in (old, waited, log):
+            os.utime(path, (long_ago, long_ago))
+        self.hook("session-start", {})
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["live.txt", "log.jsonl"])
 
     def test_no_backlog_or_no_entry_costs_no_context(self):
         self.assertEqual(self.hook("session-start", {}), {})
@@ -210,9 +235,46 @@ class TestCritique(_HookCase):
 
     def test_a_turn_waiting_on_background_work_keeps_its_marker(self):
         self.edit(str(self.project / "pkg" / "a.py"))
-        busy = {"session_id": "s1", "background_tasks": [{"id": "t1", "status": "running"}]}
+        busy = {"session_id": "s1", "background_tasks": [{"id": "t1", "type": "shell", "status": "running"}]}
         self.assertEqual(self.context("stop", busy), "")
+        waits = [(r["event"], r["session"], r["tasks"]) for r in self.log()]
+        self.assertEqual(waits, [("waiting", "s1", ["shell:running"])], "a check put off says so, and names no command")
         self.assertIn("pkg/a.py", self.context("stop", {"session_id": "s1"}))
+
+    def test_a_task_puts_the_check_off_once_so_one_that_never_ends_cannot_silence_it(self):
+        """Any entry in flight put the check off, and nothing recorded it: a session
+        with one that lasts its whole life (a watch, a monitor, a server) was never
+        checked. Thirteen sessions held markers no Stop had read."""
+        watch = {"id": "w1", "type": "monitor", "status": "running"}
+        watching = {"session_id": "s1", "background_tasks": [watch]}
+        self.edit(str(self.project / "pkg" / "a.py"))
+        self.assertEqual(self.context("stop", watching), "")
+        self.assertIn("pkg/a.py", self.context("stop", watching), "still in flight at the next stop: nothing this turn waits on")
+        self.assertEqual(self.log()[-1]["in_flight"], ["monitor:running"], "the check that ran says what was in flight")
+        self.edit(str(self.project / "pkg" / "b.py"))
+        self.assertIn("pkg/b.py", self.context("stop", watching), "the watch had its wait: later changes are checked at once")
+        self.edit(str(self.project / "pkg" / "c.py"))
+        suite = {"id": "t2", "type": "shell", "status": "running"}
+        both = {"session_id": "s1", "background_tasks": [watch, suite]}
+        self.assertEqual(self.context("stop", both), "", "a job started since earns its own wait")
+        self.assertIn("pkg/c.py", self.context("stop", both))
+
+    def test_an_entry_of_any_shape_puts_the_check_off_once(self):
+        # The payload is the harness's: an entry with no id or type, or one that is no object.
+        for number, entry in enumerate(({"status": "running"}, "t9", None)):
+            session = f"s{number}"
+            with self.subTest(entry=entry):
+                busy = {"session_id": session, "background_tasks": [entry]}
+                self.edit(str(self.project / "pkg" / "a.py"), session=session)
+                self.assertEqual(self.context("stop", busy), "")
+                self.assertIn("pkg/a.py", self.context("stop", busy))
+
+    def test_a_stop_with_nothing_in_flight_keeps_no_record_of_past_waits(self):
+        self.edit(str(self.project / "pkg" / "a.py"))
+        busy = {"session_id": "s1", "background_tasks": [{"id": "t1", "type": "shell", "status": "running"}]}
+        self.context("stop", busy)
+        self.context("stop", {"session_id": "s1"})
+        self.assertEqual([p.name for p in (self.data / "critique").iterdir()], ["log.jsonl"])
 
     def test_sessions_keep_their_own_markers(self):
         self.edit(str(self.project / "pkg" / "a.py"), session="one")
@@ -415,6 +477,128 @@ class TestGates(_HookCase):
         found = [entry["changed"] for entry in self.log() if entry["event"] == "critique"]
         self.assertEqual(found, [True, False])
 
+    # -- the static gates a change reaches (affected_gates.py) ---------------------
+    FAILING_GATE = """
+        print("--- docs: FAILED (exit 1): python m3trik/scripts/check_docs.py --workspace .")
+        print("    docs/guide.md: broken link to missing.md")
+        print("=== affected gates: FAILED: docs ===")
+        sys.exit(1)
+    """
+
+    def gate_selector(self, body: str = 'print("=== affected gates: all passed (docs) ===")'):
+        """A stand-in for affected_gates.py: it notes its call, then runs *body*."""
+        folder = self.project / "m3trik" / "scripts"
+        folder.mkdir(parents=True, exist_ok=True)
+        text = "import sys\nopen('gate_calls.txt', 'a').write(' '.join(sys.argv[1:]) + '\\n')\n" + textwrap.dedent(body)
+        (folder / "affected_gates.py").write_text(text, encoding="utf-8")
+        (self.project / "gate_calls.txt").unlink(missing_ok=True)
+
+    def gate_calls(self) -> list:
+        path = self.project / "gate_calls.txt"
+        return path.read_text().splitlines() if path.is_file() else []
+
+    def doc(self, name: str = "docs/guide.md"):
+        path = self.project / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("text\n", encoding="utf-8")
+        self.edit(str(path))
+
+    def test_a_docs_turn_whose_gates_pass_still_asks_nothing(self):
+        self.gate_selector()
+        self.doc()
+        self.assertEqual(self.stop(), "")
+        (call,) = self.gate_calls()
+        self.assertTrue(call.startswith("docs/guide.md --run"), call)
+        entry = self.log()[-1]
+        self.assertEqual((entry["asked"], entry["gates"], entry["tests"]), (False, "passed", "docs"))
+
+    def test_a_docs_turn_with_a_failing_gate_is_asked_to_fix_only_that(self):
+        self.gate_selector(self.FAILING_GATE)
+        self.doc()
+        line = self.stop()
+        self.assertIn("static gates FAILED", line)
+        self.assertIn("broken link to missing.md", line)
+        self.assertIn("python m3trik/scripts/affected_gates.py docs/guide.md --run", line)
+        self.assertNotIn("affected_tests.py", line, "documents have no tests to run")
+        entry = self.log()[-1]
+        self.assertEqual((entry["asked"], entry["gates"], entry["tests"]), (True, "failed", "docs"))
+
+    def test_a_failing_gate_leads_the_ask_of_a_code_turn(self):
+        self.selector(run='print("=== affected tests: all passed ===")')
+        self.gate_selector(self.FAILING_GATE)
+        self.code()
+        line = self.stop()
+        self.assertIn("static gates FAILED", line)
+        self.assertLess(line.index("static gates FAILED"), line.index("affected tests"))
+        self.assertIn("python m3trik/scripts/affected_gates.py pkg/a.py --run", line)
+        self.assertEqual(self.calls(), ["pkg/a.py --no-gui", "pkg/a.py --run --no-gui"], "the tests still run")
+        self.assertEqual(self.log()[-1]["gates"], "failed")
+
+    def test_passing_gates_are_settled_and_the_ask_says_so(self):
+        self.selector(run='print("=== affected tests: all passed ===")')
+        self.gate_selector()
+        self.code()
+        line = self.stop()
+        self.assertIn("static gates they reach passed", line)
+        self.assertNotIn("affected_gates.py", line, "nothing to run again")
+        self.assertEqual(self.log()[-1]["gates"], "passed")
+
+    def test_gates_the_hook_could_not_judge_are_handed_back(self):
+        cases = {
+            "error": ("sys.exit(3)", 30),
+            "timeout": ("import time\ntime.sleep(60)", 6),
+        }
+        for verdict, (body, budget) in cases.items():
+            with self.subTest(verdict=verdict):
+                self.gate_selector(body)
+                self.code()
+                line = self.stop(budget=budget)
+                self.assertIn("python m3trik/scripts/affected_gates.py pkg/a.py --run", line)
+                self.assertNotIn("static gates FAILED", line)
+                self.assertEqual(self.log()[-1]["gates"], verdict)
+
+    def test_a_docs_turn_whose_gates_could_not_run_is_told(self):
+        # It was told nothing: the log alone held the verdict, and the turn read as checked.
+        cases = {
+            "error": ("sys.exit(3)", 30),
+            "timeout": ("import time\ntime.sleep(60)", 6),
+        }
+        for verdict, (body, budget) in cases.items():
+            with self.subTest(verdict=verdict):
+                self.gate_selector(body)
+                self.doc()
+                line = self.stop(budget=budget)
+                self.assertIn("python m3trik/scripts/affected_gates.py docs/guide.md --run", line)
+                self.assertNotIn("affected_tests.py", line, "documents have no tests to run")
+                entry = self.log()[-1]
+                self.assertEqual((entry["asked"], entry["gates"]), (True, verdict))
+
+    def test_gates_that_pass_beside_a_shell_write_vouch_for_nothing_they_cannot_name(self):
+        # The ask said "passed; do not rerun them" of files the gates were never handed.
+        self.selector(run='print("=== affected tests: all passed ===")')
+        self.gate_selector()
+        self.code()
+        self.edit(command="sed -i 's/a/b/' pkg/b.py")
+        line = self.stop()
+        self.assertNotIn("static gates they reach passed", line)
+        self.assertIn("affected_gates.py pkg/a.py plus any file you changed through the shell --run", line)
+        self.assertEqual(self.log()[-1]["gates"], "partial")
+
+    def test_a_turn_that_wrote_only_through_the_shell_is_pointed_at_its_gates(self):
+        self.gate_selector()
+        self.edit(command="sed -i 's/a/b/' pkg/b.py")
+        line = self.stop()
+        self.assertIn("affected_gates.py <the files you changed> plus any file you changed through the shell --run", line)
+        self.assertEqual(self.gate_calls(), [], "the selector has no file to be handed")
+        self.assertEqual(self.log()[-1]["gates"], "partial")
+
+    def test_a_change_no_gate_reaches_says_nothing_of_gates(self):
+        self.gate_selector('print("No gate reaches these changes.")')
+        self.code()
+        line = self.stop()
+        self.assertNotIn("static gates", line)
+        self.assertEqual(self.log()[-1]["gates"], "none")
+
 
 class TestStopping(unittest.TestCase):
     def setUp(self):
@@ -444,6 +628,25 @@ class TestStopping(unittest.TestCase):
     def test_the_change_of_a_file_costs_nothing_past_its_deadline(self):
         with tempfile.TemporaryDirectory() as folder:
             self.assertEqual(self.hooks._change(Path(folder), "pkg/a.py", time.monotonic() - 1), ("pkg/a.py", 0))
+
+    def test_the_gates_get_the_hooks_own_limit_and_tell_each_gate_a_shorter_one(self):
+        calls = []
+
+        def run(command, cwd, timeout):
+            calls.append((command, timeout))
+            return 0, "=== affected gates: all passed (docs) ==="
+
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "m3trik" / "scripts" / "affected_gates.py"
+            script.parent.mkdir(parents=True)
+            script.write_text("", encoding="utf-8")
+            self.assertEqual(self.hooks._gates(Path(folder), ["docs/a.md"], 600, run=run), ("passed", ""))
+            self.assertEqual(self.hooks._gates(Path(folder), [], 600, run=run), ("skipped", ""))
+            self.assertEqual(self.hooks._gates(Path(folder), ["docs/a.md"], 1, run=run), ("timeout", ""))
+        ((command, wait),) = calls
+        self.assertEqual(wait, self.hooks.GATE_WAIT)
+        each = float(command[command.index("--timeout") + 1])
+        self.assertLess(each, wait, "a slow gate is named by the selector before the hook stops the whole run")
 
 
 class TestLint(unittest.TestCase):
@@ -491,6 +694,268 @@ class TestLint(unittest.TestCase):
         ask = self.hooks._ask("pkg/a.py (+1 -0)", "pkg/a.py", "", "passed", "", ["pkg/a.py:3:5: F821 Undefined name `y`"])
         self.assertIn("F821 Undefined name", ask)
         self.assertLess(ask.index("F821"), ask.index("do not rerun"))
+
+
+class TestGuard(_HookCase):
+    """PreToolUse: a command that would reach an application session a person may have
+    open is put to that person (session safety), and nothing else is slowed or asked."""
+
+    def setUp(self):
+        super().setUp()
+        self.hooks = _load()
+
+    def verdict(self, text: str, processes=()):
+        table = dict(processes)
+        return self.hooks._guard(text, lambda: table)
+
+    def assertAsks(self, text: str, processes=(), about: str = "session safety"):
+        reason = self.verdict(text, processes)
+        self.assertIsNotNone(reason, text)
+        self.assertIn(about.lower(), reason.lower())
+
+    def test_ending_an_application_by_name_is_put_to_the_person(self):
+        for command in (
+            "taskkill /F /IM maya.exe",
+            "taskkill /IM blender.exe /T /F",
+            "cd repo && taskkill /IM mayapy.exe /F",
+            "Stop-Process -Name maya -Force",
+            "Get-Process maya | Stop-Process",
+            "Get-Process -Name 'Unity' | ForEach-Object { $_.Kill() }",
+            "pkill -f blender",
+            "killall maya.bin",
+            'powershell -Command "Stop-Process -Name maya"',
+            "python -c \"import os; os.system('taskkill /IM maya.exe /F')\"",
+            "wmic process where \"name='maya.exe'\" delete",
+            "python - <<'EOF'\nimport subprocess\nsubprocess.run(['taskkill', '/F', '/IM', 'Unity.exe'])\nEOF",
+        ):
+            with self.subTest(command=command):
+                self.assertAsks(command)
+
+    def test_a_script_of_several_lines_is_read_as_one(self):
+        """A kill and the name it reaches were paired only inside one line. Code handed
+        to an exec tool and a PowerShell block are several, so each of these ran unasked."""
+        for command in (
+            'import psutil\nfor p in psutil.process_iter():\n    if p.name().lower().startswith("maya"):\n        p.kill()',
+            'import psutil\n[p.terminate() for p in psutil.process_iter() if "blender" in p.name()]',
+            "foreach ($p in Get-Process maya) {\n  $p.Kill()\n}",
+            "Get-Process maya |\n  Stop-Process -Force",
+            "$id = (Get-Process maya).Id\nStop-Process -Id $id",
+            "$p = Get-Process maya; $p.Kill()",
+            'foreach (var p in Process.GetProcessesByName("Unity"))\n{\n    p.Kill();\n}',
+            '$n = "maya"; Stop-Process -Name $n',
+            "echo maya.exe | ForEach-Object { taskkill /F /IM $_ }",
+            "pgrep -f blender | xargs kill -9",
+        ):
+            with self.subTest(command=command):
+                self.assertAsks(command)
+
+    def test_a_kill_is_read_in_each_form_a_shell_takes(self):
+        for command in (
+            "Get-Process maya | kill",
+            "gps blender | kill",
+            "(Get-Process maya).CloseMainWindow()",
+            "Get-CimInstance Win32_Process -Filter \"name='maya.exe'\" | Invoke-CimMethod -MethodName Terminate",
+            'Stop-Process -Name "ma*" -Force',
+            "taskkill /F /IM *",
+            'Get-Process | Where-Object { $_.Path -like "*Autodesk*" } | Stop-Process',
+        ):
+            with self.subTest(command=command):
+                self.assertAsks(command)
+        processes = [(100, "maya.exe"), (99, "python.exe")]
+        self.assertAsks("Stop-Process 100 -Force", processes, about="maya.exe")
+        self.assertAsks("tskill 100", processes, about="maya.exe")
+        self.assertIsNone(self.verdict("Stop-Process 99 -Force", processes))
+        self.assertIsNone(self.verdict('Stop-Process -Name "py*" -Force', processes), "no application is named like it")
+
+    def test_a_comment_or_a_heredoc_that_is_run_hides_nothing(self):
+        # An apostrophe in a comment opened a quote that never closed, so the rest of the
+        # call was one comment; a heredoc piped to an interpreter was taken for one written.
+        for command in (
+            "# don't wait\ntaskkill /F /IM maya.exe",
+            "ls  # it's here\ntaskkill /F /IM maya.exe",
+            '// don\'t wait\nforeach (var p in Process.GetProcessesByName("Unity")) p.Kill();',
+            "cat <<'EOF' | python -\nimport os\nos.system('taskkill /F /IM maya.exe')\nEOF",
+            "# don't attach twice\nconn = MayaConnection.get_instance()\nconn.connect(force_new_instance=False)",
+        ):
+            with self.subTest(command=command):
+                self.assertAsks(command)
+
+    def test_a_kill_behind_a_reader_an_apostrophe_or_a_lookup_is_put_to_the_person(self):
+        """2026-12-04 review: each of these ran unasked. A single ``&`` ended no
+        statement, so a reader first hid the kill after it; an apostrophe in a
+        word opened a quote that swallowed the next line; ``find`` and ``awk``
+        run commands; a lookup's own name or no name at all was never read."""
+        processes = [(100, "maya.exe")]
+        for command in (
+            "echo done & taskkill /F /IM maya.exe",
+            "tasklist | findstr maya & taskkill /F /IM maya.exe",
+            "echo it's ok\ntaskkill /F /IM maya.exe",
+            "find . -name x -exec taskkill /IM maya.exe \\;",
+            "awk 'BEGIN{system(\"taskkill /IM maya.exe\")}'",
+            'Get-Process -Name "ma*" | Stop-Process',
+            "Get-Process | Where-Object { $_.MainWindowTitle } | Stop-Process",
+            "echo $(taskkill /F /IM maya.exe)",
+        ):
+            with self.subTest(command=command):
+                self.assertAsks(command, processes)
+        self.assertAsks("git status & taskkill /F /PID 100", processes, about="maya.exe")
+        self.assertAsks("Get-Process -Id 100 | Stop-Process", processes, about="maya.exe")
+        self.assertIsNone(self.verdict("Get-Process -Name notepad | Stop-Process", processes))
+        self.assertIsNone(self.verdict("pgrep -f run_tests.py | xargs kill", processes))
+
+    def test_a_lookup_that_hands_on_its_whole_list_or_a_quote_that_hides_a_kill_is_put_to_the_person(self):
+        """2026-12-04 release review: each of these but one ran unasked. An id or
+        a name handed on (``-Id $_.Id``) passed as a process the call had
+        started; ``tasklist`` and ``ps`` were no lookups; a kill with no target
+        of its own was asked about only beside a lookup, though the call named an
+        application; ``pkill``'s pattern was read as a glob; an escaped quote
+        closed the string a reader printed, and a reader's double quotes hid the
+        command they substitute. The one that asked already (a backslash before
+        a closing single quote) holds the escape-aware reading to shells that
+        read no escape."""
+        processes = [(100, "maya.exe")]
+        for command in (
+            "Get-Process | ForEach-Object { Stop-Process -Id $_.Id -Force }",
+            "Get-Process | ForEach-Object { Stop-Process -Name $_.Name }",
+            "for /f \"tokens=2\" %p in ('tasklist /NH') do taskkill /F /PID %p",
+            "ps -e -o pid= | xargs kill",
+            "pid=$(cat /tmp/maya.pid); kill $pid",
+            "pkill -f ay",
+            'echo "\\"" ; taskkill /F /PID 100 ; echo "\\""',
+            "echo 'C:\temp\' ; taskkill /F /PID 100 ; echo 'x'",
+            'echo "$(taskkill /F /IM maya.exe)"',
+        ):
+            with self.subTest(command=command):
+                self.assertAsks(command, processes)
+        # What a lookup narrows to decides, and a process the call started is its own.
+        self.assertAsks("Get-Process | Where-Object { $_.ProcessName -like 'ma*' } | Stop-Process", processes)
+        for command in (
+            "$p = Start-Process notepad -PassThru; Stop-Process -Id $p.Id",
+            "$p = Start-Process notepad -PassThru; Get-Process -Id $p.Id | Stop-Process",
+            "Get-Process | Where-Object { $_.Name -eq 'notepad' } | Stop-Process",
+            "Get-CimInstance Win32_Process -Filter \"Name='notepad.exe'\" | Invoke-CimMethod -MethodName Terminate",
+            "Get-Process notepad | Stop-Process",
+            "proc = subprocess.Popen(['mayapy', 'x.py'])\nos.kill(proc.pid, 9)",
+            # a reader's own words never run, wherever they stand
+            'grep -rn "Get-Process" docs; grep -rn Stop-Process docs',
+            "grep -rn pyautogui .",
+            "grep -rn force_new_instance=False mayatk/",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command, processes))
+
+    def test_a_name_that_only_begins_like_an_application_asks_nothing(self):
+        for command in (
+            'pkill -f "pytest mayatk"',
+            "Stop-Process -Name python  # clean up the mayatk test run",
+            'Get-ChildItem -r *.py | Select-String "Stop-Process -Name maya"',
+            'gci -r | sls "taskkill /IM maya.exe"',
+            "taskkill /IM python.exe /F; python mayatk/tests/run_tests.py",
+            'Stop-Process -Name python -Force\nblender --background --python-expr "print(1)"',
+            "proc = subprocess.Popen(['mayapy', 'x.py'])\nproc.wait(5)\nproc.kill()",
+            "python unitytk/tests/run_tests.py; kill %1",
+            # a process the call itself started is its own to end
+            "$p = Start-Process mayapy -ArgumentList 'x.py' -PassThru\nStart-Sleep 5\nStop-Process -Id $p.Id",
+            "mayapy x.py &\nsleep 5\nkill $!",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command))
+
+    def test_ending_a_process_by_its_id_asks_only_when_it_is_an_application(self):
+        processes = [(4321, "maya.exe"), (99, "python.exe"), (7, "Adobe Substance 3D Painter.exe")]
+        self.assertAsks("taskkill /PID 4321 /F", processes, about="4321")
+        self.assertAsks("Stop-Process -Id 99, 4321", processes, about="maya.exe")
+        self.assertAsks("kill -9 7", processes, about="Painter")
+        self.assertAsks("python -c \"import os, signal; os.kill(4321, signal.SIGTERM)\"", processes, about="maya.exe")
+        self.assertIsNone(self.verdict("taskkill /T /F /PID 99", processes), "the runner's own tree")
+        self.assertIsNone(self.verdict("kill 12345", processes), "no longer running")
+
+    def test_an_id_that_cannot_be_looked_up_is_put_to_the_person(self):
+        reason = self.hooks._guard("taskkill /PID 4321 /F", lambda: None)
+        self.assertIn("could not be read", reason)
+
+    def test_reading_or_writing_about_a_kill_is_not_one(self):
+        for command in (
+            'grep -rn "taskkill /IM maya.exe" mayatk/',
+            'rg "Stop-Process -Name maya" .',
+            'git commit -m "never taskkill /IM maya.exe; ever"',
+            'echo "taskkill /IM maya.exe"',
+            "git log --grep kill mayatk",
+            "python mayatk/tests/run_tests.py --reuse",
+            "cat > note.txt <<'EOF'\ntaskkill /IM maya.exe\nEOF",
+            "python m3trik/scripts/affected_tests.py mayatk/mayatk/core_utils/_core_utils.py --run",
+            "Get-Process maya | Select-Object Id, MainWindowTitle",
+            "tasklist /FI \"IMAGENAME eq maya.exe\"",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command))
+
+    def test_other_processes_may_be_ended(self):
+        for command in ("taskkill /IM python.exe /F", "pkill -f run_tests.py", "Stop-Process -Name node", "kill %1"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command))
+
+    def test_attaching_to_a_session_is_put_to_the_person(self):
+        self.assertAsks('python -c "import mayatk as mtk; mtk.MayaConnection.get_instance().connect(force_new_instance=False)"')
+        self.assertAsks("python - <<'EOF'\nfrom mayatk import MayaConnection\nconn = MayaConnection.get_instance()\nconn.connect(launch=False)\nEOF")
+        self.assertIsNone(self.verdict('grep -rn "force_new_instance=False" mayatk/'))
+        self.assertIsNone(self.verdict('python -c "app.start(launch=False)"'), "another API's launch flag")
+
+    def test_real_input_is_put_to_the_person_only_while_an_application_is_open(self):
+        command = 'python -c "import pyautogui; pyautogui.click(10, 10)"'
+        self.assertIsNone(self.verdict(command, [(99, "python.exe"), (5, "mayapy.exe")]), "nothing with a window is open")
+        self.assertAsks(command, [(4321, "maya.exe")], about="maya.exe")
+        self.assertAsks("[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')", [(8, "blender.exe")], about="blender.exe")
+        self.assertIsNone(self.verdict('grep -rn "pyautogui" .', [(4321, "maya.exe")]))
+        for focus in (  # the rule names focus too: taking it moves a person's keys to another window
+            'python -c "from pywinauto import Application; Application().connect(title=\'x\').top_window().set_focus()"',
+            'python -c "import ctypes; ctypes.windll.user32.SetForegroundWindow(hwnd)"',
+            "(New-Object -ComObject WScript.Shell).AppActivate('Untitled')",
+            'python -c "from pynput.keyboard import Controller; Controller().type(\'a\')"',
+        ):
+            with self.subTest(command=focus):
+                self.assertAsks(focus, [(4321, "maya.exe")], about="maya.exe")
+
+    def test_a_command_with_nothing_to_guard_never_reads_the_process_list(self):
+        def never():
+            raise AssertionError("no lookup for an ordinary command")
+
+        for command in ("git status", "python -m pytest tests -q", "ls -la", "taskkill /IM python.exe /F"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.hooks._guard(command, never))
+
+    def test_the_hook_asks_in_the_shape_claude_code_reads(self):
+        out = self.hook("guard", {"tool_name": "Bash", "tool_input": {"command": "taskkill /F /IM maya.exe"}, "session_id": "s1"})
+        decision = out["hookSpecificOutput"]
+        self.assertEqual((decision["hookEventName"], decision["permissionDecision"]), ("PreToolUse", "ask"))
+        self.assertIn("maya", decision["permissionDecisionReason"].lower())
+        self.assertEqual(self.hook("guard", {"tool_name": "Bash", "tool_input": {"command": "git status"}}), {})
+        code = "import os\nos.system('taskkill /IM maya.exe')"
+        out = self.hook("guard", {"tool_name": "mcp__x__python_exec", "tool_input": {"code": code}})
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask", "code handed to an exec tool is read the same way")
+        log = (self.data / "critique" / "log.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([json.loads(line)["event"] for line in log], ["guard", "guard"])
+
+    def test_where_nobody_is_asked_the_call_is_refused(self):
+        # Claude Code's docs do not say a hook's "ask" is still put to anyone once prompts are
+        # switched off, and the rule is a hard one: there the guard refuses, with the reason
+        # going to the agent (a run nobody can answer already denies an "ask" by itself).
+        payload = {"tool_name": "Bash", "tool_input": {"command": "taskkill /F /IM maya.exe"}, "permission_mode": "bypassPermissions"}
+        decision = self.hook("guard", payload)["hookSpecificOutput"]
+        self.assertEqual(decision["permissionDecision"], "deny")
+        self.assertIn("maya", decision["permissionDecisionReason"].lower())
+        self.assertIn("nobody is asked", decision["permissionDecisionReason"].lower())
+        for mode in ("default", "acceptEdits", "plan", "auto", ""):
+            with self.subTest(mode=mode):
+                asked = self.hook("guard", dict(payload, permission_mode=mode))["hookSpecificOutput"]
+                self.assertEqual(asked["permissionDecision"], "ask")
+        self.assertEqual(self.hook("guard", {"tool_name": "Bash", "tool_input": {"command": "git status"}, "permission_mode": "bypassPermissions"}), {})
+
+    def test_the_process_list_names_this_process(self):
+        table = self.hooks._processes()
+        self.assertIsNotNone(table)
+        self.assertIn(os.getpid(), table)
+        self.assertIn("python", table[os.getpid()].lower())
 
 
 if __name__ == "__main__":

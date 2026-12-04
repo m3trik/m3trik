@@ -6,7 +6,7 @@ A release needs Maya: the `tests` receipt asserts mayatk's and tentacle's full s
 
 | Part | Where | What |
 |:--|:--|:--|
-| Release workflow | the private repo `m3trik/release-runner`, published from [`release_runner/release.yml`](../release_runner/release.yml) | Dispatched by hand only (`workflow_dispatch`), one at a time; runs on the runner labelled `m3trik-release`. |
+| Release workflow | the private repo `m3trik/release-runner`, published from [`release_runner/release.yml`](../release_runner/release.yml) | Dispatched by hand only (`workflow_dispatch`), one at a time; runs on the runner labeled `m3trik-release`. |
 | Driver | [`scripts/Invoke-RunnerRelease.ps1`](../scripts/Invoke-RunnerRelease.ps1) | Sync, tooling merge, suites and receipts, push.ps1. Its header is the contract. |
 | Installer | [`scripts/Install-ReleaseRunner.ps1`](../scripts/Install-ReleaseRunner.ps1) | The repo, the dedicated workspace, the runner and its logon task. Idempotent; `-Uninstall` removes it. |
 

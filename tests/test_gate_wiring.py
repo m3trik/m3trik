@@ -55,9 +55,23 @@ WIRING_EXEMPT = {
     "affected_tests": (
         "A local test planner, not a gate: it maps a working tree's uncommitted "
         "edits to the tests they reach and runs them headless (CODE_STANDARD "
-        "section 9). Its callers are the workspace's .claude hooks (post-edit "
-        "marker, Stop critique), outside any repo's workflows; CI runs each "
+        "section 9). Its caller is the plugin's Stop hook (claude/hooks/hooks.py), "
+        "outside any repo's workflows; CI runs each "
         "package's whole suite instead, so there is no delta for it to plan."
+    ),
+    "affected_gates": (
+        "A local selector, not a gate: it picks the fast gates a change reaches "
+        "and runs them in the turn that made it. Every gate it names is wired "
+        "in its own right (tests/test_affected_gates.py holds its table to the "
+        "gates table). Its caller is the plugin's Stop hook "
+        "(claude/hooks/hooks.py), outside any repo's workflows; CI runs each "
+        "gate whole, so there is no selection for it to make."
+    ),
+    "american_spelling": (
+        "No gate of its own: the English gate (check_english_only.py, wired) "
+        "imports its words and readers and holds the frozen count with them. Its "
+        "command line is the fixer a person runs to pay that count down; "
+        "tests/test_american_spelling.py holds both."
     ),
     "ledger_drift": (
         "Reads .claude/BACKLOG.md and FUTURE.md, which sit in no repo a runner "
@@ -141,7 +155,7 @@ def _callers(stem, corpus):
       ``check_doc_line_refs`` today, but matching ``.py`` keeps that true if a
       future script name does nest;
     * COMMENT lines do not count. Several workflow steps explain why a
-      neighbouring script is or is not wired, and those sentences name the
+      neighboring script is or is not wired, and those sentences name the
       file.
     """
     needle = re.compile(re.escape(stem + ".py"))
@@ -151,7 +165,7 @@ def _callers(stem, corpus):
             if not needle.search(line):
                 continue
             # A COMMENT naming a script is prose, not a caller. Several steps
-            # here explain why a neighbouring script is or is not wired, and
+            # here explain why a neighboring script is or is not wired, and
             # counting those would let a gate be satisfied by its own
             # documentation.
             stripped = line.lstrip()

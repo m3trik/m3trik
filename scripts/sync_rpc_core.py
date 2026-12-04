@@ -4,7 +4,7 @@
 
 ``pythontk/net_utils/rpc/plugin_core.py`` is the single source of truth for the
 server that runs *inside* a host application: the op registry, the main-thread
-marshaller, and the HTTP routes :class:`pythontk.RpcClient` speaks to. Everything
+marshaler, and the HTTP routes :class:`pythontk.RpcClient` speaks to. Everything
 host-specific is data on ``RpcPlugin`` (label / host module / env prefix / port),
 so one implementation serves every host.
 

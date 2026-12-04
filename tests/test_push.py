@@ -3250,6 +3250,75 @@ else:
             self.assertIn("RESULT=False", foreign.stdout, out)
             self.assertIn("notes.md", out)
 
+    def test_the_lint_gate_reads_the_gates_verdict(self):
+        """``Test-Lint`` runs ``scripts/check_lint.py`` over the packages a run
+        would release (each package's own CI lint command, read from its
+        workflows): a finding stops the release, and so does a check that
+        could not answer. A stand-in script gives each verdict here; the
+        script's own are tests/test_check_lint.py."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            script = root / "gate.py"
+            script.write_text(
+                "import sys\n"
+                "print('ARGS=' + ' '.join(sys.argv[1:]))\n"
+                "sys.exit(int(open(sys.argv[2] + '/code.txt').read()))\n",
+                encoding="utf-8",
+            )
+            call = (
+                f"$ok = Test-Lint '{root.as_posix()}' @('pythontk', 'uitk') -Script '{script}'\n"
+                'Write-Output "RESULT=$ok"\n'
+            )
+            for code, want in (("0", "True"), ("1", "False"), ("2", "False")):
+                with self.subTest(code=code):
+                    (root / "code.txt").write_text(code, encoding="utf-8")
+                    result = self._run_push_functions(root, call)
+                    out = result.stdout + result.stderr
+                    self.assertIn(f"RESULT={want}", result.stdout, out)
+                    self.assertIn(f"ARGS=--workspace {root.as_posix()} pythontk uitk", out)
+
+    @unittest.skipUnless(_have_git.__func__(), "git is required")
+    def test_a_release_stops_at_the_lint_gate_before_committing(self):
+        """The release loop runs ``Test-Lint`` per package before Prepare: a
+        package whose own lint cannot be answered clean is refused with nothing
+        committed (pythontk 0.27.0 merged with its Lint check red, then failed
+        its publish on it). The workflow pins a linter no machine has, so the
+        verdict is the same with and without one installed."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo, _ = self._init_dummy_repo(
+                root, "uitk", "1.0.52", ["qtpy", "pythontk==0.7.51"]
+            )
+            workflow = repo / ".github" / "workflows" / "tests.yml"
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text(
+                "jobs:\n  lint:\n    steps:\n"
+                "      - run: pip install ruff==0.0.1\n"
+                "      - run: ruff check .\n",
+                encoding="utf-8",
+            )
+            self._git(repo, "add", "-A")
+            self._git(repo, "commit", "-m", "a lint job")
+            head = self._git(repo, "rev-parse", "HEAD").stdout.strip()
+
+            result = self._run(
+                [
+                    POWERSHELL, "-ExecutionPolicy", "Bypass", "-File",
+                    str(M3TRIK_DIR / "push.ps1"), "-Root", str(root),
+                    "-Packages", "uitk", "-Strict", "-Merge", "-SkipReview",
+                    "-SkipBuild", "-SkipWorkflowWait", "-SkipPypiCheck",
+                ],
+                cwd=root,
+                timeout=120,
+            )
+            out = result.stdout + result.stderr
+            self.assertNotEqual(result.returncode, 0, out)
+            self.assertIn("pip install ruff==0.0.1", out)
+            self.assertIn("Lint failed", out)
+            self.assertEqual(
+                self._git(repo, "rev-parse", "HEAD").stdout.strip(), head, out
+            )
+
     @unittest.skipUnless(_have_git.__func__(), "git is required")
     def test_the_line_budget_gate_counts_the_released_tree(self):
         """``Test-LineBudget`` runs check_context_budget.py --line-budget over
@@ -4525,7 +4594,7 @@ else:
     @unittest.skipUnless(_have_git.__func__(), "git is required")
     def test_a_publish_that_failed_after_uploading_is_tagged_not_merged_over(self):
         """A run can upload and then fail a later step: the index, not the
-        run's colour, says whether 0.1.1 is published. It is, so 0.1.1 is
+        run's color, says whether 0.1.1 is published. It is, so 0.1.1 is
         tagged where it was built, and dev's code fix ships as 0.1.2 -- not
         merged under a 0.1.1 that PyPI already holds without it."""
         with tempfile.TemporaryDirectory() as td:

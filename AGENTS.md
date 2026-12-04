@@ -4,13 +4,13 @@
 Shared rules (packs; Claude Code loads them, other agents read them first): [docs](.claude/rules/docs.md) · [principles](.agents/packs/principles.md) · [python](.agents/packs/python.md)
 <!-- /packs -->
 
-**Role**: PowerShell DevOps — automation, deployment, release management for the ecosystem packages.
+**Role**: the workspace's standards, agent tooling (packs, plugin, gates) and release automation for the ecosystem packages.
 
 **Nav**: [← root](../AGENTS.md) · [README](README.md) · [docs](docs/) · **Related**: [server](../server/AGENTS.md) · **Publishes**: [pythontk](../pythontk/AGENTS.md) · [uitk](../uitk/AGENTS.md) · [mayatk](../mayatk/AGENTS.md) · [blendertk](../blendertk/AGENTS.md) · [tentacle](../tentacle/AGENTS.md)
 
 ## Primary tool — `push.ps1`
 
-**The** release path for the cascade packages: never `git push` them manually. extapps and unitytk publish from their own `publish.yml` on `main`; release extapps after uitk and **before** tentacle (Prepare ratchets tentacle's `extapps` range and refuses a floor PyPI lacks). A consumer of a new upstream symbol or behaviour waits for the upstream to publish, its floor proven in the published source, never by `hasattr` on the editable install ([CODE_STANDARD](docs/CODE_STANDARD.md) §12).
+**The** release path for the cascade packages: never `git push` them manually. extapps and unitytk publish from their own `publish.yml` on `main`; release extapps after uitk and **before** tentacle (Prepare ratchets tentacle's `extapps` range and refuses a floor PyPI lacks). A consumer of a new upstream symbol or behavior waits for the upstream to publish, its floor proven in the published source, never by `hasattr` on the editable install ([CODE_STANDARD](docs/CODE_STANDARD.md) §12).
 
 ```powershell
 .\m3trik\push.ps1 -Packages pythontk,uitk -Strict -Merge -UsePR
@@ -41,6 +41,8 @@ Two pre-passes run **before any mutation**, so a failure costs nothing:
 - **Concurrent writer.** A receipt-gate failure also lists changed files whose mtime is under 15 min. Fresh mtimes mean another session is editing that tree: **wait for it to settle**. Re-recording pins a receipt to a moving tree, and `-Merge` does `git add -A` — it would publish their in-progress work to PyPI, unrecallably.
 
 **Unity samples** (a real `-Merge` of pythontk or mayatk, after the pre-passes): `sync_unity_samples.py --check` in a headless mayapy; no Maya fails it.
+
+**Lint** (every run, each package before it is committed): `scripts/check_lint.py <pkg>` runs the `ruff check` its workflows run, with the ruff they pin; a missing or other ruff fails it too.
 
 **Checkpoint to `dev` as work lands**: never let `push.ps1`'s `git add .` be a change's first commit (between releases the only copy is a cloud-synced drive).
 

@@ -16,7 +16,7 @@ properties declared in ``.ui`` files. Calls whose arguments aren't literals are
 counted and skipped — they can only be judged at runtime.
 
 The parse is structural, not a vocabulary check: named HTML entities Qt renders
-(``&nbsp;``, ``&mdash;``, …) are neutralised first, since XML predefines only
+(``&nbsp;``, ``&mdash;``, …) are neutralized first, since XML predefines only
 five and would otherwise report them as errors.
 
 Reset controls
@@ -146,7 +146,7 @@ def _load_dsl(workspace):
 def is_well_formed(html: str) -> str | None:
     """Return an error string when *html* isn't parseable markup, else None.
 
-    Normalises the two places HTML is legally laxer than XML — named entities and
+    Normalizes the two places HTML is legally laxer than XML — named entities and
     unclosed void elements — so the parse reports *structural* breakage (a stray
     ``<``, a bogus ``<placeholder>``, a genuinely unbalanced tag) and nothing else.
     """

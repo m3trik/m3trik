@@ -69,6 +69,10 @@ Core safety rules (Strict+Merge)
   differ from a fresh export of their recipes (Test-UnitySamples: sync_unity_samples.py
   --check in a headless mayapy; a machine without Maya fails it), after the cheap pre-passes
   and before any mutation.
+- Refuses to commit, push or release a package whose own CI lint fails here (Test-Lint:
+  scripts/check_lint.py runs the `ruff check` commands its workflows run, with the ruff they
+  pin), on every run, before the layout's guardrails. A release once merged with that check
+  red, which branch protection does not require everywhere, and its publish failed on it.
 - Keeps internal pyproject.toml pins in sync with the versions being released, and
   waits for a just-published upstream version to become visible on PyPI before merging
   a downstream package that pins it.
@@ -415,6 +419,21 @@ function Test-EnglishOnly {
         [string]$Script = (Join-Path $PSScriptRoot "scripts\check_english_only.py")
     )
     return Invoke-RepoGate "English-only" $Script @("--workspace", $Root) $Names
+}
+
+function Test-Lint {
+    # Each package's own CI lint (scripts/check_lint.py over $Names): the `ruff check` commands
+    # its workflows run, read from them and run here with the pinned linter, before anything is
+    # committed. Branch protection does not require every repo's Lint job, so a release merged
+    # with it red and its publish, which runs the same job, then failed with the version
+    # already on main (pythontk 0.27.0). A linter this machine lacks, or one that is not the
+    # pinned version, is no answer and stops the run too. -Script exists for tests.
+    param(
+        [string]$Root,
+        [string[]]$Names,
+        [string]$Script = (Join-Path $PSScriptRoot "scripts\check_lint.py")
+    )
+    return Invoke-RepoGate "Lint" $Script @("--workspace", $Root) $Names
 }
 
 function Test-UnitySamples {
@@ -3248,7 +3267,7 @@ if ($sampleProducers.Count -gt 0) {
 $results = @{}
 $anyErrors = $false
 $runNames = @($reposToProcess | ForEach-Object { $_.Name })
-# Set by a guardrail or budget failure in a cascade: later packages still finish a merged release
+# Set by a lint, guardrail or budget failure in a cascade: later packages still finish a merged release
 # (step 1), but none starts a new one.
 $holdNewReleases = $false
 
@@ -3309,7 +3328,8 @@ foreach ($repo in $reposToProcess) {
         if ($entry -eq "finalized") { $finalizedOnEntry = $true }
     }
 
-    # 1b. The layout's guardrails (CODE_STANDARD section 3) and the line budget, before anything
+    # 1b. The package's lint, the layout's guardrails (CODE_STANDARD sections 1 and 3) and the
+    #     line budget, before anything
     #     of this package is committed or pushed. After Finalize, which commits nothing of dev,
     #     so a merged release finishes whatever dev has gained since; after the safety
     #     preflight, since the checks parse pyproject.toml and an unsafe tree is the
@@ -3319,6 +3339,12 @@ foreach ($repo in $reposToProcess) {
     #     merged release first.
     if ($holdNewReleases) {
         $results[$pkgName] = "held"
+        continue
+    }
+    if (-not (Test-Lint $ROOT @($pkgName))) {
+        $results[$pkgName] = "lint-failed"
+        $anyErrors = $true
+        if ($stopOnFailure) { $holdNewReleases = $true }
         continue
     }
     if (-not (Test-LayoutGuardrails $ROOT @($pkgName))) {
@@ -3504,9 +3530,10 @@ foreach ($repo in $reposToProcess) {
         "merge-conflict" { Write-Err "$pkg - Merge conflicts" }
         "workflow-failed" { Write-Err "$pkg - Workflow failed/timed out" }
         "unsafe-repo" { Write-Err "$pkg - Unsafe repo state" }
+        "lint-failed" { Write-Err "$pkg - Lint failed; no new release prepared (see above)" }
         "guardrails-failed" { Write-Err "$pkg - Layout guardrails failed; no new release prepared (see above)" }
         "line-budget-failed" { Write-Err "$pkg - Past the line budget; no new release prepared (see above)" }
-        "held" { Write-Err "$pkg - Held: an earlier package failed its guardrails or line budget, so no new release started" }
+        "held" { Write-Err "$pkg - Held: an earlier package failed its lint, guardrails or line budget, so no new release started" }
         "dry-run" { Write-Host "  o $pkg - Dry Run OK" -ForegroundColor Cyan }
         default { Write-Host "  ? $pkg - Not processed" -ForegroundColor DarkGray }
     }

@@ -2,7 +2,7 @@
 
 The Maya recipe's scene (``unity_samples/materials.py``) as an assembly ships
 it (``_assembly.py``), each stray holding the ``materials`` record with every
-colour, emission and factor stale. The Materials importer reads the record
+color, emission and factor stale. The Materials importer reads the record
 off the file itself before Unity builds the materials (``CarrierFile``, in
 ``OnPreprocessModel``), a reader of its own beside the user-property one the
 Shots twin holds, so ``MaterialsSampleTests`` passing on this delivery proves
@@ -13,12 +13,12 @@ NAME = "MayaMaterialsAssembly"
 SAMPLE = "Materials"
 PRODUCER = "maya"
 
-#: The strays' colour: what no material of the sample is.
+#: The strays' color: what no material of the sample is.
 STALE = [1.0, 0.0, 1.0, 1.0]
 
 
 def stale(record: dict) -> dict:
-    """*record* (``materials``) with every material's colour magenta, its
+    """*record* (``materials``) with every material's color magenta, its
     emission off, and its metal and roughness factors 0.5."""
     for material in record["materials"]:
         pbr = material.setdefault("pbrMetallicRoughness", {})

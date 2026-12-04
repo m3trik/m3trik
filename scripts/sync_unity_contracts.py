@@ -21,7 +21,7 @@ a run fails there.
 
 :data:`DEFAULTS` lists the defaults a pythontk dataclass declares that the
 package's runtime starts from too (the render effects' recipe: the highlight's
-colour, the pulse's cadence): each rendered as a static class of constants, one
+color, the pulse's cadence): each rendered as a static class of constants, one
 per field the package reads, so a default changed in pythontk reaches Unity by
 a run of this, never by a second hand edit.
 

@@ -3,7 +3,7 @@
 
 Every demo records the same small job, so the four read as one pipeline: the sheet here, the shots the
 Shot Manifest builds from it, the same shots in the Shot Sequencer, the delivery the Scene Exporter
-writes, the task Unity builds. The unit, the filters and the room are modelled in ``example_models.py``; the hand
+writes, the task Unity builds. The unit, the filters and the room are modeled in ``example_models.py``; the hand
 tools and the cart are real models (:class:`_Tools`), kept outside every repo. The scene names no client.
 """
 import math
@@ -110,7 +110,7 @@ VIEW_TURN = 180.0 + math.degrees(math.atan2(VIEW_AT[0], VIEW_AT[2]))  # facing t
 ROOM = (-350.0, 0.0, -24.0, 400.0, 320.0, 650.0)
 SCREW_SIZE = 3.0  # the course's screw, at three times its size: a head that reads from where the user stands
 SCREWDRIVER_SIZE = 1.25  # the course's screwdriver a size up, to match: at its own it read small beside the filter
-#: The overhead fixtures' centres (x, z), each on a ceiling cell's centre, their long sides along Z: one over the
+#: The overhead fixtures' centers (x, z), each on a ceiling cell's centre, their long sides along Z: one over the
 #: work (the unit's front, the cart, the user's spot), one over each side of the room.
 FIXTURES = ((30.0, 210.0), (-270.0, 210.0), (330.0, 210.0))
 
@@ -131,7 +131,7 @@ def write_sheet(folder):
 
 
 def prepare_tools(folder):
-    """The tools' images in *folder* (a run's ``sourceimages``), in the demo's colours (``_Tools.prepare``): run by the
+    """The tools' images in *folder* (a run's ``sourceimages``), in the demo's colors (``_Tools.prepare``): run by the
     launcher outside the host, which reads them there."""
     return _Tools.prepare(folder)
 
@@ -341,15 +341,15 @@ class _Tools:
     #: their map type in each for the readers that wire a map by it).
     MAPS = {"BaseColor": "TOOLS_BaseColor.png", "Normal": "TOOLS_Normal.png", "Metallic": "TOOLS_Metallic.png",
             "Roughness": "TOOLS_Roughness.png"}
-    #: The colours the demo's tools wear, swapped on the atlas's base map with its texture kept (``ImgUtils.swap_colors``;
+    #: The colors the demo's tools wear, swapped on the atlas's base map with its texture kept (``ImgUtils.swap_colors``;
     #: USER 11-28): the screwdriver's green handle a red-orange (orange read as the door's own colour; "a redder hue,
     #: to separate it from the filter case door"), the key tag's red a bright green, each band's average landing on the
-    #: colour named (the handle's green is dark: value 0.33, saturation 0.44, measured). Worn, nearly grey texels go
+    #: colour named (the handle's green is dark: value 0.33, saturation 0.44, measured). Worn, nearly gray texels go
     #: with it (the saturation floor 0.08), as worn paint does.
     SWAPS = ({"from": "#2F5430", "to": "#C8321C", "width": 25}, {"from": "#CF1212", "to": "#28D23A", "width": 15})
     SWAP_FLOOR = 0.08
     #: The room's surfaces (USER 11-28 night: "the environment needs to be truly photo-real"): photographed materials,
-    #: each a few metres of a real surface with its normal and roughness, kept beside the tools (Poly Haven, CC0;
+    #: each a few meters of a real surface with its normal and roughness, kept beside the tools (Poly Haven, CC0;
     #: ``SURFACE_CREDITS.txt`` there) and copied into each run as they are. By material: a worn sealed concrete floor
     #: (3 m of it), a cast concrete wall with its formwork joints and tie holes (2.71 m).
     SURFACES = {
@@ -570,7 +570,7 @@ class _Lights:
                 "aiColorTemperature")
     #: Spots along a lens, its cone and edge (degrees), its falloff (a lens's cosine), its shadow map. The cone is one a
     #: shadow map can hold, 120 degrees across with its edge: a spot's shadow map is a perspective as wide as its cone,
-    #: and at 180 (a lens's whole half space) a texel spread over a metre of wall, in bands (measured, Unity and VP2).
+    #: and at 180 (a lens's whole half space) a texel spread over a meter of wall, in bands (measured, Unity and VP2).
     SPOTS, CONE, PENUMBRA, DROPOFF, SHADOW_MAP = 2, 100.0, 10.0, 1.0, 2048
     #: What a lens gives the work below it, straight down at :data:`UNIT_Y`: an exposed white, which a viewport with no
     #: exposure of its own shows as it is (the real light's own intensity is Arnold's radiance for its baked course).
@@ -581,7 +581,7 @@ class _Lights:
     #: (``BOUNCE``), so no surface the lenses miss reads as a void, and a wide soft spot with no decay (``FILL``,
     #: :data:`FILL` times the work light, from :data:`FILL_AT` in the room onto the unit, casting no shadow), which
     #: gives the unit's wall and its face the light a lit room's far side throws back. On the ambient alone, in the
-    #: lens's warm colour, the concrete stood dim olive in the viewports beside the grey room of the Unity clips
+    #: lens's warm colour, the concrete stood dim olive in the viewports beside the gray room of the Unity clips
     #: (scripts-6a's review, 11-29). Measured on the way: a shadowed directional lights nothing in a closed room (its
     #: own shell shades all of it), and this spot's shadow map, spread over so wide a cone, drew its texels as steps
     #: across the cabinet's inside in the Scene Exporter's close view.
@@ -711,7 +711,7 @@ class _Decals:
 
     #: What a plane's turn is for each face its plate is on (``example_models._Face``): its normal and its right.
     TURNS = {"z": 0.0, "-z": 180.0, "x": 90.0, "-x": -90.0}
-    #: How a label's surface reads: roughness, metalness (a plate is etched aluminium).
+    #: How a label's surface reads: roughness, metalness (a plate is etched aluminum).
     FINISH = {"rating_plate": (0.35, 0.6)}
     #: How far a decal stands in front of the print it covers, cm: past the depth buffer's step at a viewport's near
     #: clip of 0.1 cm 2 m out (about 0.024; at 0.02 a decal flickered against its bars).
@@ -796,7 +796,7 @@ def build_scene(fps="ntsc", gasket=True, look="photo", combine=True):
     cmds.file(new=True, force=True)
     cmds.currentUnit(time=fps)
     cmds.currentUnit(linear="cm")
-    # The scene's colours read as linear sRGB primaries and shown through the plain sRGB view, as Unity's URP shows the
+    # The scene's colors read as linear sRGB primaries and shown through the plain sRGB view, as Unity's URP shows the
     # delivery with no post: under Maya's default ACEScg and its ACES view an orange door read red-brown (105,45,4)
     # where Unity drew it (139,87,28). A scene setting of this new scene alone, never a preference.
     for flag, value in COLOR_MANAGEMENT.items():
@@ -846,7 +846,7 @@ def build_scene(fps="ntsc", gasket=True, look="photo", combine=True):
                        else "RAIL")
     made.append(cart)
     top = parts.top(cart, CART_AT[0], CART_AT[2])
-    # The key set and the screwdriver wear the course's own textures in the demo's colours, written beside the scene
+    # The key set and the screwdriver wear the course's own textures in the demo's colors, written beside the scene
     # (a run's folder names no person; the kept copies' does).
     tools_look = parts.textured("TOOLS", _Tools.images(), _Tools.MAPS) if photo else None
     # The key set lies flat, its lowest point on the cart's top (its ring stands up through the keys' bows).

@@ -24,7 +24,8 @@ links     relative links + ``#anchor`` fragments in hand-written files resolve
           (http(s)/mailto and cross-repo links that escape the workspace are
           skipped; targets may be files or directories).
 orphans   every hand-written ``.md`` has ≥1 inbound link from somewhere in the
-          workspace, unless self-describing: any ``README.md`` / ``AGENTS.md`` / ``CLAUDE.md``
+          workspace (relative, or an absolute GitHub link to the file in its
+          workspace repo), unless self-describing: any ``README.md`` / ``AGENTS.md`` / ``CLAUDE.md``
           / ``CHANGELOG.md`` / ``DOCMAP.md``, anything under ``.github/``, and
           license files. An unreachable doc is invisible doc-rot → FAIL
           (wire it into a hub, or archive/remove it).
@@ -94,6 +95,7 @@ LINK_RE = re.compile(
 )
 # Inbound-reachability targets: .md links with or without a #fragment.
 MD_TARGET_RE = re.compile(r"\]\((?P<target>[^)#\s]+\.md)(?:#[^)\s]*)?\)")
+GITHUB_FILE_RE = re.compile(r"^https://github\.com/[^/]+/(?P<repo>[^/]+)/(?:blob|tree)/[^/]+/(?P<path>.+)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(?P<text>.+?)\s*$")
 DOC_TODO_RE = re.compile(r"<!--\s*DOC-TODO", re.IGNORECASE)
 SYNC_BLOCK_RE = re.compile(
@@ -581,11 +583,12 @@ def run_workspace(
     ``skip_unversioned`` is the CI form (see the module docstring): a missing
     link target outside every child repo is a named SKIP, not a FAIL.
     """
-    repos: List[Tuple[str, Path]] = [
-        (c.name, c) for c in sorted(ws_root.iterdir())
-        # A hidden folder is tooling state (``.claude``'s ledger history), no unit.
-        if c.is_dir() and not c.name.startswith(".") and (c / ".git").exists()
-    ]
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import sync_workspace  # which folders are repos is read once, there
+
+    repos: List[Tuple[str, Path]] = [(name, ws_root / name) for name in sync_workspace.repos(ws_root)]
 
     # file -> (ws_rel_label, repo_name, is_generated)
     catalog: Dict[Path, Tuple[str, str, bool]] = {}
@@ -601,7 +604,10 @@ def run_workspace(
             )
 
     # Inbound-link map: generated files count as sources (they render and
-    # navigate), but are never linted themselves.
+    # navigate), but are never linted themselves. An absolute GitHub link to a
+    # workspace repo's file (the form cross-repo links and PyPI pages use) is
+    # inbound like a relative one.
+    repo_names = {name for name, _ in repos}
     inbound: Dict[Path, Set[str]] = defaultdict(set)
     for path, (label, _, _) in catalog.items():
         try:
@@ -610,10 +616,14 @@ def run_workspace(
             continue
         for m in MD_TARGET_RE.finditer(text):
             t = m.group("target")
-            if t.startswith(("http://", "https://")):
-                continue
             try:
-                dest = (path.parent / t).resolve()
+                if t.startswith(("http://", "https://")):
+                    url = GITHUB_FILE_RE.match(t)
+                    if not url or url.group("repo") not in repo_names:
+                        continue
+                    dest = (ws_root / url.group("repo") / url.group("path")).resolve()
+                else:
+                    dest = (path.parent / t).resolve()
             except OSError:
                 continue
             if dest != path:

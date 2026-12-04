@@ -131,11 +131,12 @@ jobs:
           # test_push.py is excluded here and runs in its own Windows job: it
           # makes 16 unguarded `subprocess.run(["powershell", ...])` calls with
           # no platform skip, so on ubuntu it fails for the wrong reason.
-          # tests/unity_e2e is excluded too: its twins launch Maya, Blender and
-          # Unity on a machine that has them (affected_tests.py runs it, alone).
+          # tests/unity_e2e and tests/material_corpus are excluded too: they
+          # launch Maya, Blender (and Unity) on a machine that has them
+          # (affected_tests.py runs each, alone).
           # Stream via tee, not a capture: a buffered capture shows nothing in
           # the log while a suite is hung.
-          pytest --tb=short -v tests/ --ignore=tests/test_push.py --ignore=tests/unity_e2e 2>&1 | tee pytest_out.txt
+          pytest --tb=short -v tests/ --ignore=tests/test_push.py --ignore=tests/unity_e2e --ignore=tests/material_corpus 2>&1 | tee pytest_out.txt
           # PIPESTATUS, not $?: tee always exits 0 and would turn every failure
           # green.
           RC=${PIPESTATUS[0]}

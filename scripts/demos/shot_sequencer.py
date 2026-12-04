@@ -137,7 +137,7 @@ class Timeline:
         return self.view.mapFromScene(item.mapRectToScene(own)).boundingRect()
 
     def at(self, item):
-        """*item*'s centre in the viewport's pixels."""
+        """*item*'s center in the viewport's pixels."""
         return self.view.mapFromScene(item.sceneBoundingRect().center())
 
     def label(self, name):
@@ -255,7 +255,7 @@ def keys_of(item):
 
 
 def point(timeline, item):
-    """*item*'s centre in the viewport's pixels, as ``(x, y)``."""
+    """*item*'s center in the viewport's pixels, as ``(x, y)``."""
     at = timeline.at(item)
     return at.x(), at.y()
 
@@ -403,7 +403,7 @@ def s_ripple(run):
     stage.wait(0.68)
     proof(run, "ripple:band")
 
-    # No gap-edge beat: on the example's 9-10 frame gaps a plain gap drag (a slide clamped by both neighbours) has no
+    # No gap-edge beat: on the example's 9-10 frame gaps a plain gap drag (a slide clamped by both neighbors) has no
     # room, and B02 snapped back with nothing said (review 11-28; logged).
 
 
@@ -777,7 +777,7 @@ def s_shots(run):
     stage.wait(0.51)
     proof(run, "shots:merge")
 
-    # A clip of the active shot (the others' are read-only), sent to its neighbour: B01 made the active shot first, as a
+    # A clip of the active shot (the others' are read-only), sent to its neighbor: B01 made the active shot first, as a
     # click on its block makes it, so the clip is the old filter's slide-out.
     store = timeline.controller.sequencer.store
     b01 = timeline.shot("B01")

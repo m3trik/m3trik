@@ -33,6 +33,16 @@ range in code, write integers (``chr(0x3040)``).
 What it cannot see: a foreign word spelled in Latin letters. That stays a
 review question; this gate checks scripts, not languages.
 
+American spelling
+-----------------
+The rule is American English (the principles pack). ``american_spelling.py``
+names each British spelling in a file's prose (a comment, a docstring, Markdown
+outside code, a string that holds a space, a panel's text; never a name), and
+this gate fails a file that holds more of them than
+``american_spelling_baseline.json`` froze for it: none, for a file written
+since. ``python m3trik/scripts/american_spelling.py <repo>`` swaps them and
+refreezes; a count only falls.
+
 Exempt: generated files (``PARITY_*``; fix their source, never the output), the third-party trees in :data:`VENDORED`, and binaries (a NUL byte in
 the first 8 KB; a UTF-16 byte order mark makes it text -- the public-hygiene
 gate's ``read_text``).
@@ -54,7 +64,8 @@ import re
 import subprocess
 import sys
 import unicodedata
-from typing import List, NamedTuple, Optional, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from typing import List, NamedTuple, Optional, Sequence, Tuple
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 WORKSPACE = os.path.dirname(os.path.dirname(SCRIPTS))
@@ -158,6 +169,34 @@ def offending_runs(text: str) -> List[str]:
     return runs
 
 
+def _spelling():
+    """``american_spelling``: the words, and the reader that finds one in prose."""
+    if SCRIPTS not in sys.path:
+        sys.path.insert(0, SCRIPTS)
+    import american_spelling
+
+    return american_spelling
+
+
+def british(repo_dir: str, label: str, baseline: Optional[str] = None) -> List[str]:
+    """One line for each file of *repo_dir* holding more British spellings than were
+    frozen for it (in *baseline*, a path; the module's own by default): the file, the
+    counts, and the words.
+
+    Raises:
+        subprocess.CalledProcessError: git could not list the repo.
+    """
+    spelling = _spelling()
+    held, frozen = spelling.found(repo_dir, label), spelling.load_baseline(baseline).get(label, {})
+    grown = spelling.over({rel: len(found) for rel, found in held.items()}, frozen, spelling.gone(repo_dir, frozen))
+    lines = []
+    for rel, (count, frozen) in grown.items():
+        words = ", ".join(f"{old} -> {new} (line {line})" for line, _, old, new in held[rel][:8])
+        more = ", ..." if count > 8 else ""
+        lines.append(f"{label}/{rel}: {count} British spelling(s), {frozen} frozen: {words}{more}")
+    return lines
+
+
 def _hygiene():
     """``check_public_hygiene``, whose listing and reader this gate shares, so
     the two text gates judge one set of files, read one way."""
@@ -208,14 +247,26 @@ def scan_repo(repo_dir: str, label: str) -> List[Finding]:
 
 
 def workspace_repos(workspace: str) -> List[str]:
-    """Every child folder holding ``.git``: membership is measured, not
-    listed. A hidden folder is tooling state (``.claude``'s ledger history),
-    no unit."""
-    return sorted(
-        name
-        for name in os.listdir(workspace)
-        if not name.startswith(".") and os.path.exists(os.path.join(workspace, name, ".git"))
-    )
+    """The repos of *workspace*, as ``sync_workspace.repos`` reads them."""
+    if SCRIPTS not in sys.path:
+        sys.path.insert(0, SCRIPTS)
+    import sync_workspace
+
+    return sync_workspace.repos(workspace)
+
+
+def _repo_lines(repo_dir: str, label: str, baseline: Optional[str]) -> Tuple[List[str], List[str], str]:
+    """One repo's findings and its spelling lines, as text, and why it could not be read
+    ("" when it was): what a worker process hands back."""
+    try:
+        return [str(finding) for finding in scan_repo(repo_dir, label)], british(repo_dir, label, baseline), ""
+    except subprocess.CalledProcessError as error:
+        reason = (error.stderr or b"").decode("utf-8", "replace").strip()
+        return [], [], f"git could not list {repo_dir}: {reason or error}"
+    except OSError as error:  # no git on PATH
+        return [], [], f"could not run git: {error}"
+    except ValueError as error:  # the frozen counts are damaged: say so, never read them as none
+        return [], [], str(error)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -234,31 +285,47 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not names:  # nothing checked is not clean
         print(f"[english] no git repo under {args.workspace}")
         return 2
-    findings: List[Finding] = []
-    for name in names:
-        repo_dir = os.path.join(args.workspace, name)
+    dirs = [os.path.join(args.workspace, name) for name in names]
+    for repo_dir in dirs:
         if not os.path.exists(os.path.join(repo_dir, ".git")):
             print(f"[english] not a git repo: {repo_dir}")
             return 2
-        try:
-            findings.extend(scan_repo(repo_dir, name))
-        except subprocess.CalledProcessError as error:
-            reason = (error.stderr or b"").decode("utf-8", "replace").strip()
-            print(f"[english] git could not list {repo_dir}: {reason or error}")
+    # Several repos are read side by side, a process each: one after another the
+    # workspace takes about 29 s, past what the Stop hook gives a gate. The frozen
+    # counts' path goes with the work, since a worker starts from this file anew.
+    frozen = [_spelling().BASELINE] * len(names)
+    if len(names) > 1:
+        with ProcessPoolExecutor(max_workers=min(len(names), os.cpu_count() or 2)) as pool:
+            read = list(pool.map(_repo_lines, dirs, names, frozen))
+    else:
+        read = [_repo_lines(dirs[0], names[0], frozen[0])]
+    findings: List[str] = []
+    spellings: List[str] = []
+    for found, lines, error in read:
+        if error:
+            print(f"[english] {error}")
             return 2
-        except OSError as error:  # no git on PATH
-            print(f"[english] could not run git: {error}")
-            return 2
+        findings.extend(found)
+        spellings.extend(lines)
 
-    if not findings:
-        print(f"[english] OK: no non-Latin letter or Greek word in {', '.join(names)}.")
+    if not findings and not spellings:
+        print(f"[english] OK: no non-Latin letter, Greek word or new British spelling in {', '.join(names)}.")
         return 0
     for finding in findings:
         print(f"  {finding}")
-    print(
-        f"[english] FAIL: {len(findings)} run(s) of a non-Latin script or a Greek "
-        "word. Rewrite them in English (see this script's docstring)."
-    )
+    if findings:
+        print(
+            f"[english] FAIL: {len(findings)} run(s) of a non-Latin script or a Greek "
+            "word. Rewrite them in English (see this script's docstring)."
+        )
+    for line in spellings:
+        print(f"  {line}")
+    if spellings:
+        fix = "python m3trik/scripts/american_spelling.py " + " ".join(names)
+        print(
+            f"[english] FAIL: {len(spellings)} file(s) hold a British spelling that was not there when the "
+            f"rule was frozen. Write the American one, or run `{fix}` (comments, docstrings, docs)."
+        )
     return 1
 
 

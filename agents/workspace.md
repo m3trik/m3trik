@@ -2,7 +2,7 @@
 
 Written in [`m3trik/agents/workspace.md`](workspace.md); the workspace root's `AGENTS.md` is its render (`sync_workspace.py`), never edited.
 
-Interdependent packages. Before touching a sub-repo, read its `AGENTS.md`. The rules every repo shares are the packs (sources: [`m3trik/agents/packs/`](packs/)); this file adds the workspace's. Rationale and rarer rules: [`m3trik/docs/CODE_STANDARD.md`](../docs/CODE_STANDARD.md) — read it before a refactor, a new module or tool, or a public-API change. A rule change updates its pack or this file's source and CODE_STANDARD together, plus the [`m3trik/README.md`](../README.md) pitch where it describes the rule, then `python m3trik/scripts/sync_workspace.py`. Agent tooling (packs, operations, MCP, the plugin), set up and used: [`AGENT_INSTRUCTIONS.md`](../docs/AGENT_INSTRUCTIONS.md).
+Before touching a sub-repo, read its `AGENTS.md`. The rules every repo shares are the packs (sources: [`m3trik/agents/packs/`](packs/)); this file adds the workspace's. Rationale and rarer rules: [`m3trik/docs/CODE_STANDARD.md`](../docs/CODE_STANDARD.md) — read a cited `§N` alone (`instructions.section`), all of it before a refactor, a new module or tool, or a public-API change. A rule change updates its pack or this file's source and CODE_STANDARD together, plus the [`m3trik/README.md`](../README.md) pitch where it describes the rule, then `python m3trik/scripts/sync_workspace.py`. Agent tooling (packs, operations, MCP, the plugin): [`AGENT_INSTRUCTIONS.md`](../docs/AGENT_INSTRUCTIONS.md).
 
 ## Dispatch
 
@@ -15,7 +15,7 @@ Interdependent packages. Before touching a sub-repo, read its `AGENTS.md`. The r
 | [`tentacle/`](../../tentacle/AGENTS.md) | The product: the launcher, every tool's panel and Slots class |
 | [`unitytk/`](../../unitytk/AGENTS.md) | Unity integration |
 | [`server/`](../../server/AGENTS.md) | Linux infra, zero-trust secrets |
-| [`m3trik/`](../AGENTS.md) | PowerShell DevOps, release automation |
+| [`m3trik/`](../AGENTS.md) | Standards, agent tooling, releases |
 | [`m3trik/scripts/`](../scripts/AGENTS.md) | Python maintenance scripts |
 | [`comfyui/`](../../comfyui/AGENTS.md) | ComfyUI custom nodes |
 | [`extapps/`](../../extapps/AGENTS.md) | Standalone apps: each host-free app's engine, panel and Slots class |
@@ -23,7 +23,7 @@ Interdependent packages. Before touching a sub-repo, read its `AGENTS.md`. The r
 | [`androidtk/`](../../androidtk/AGENTS.md) | Android device toolkit (satellite) |
 
 ## Ecosystem chain
-`pythontk → uitk → {mayatk, blendertk} → tentacle`; also `pythontk → unitytk`, `uitk → extapps`. Each tool's API half is mayatk/blendertk; truly reusable logic both hosts share is pythontk (generic Qt: uitk); tentacle holds only the launcher, the UIs and the Slots classes (§14). **Two products, never imported**: a tool with a host half, or that needs a DCC to run, is tentacle's; a host-free app (engine + panel + Slots) is extapps', on pythontk + uitk alone, opened by name from tentacle's menus (host behaviour injected, never imported). A contract sits where every reader reaches it (`SceneRecords`: pythontk). A moved public name's row is `MOVED_NAMES` (alias: `ptk.Deprecation`); breaking changes cascade upward. `blendertk` mirrors `mayatk` by name + behavior (signature too where a shared panel calls it). **Release cascade** `pythontk uitk mayatk blendertk tentacle` (`push.ps1`); **ecosystem set** `ECOSYSTEM_PACKAGES` = cascade + `unitytk extapps` (standalone `publish.yml` on `main`).
+`pythontk → uitk → {mayatk, blendertk} → tentacle`; also `pythontk → unitytk`, `uitk → extapps`. Each tool's API half is mayatk/blendertk; truly reusable logic both hosts share is pythontk (generic Qt: uitk); tentacle holds only the launcher, the UIs and the Slots classes (§14). **Two products, never imported**: a tool with a host half, or that needs a DCC to run, is tentacle's; a host-free app (engine + panel + Slots) is extapps', on pythontk + uitk alone, opened by name from tentacle's menus (host behavior injected, never imported). A contract sits where every reader reaches it (`SceneRecords`: pythontk). A moved public name's row is `MOVED_NAMES` (alias: `ptk.Deprecation`); breaking changes cascade upward. `blendertk` mirrors `mayatk` by name + behavior (signature too where a shared panel calls it). **Release cascade** `pythontk uitk mayatk blendertk tentacle` (`push.ps1`); **ecosystem set** `ECOSYSTEM_PACKAGES` = cascade + `unitytk extapps` (standalone `publish.yml` on `main`).
 **Licenses**: pythontk MIT; mayatk MIT + Commons Clause; blendertk, tentacle GPL-3.0+; uitk, extapps, unitytk LGPL-3.0+. Code that runs in Blender stays GPL-compatible: never import mayatk there; unitytk's Unity package (`com.m3trik.unitytk/`) stays MIT (player builds).
 
 ## API surface — read live, never committed

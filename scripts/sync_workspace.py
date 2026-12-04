@@ -27,7 +27,10 @@ them spells the package set. What cannot read JSON is checked here:
    :func:`ecosystem_packages` in order.
 3. The charter rule: every declared unit present on disk carries its ``AGENTS.md``,
    and the instruction tree keeps its layout and its declared packs, vendored and
-   current (``pythontk.AgentInstructions``).
+   current (``pythontk.AgentInstructions``). Every pack rule has a row in
+   CODE_STANDARD section 16 naming what holds it (:func:`coverage_problems`), and
+   the starter set pythontk ships is the packs by the rule the manifest declares
+   (``starter``; :func:`starter_problems`).
 4. Each package's committed operation catalog (``<package>/operations.json``)
    against the declarations it is generated from (``pythontk.OperationCatalog``).
 5. The dependency chain the prose states (:data:`CHAIN_STATEMENTS`: the
@@ -44,6 +47,7 @@ Usage:
 """
 
 import argparse
+import inspect
 import json
 import posixpath
 import re
@@ -89,6 +93,10 @@ LINK_TARGET = re.compile(r"(\]\()([^)\s]+)(\))")
 LINK_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 #: A requirement's distribution name and its extras: ``name[a,b]>=1``.
 REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?")
+#: A citation of one section of the standard, as a pack writes it.
+CITATION = re.compile(r" \(§\d+(?:, §\d+)*\)")
+#: A pack rule's first bold lead, its closing mark aside.
+STARTER_LEAD = re.compile(r"^(?:[-*]|\d+\.) \*\*(.+?)[.:]?\*\*")
 
 
 def validate(data: dict) -> List[str]:
@@ -117,6 +125,13 @@ def validate(data: dict) -> List[str]:
     root_packs = data.get("packs", [])
     if not isinstance(root_packs, list) or not all(isinstance(p, str) for p in root_packs):
         problems.append("packs (the workspace root's) must be a list of pack names")
+    starter = data.get("starter", {})
+    if not isinstance(starter, dict) or not all(
+        isinstance(rule, dict) and isinstance(rule.get("intro"), str) and rule["intro"].strip()
+        and isinstance(rule.get("without"), list) and all(isinstance(lead, str) for lead in rule["without"])
+        for rule in starter.values()
+    ):
+        problems.append("starter must give each pack its intro (a sentence) and the rules it is written without (a list)")
     budget = data.get("line_budget")
     if budget is not None and (type(budget) is not int or budget <= 0):
         problems.append("line_budget must be a positive integer")
@@ -488,6 +503,15 @@ def _instructions():
     return AgentInstructions
 
 
+def pythontk_is_the_checkout(workspace: Path = WORKSPACE) -> bool:
+    """Whether the pythontk imported is *workspace*'s own checkout: what it
+    ships (the starter set) is checked and written there alone. An installed
+    copy beside a lone clone is someone else's."""
+    checkout = (workspace / "pythontk").resolve()
+    imported = Path(inspect.getfile(_instructions())).resolve()
+    return is_workspace(workspace) and checkout in imported.parents
+
+
 def instruction_problems(workspace: Path = WORKSPACE) -> List[str]:
     """Every way the instruction tree breaks its layout (once each), and each
     declared pack a root does not carry."""
@@ -504,6 +528,120 @@ def instruction_problems(workspace: Path = WORKSPACE) -> List[str]:
         if missing:
             out.append(f"{folder}: declares packs {missing} it does not carry")
     return out
+
+
+def coverage_problems(standard: Path = STANDARD, packs: Path = PACKS) -> List[str]:
+    """Each pack rule nothing answers for, and each row of the standard's table
+    that answers for none (``AgentInstructions.coverage``; CODE_STANDARD section
+    16): a rule names the check that holds it, or says a reviewer does."""
+    agent = _instructions()
+    if not hasattr(agent, "coverage"):
+        return [f"{standard.name}: the pythontk here has no AgentInstructions.coverage (bring it up to date)"]
+    found = agent.coverage(str(standard), str(packs))
+    return [f"{standard.name}: {problem['message']}" for problem in found["problems"]]
+
+
+def starter_text(text: str, rule: dict) -> str:
+    """The pack *text* as a codebase with no standard starts from it (pythontk
+    ships it: ``AgentInstructions.init``): its opening paragraph (the one
+    under its title) replaced by *rule*'s ``intro``, the rules its ``without``
+    names left out (each by the first bold lead of its line), and every section
+    citation dropped. Frontmatter (a scoped pack's ``paths:``) and the title stay.
+
+    Raises:
+        ValueError: ``without`` names a rule the pack does not state.
+    """
+    lines = text.replace("\r\n", "\n").split("\n")
+    title = next((i for i, line in enumerate(lines) if line.startswith("# ")), -1)
+
+    def past(index: int, blank: bool) -> int:
+        """The first line at or after *index* that ends a run of blank lines, or
+        (``blank`` false) the opening paragraph: a blank line, a heading or a rule."""
+        while index < len(lines) and (not lines[index].strip()) == blank:
+            if not blank and lines[index].startswith(("#", "- ")):
+                break
+            index += 1
+        return index
+
+    first = past(past(past(title + 1, True), False), True)
+    left, found, kept = set(rule.get("without", ())), set(), []
+    for line in lines[first:]:
+        lead = STARTER_LEAD.match(line)
+        if lead and lead.group(1) in left:
+            found.add(lead.group(1))
+            continue
+        kept.append(CITATION.sub("", line))
+    if left - found:
+        raise ValueError(f"the starter set is written without {sorted(left - found)}, which the pack does not state")
+    return "\n".join(lines[: title + 1] + ["", rule["intro"], ""] + kept)
+
+
+def _starter(data: Optional[dict], packs: Path, starter: Optional[Path]) -> Tuple[Optional[Path], Dict[str, str]]:
+    """pythontk's starter folder and the text each of its files should hold;
+    no folder where the pythontk imported is not the checkout
+    (:func:`pythontk_is_the_checkout`).
+
+    Raises:
+        ValueError: The checkout predates the set, or a declared pack is missing.
+    """
+    if starter is None:
+        if not pythontk_is_the_checkout():
+            return None, {}
+        starter = getattr(_instructions(), "STARTER", None)
+        if starter is None:
+            raise ValueError("the pythontk here has no AgentInstructions.STARTER (bring it up to date)")
+    folder, texts = Path(starter), {}
+    for name, rule in (load() if data is None else data).get("starter", {}).items():
+        pack = packs / f"{name}.md"
+        if not pack.is_file():
+            raise ValueError(f"the starter set declares {name!r}, and {packs} holds no such pack")
+        texts[f"{name}.md"] = starter_text(_read(pack)[0], rule)
+    return folder, texts
+
+
+def starter_problems(
+    data: Optional[dict] = None, packs: Path = PACKS, starter: Optional[Path] = None
+) -> List[str]:
+    """Each file of the starter set pythontk ships that is not its pack by the
+    rule ``workspace.json`` declares for it (``starter``), and each no rule
+    declares: the set is generated, so a new codebase starts from the rules as
+    they stand here."""
+    try:
+        folder, texts = _starter(data, packs, starter)
+    except (OSError, ValueError) as exc:
+        return [f"starter: {exc}"]
+    if folder is None:
+        return []
+    out = []
+    for name in sorted(set(texts) | {path.name for path in folder.glob("*.md")}):
+        target = folder / name
+        if name not in texts:
+            out.append(f"{target}: no starter rule in workspace.json declares it")
+        elif not target.is_file() or _read(target)[0] != texts[name]:
+            out.append(f"{target}: not its pack by the starter rule (run sync_workspace.py)")
+    return out
+
+
+def write_starter(
+    data: Optional[dict] = None, packs: Path = PACKS, starter: Optional[Path] = None
+) -> List[str]:
+    """Write the starter set from the packs, and remove a file of it no rule
+    declares; the paths written or removed."""
+    folder, texts = _starter(data, packs, starter)
+    if folder is None:
+        return []
+    changed = []
+    for name, wanted in sorted(texts.items()):
+        target = folder / name
+        if not target.is_file() or _read(target)[0] != wanted:
+            folder.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(wanted.encode("utf-8"))
+            changed.append(str(target))
+    for path in sorted(folder.glob("*.md")):
+        if path.name not in texts:
+            path.unlink()
+            changed.append(str(path))
+    return changed
 
 
 def write_instructions(workspace: Path = WORKSPACE) -> List[str]:
@@ -745,21 +883,25 @@ def meta_drift(
     return drift
 
 
+def repos(workspace: Path = WORKSPACE) -> List[str]:
+    """The repos checked out under *workspace*, by name: each child folder holding
+    ``.git``. Membership is measured, never listed. A hidden folder is tooling
+    state (``.claude`` keeps the ledgers' history in a repo of its own), no unit.
+    Every script that walks the workspace asks here (``push.ps1``: ``Get-MemberRepos``)."""
+    return sorted(
+        child.name
+        for child in Path(workspace).iterdir()
+        if not child.name.startswith(".") and (child / ".git").exists()
+    )
+
+
 def unclassified(workspace: Path = WORKSPACE) -> List[str]:
-    """Child repos (a folder holding ``.git``, not a hidden one: tooling
-    state, like ``.claude``'s ledger history, is no unit) with no manifest
-    entry. None beside a lone clone: the repos there are someone else's."""
+    """The repos of *workspace* (:func:`repos`) with no manifest entry. None
+    beside a lone clone: the repos there are someone else's."""
     if not is_workspace(workspace):
         return []
     declared = {unit["path"] for unit in load()["units"]}
-    return sorted(
-        child.name
-        for child in workspace.iterdir()
-        if child.is_dir()
-        and not child.name.startswith(".")
-        and (child / ".git").exists()
-        and child.name not in declared
-    )
+    return [name for name in repos(workspace) if name not in declared]
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -790,20 +932,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         else:
             print(f"[{'WROTE' if changed else 'OK'}] dispatch table")
     try:
+        if not pythontk_is_the_checkout():
+            print("[SKIP] starter: the pythontk imported is not this workspace's checkout")
         if args.check:
             failures += root_problems()
             if not (ROOT_AGENTS.is_file() and is_workspace()):
                 print("[SKIP] root: no workspace root here (its build is checked)")
             failures += instruction_problems()
+            failures += coverage_problems()
+            failures += starter_problems()
             failures += catalog_problems()
         else:
-            written = []
-            if is_workspace():
-                written += write_root()
-            else:
+            if not is_workspace():
                 print("[SKIP] root: this clone stands alone, so nothing is written outside it")
-            for path in written + write_instructions() + write_catalogs():
-                print(f"[WROTE] {path}")
+            # Each step's paths as it ends: a later step's failure hides none.
+            for write in ((write_root,) if is_workspace() else ()) + (write_instructions, write_starter, write_catalogs):
+                for path in write():
+                    print(f"[WROTE] {path}")
     except ImportError as exc:
         print(f"[SKIP] instructions: pythontk is not importable here ({exc})")
     except ValueError as exc:

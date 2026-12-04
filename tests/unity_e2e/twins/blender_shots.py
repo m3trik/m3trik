@@ -35,7 +35,7 @@ def build(out_dir: str) -> list:
     bpy.ops.mesh.primitive_cube_add(size=1.0)
     box = bpy.context.active_object
     box.name = box.data.name = "Box"
-    # Maya's centimetres, Y up, in Blender's metres, Z up: translateX is
+    # Maya's centimeters, Y up, in Blender's meters, Z up: translateX is
     # location.x, rotateY (about the up axis) is rotation_euler.z.
     for frame, attribute, value in recipe.KEYS:
         if attribute == "translateX":

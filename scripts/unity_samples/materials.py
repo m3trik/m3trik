@@ -1,10 +1,10 @@
 """The Materials sample: four spheres, one material each, stated as literal glTF.
 
 The scene a person makes with Maya's own shaders and the Scene Exporter: a
-Standard Surface with colour, metalness, roughness and normal maps; one that
-glows at four times its colour (emission above 1, which glTF carries as
+Standard Surface with color, metalness, roughness and normal maps; one that
+glows at four times its color (emission above 1, which glTF carries as
 ``KHR_materials_emissive_strength``); a Surface Shader (unlit:
-``KHR_materials_unlit``); and one whose colour map is tiled and offset by its
+``KHR_materials_unlit``); and one whose color map is tiled and offset by its
 ``place2dTexture`` (``KHR_texture_transform``), exported with the data node
 on. The exporter packs the metalness and roughness maps into one image in
 glTF's layout and embeds every image the ``materials`` record names; unitytk's
@@ -30,22 +30,22 @@ DESCRIPTION = (
 RECORDS = ("materials",)
 #: The exported file's stem (``Materials.fbx``).
 MODEL = "Materials"
-#: The spheres' radius and spacing (centimetres).
+#: The spheres' radius and spacing (centimeters).
 RADIUS, SPACING = 40.0, 120.0
 #: The textures' size (texels a side).
 SIZE = 16
-#: The glow's colour and its strength (emission above 1).
+#: The glow's color and its strength (emission above 1).
 GLOW = ((1.0, 0.5, 0.2), 4.0)
-#: The unlit sphere's colour.
+#: The unlit sphere's color.
 FLAT = (0.2, 0.6, 1.0)
 #: The tiled map's ``place2dTexture``: repeat and offset (Maya's UV space).
 TILING = ((3.0, 2.0), (0.25, 0.5))
 
 
 def write_textures(folder: str) -> dict:
-    """The sample's textures in *folder*, by role: a two-colour checker, a metal
+    """The sample's textures in *folder*, by role: a two-color checker, a metal
     map (metal on the left half), a roughness ramp (smooth at the top), a normal
-    map with one bevelled band, and the tiled sphere's stripes.
+    map with one beveled band, and the tiled sphere's stripes.
 
     Returns:
         ``{role: path}``.

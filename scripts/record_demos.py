@@ -124,7 +124,7 @@ def prepare_example(work):
     from demos import decals, example
 
     decals.write(os.path.join(work, "sourceimages"))  # the unit's printed labels, which the scene's build places
-    example.prepare_tools(os.path.join(work, "sourceimages"))  # the tools' maps, the base map in the demo's colours
+    example.prepare_tools(os.path.join(work, "sourceimages"))  # the tools' maps, the base map in the demo's colors
     sheet = example.write_sheet(os.path.join(work, "sheets"))
     narration = os.path.join(os.path.dirname(sheet), "narration")
     key = hashlib.sha1((example.SHEET + NARRATION_OPTIONS).encode("utf-8")).hexdigest()[:12]

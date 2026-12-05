@@ -4,7 +4,7 @@ The Maya recipe's scene (``unity_samples/shadow_plane.py``: the ground, the
 box, the chair and the awning, the lamp's sweep, the sun, one rig each) built
 with bpy and blendertk's Shadow Rig and exported through blendertk's Scene
 Exporter. The scene's unit is the recipe's centimeter (``scale_length``
-0.01), so the record states the sample's lengths; :func:`make` builds the same
+0.01), the record's lengths meters as the sample's are; :func:`make` builds the same
 scene at any ``scale_length`` (the meter twin's, 1), and with ``glb`` its GLB
 beside the FBX (the same-space test's). Blender is Z up and its FBX writer turns only the root nodes upright, so
 every plane and contact

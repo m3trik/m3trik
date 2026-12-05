@@ -2,16 +2,15 @@
 # coding=utf-8
 """The same space: each record's lengths land on the geometry they describe, in every unit.
 
-``lightmaps`` and ``shadows`` state their lengths in the scene's unit beside a
-``unit_scale`` that every reader multiplies back in (Python, C#, JavaScript);
-``articulation`` states meters. Until each record moves to meters at its next
-version (``.claude/scene_data_design.md``, section C), this holds that path:
-the unitytk samples that carry them are delivered from both hosts, their scene
-in centimeters and in meters, Y up and Z up -- Maya's working unit cm and m, Y
-up and Z up (``twins/_same_space.py``), Blender's ``scale_length`` 0.01 and 1,
-Z up (``twins/blender_shadow_plane.py``) -- each export writing its FBX and the
-GLB beside it, and every length of each record, times its unit, is checked
-against the delivered geometry in meters:
+``lightmaps`` and ``shadows`` (version 4) and ``articulation`` state their
+lengths in meters, +Y up, whatever unit the scene was made in
+(``.claude/scene_data_design.md``, section C), and every reader reads them so
+(Python, C#, JavaScript). The unitytk samples that carry them are delivered
+from both hosts, their scene in centimeters and in meters, Y up and Z up --
+Maya's working unit cm and m, Y up and Z up (``twins/_same_space.py``),
+Blender's ``scale_length`` 0.01 and 1, Z up (``twins/blender_shadow_plane.py``)
+-- each export writing its FBX and the GLB beside it, and every length of each
+record is checked against the delivered geometry in meters:
 
 - **in Python** (:class:`TestRecordsMeetTheGeometry`), on the GLB the export
   built (FBX2glTF's reading of the FBX, in meters, +Y up): a shadow plane's
@@ -81,9 +80,8 @@ TOLERANCE = 1e-4
 #: page's float32 placement of a quad meters long.
 PLACED = 1e-3
 
-#: Meters a shadow plane's source ramps in over: one unit of the rig, and each
-#: recipe's scene is made in centimeters -- the same in meters whatever unit
-#: the scene is saved in.
+#: Meters a shadow plane's source ramps in over: the contract's length
+#: (``ShadowRecord.SOURCE_RAMP``), whatever unit the scene is saved in.
 RAMP = 0.01
 
 #: The validator's warnings a delivery GLB may carry, ``{code: why}``. None
@@ -100,16 +98,6 @@ _RIG_Z_UP = (
     "Maya's Shadow Rig is Y up only (it sets the plane's translateY to the ground, reads a target's "
     "height along Y) and builds in a Z-up scene without a word. BACKLOG: Maya's Shadow Rig in a Z-up scene"
 )
-#: The backlog entry both unit-relative shadow constants stand under.
-_SHADOW_UNITS = "BACKLOG: a shadow plane's ground lift and source ramp are counts of a unit, not lengths"
-_LIFT = (
-    "the rig lifts its quad 0.01 of the unit it was made in (a centimeter rig: 0.1 mm), a reader 0.01 "
-    f"of the record's (a meter record: 1 cm). {_SHADOW_UNITS}"
-)
-_RAMP = (
-    "Blender's rig ramps its source in over one unit of the record (a scene in meters: 1 m), Maya's over "
-    f"one unit of the rig (made in centimeters: 1 cm). {_SHADOW_UNITS}"
-)
 #: Each record a reader finds off its geometry, ``{(variant, half): (said,
 #: why)}`` (*half* :attr:`TestRecordsMeetTheGeometry.HALF` or
 #: :attr:`TestTheViewerReadsTheSameSpace.HALF`): the check must fail saying
@@ -119,8 +107,6 @@ KNOWN_DISAGREEMENTS = {
     ("MayaLightmapsZUp", "viewer"): ("the page's probe", _PROBE_Z_UP),
     ("MayaShadowPlaneZUp", "python"): ("the ground, at the contact", _RIG_Z_UP),
     ("MayaShadowPlaneZUp", "viewer"): ("off the DCC's quad", _RIG_Z_UP),
-    ("MayaShadowPlaneMeters", "viewer"): ("lifts a plane off the ground otherwise", _LIFT),
-    ("BlenderShadowPlaneMeters", "python"): ("the source's ramp", _RAMP),
 }
 
 MAYA_DRIVER = '''\
@@ -308,8 +294,7 @@ class Glb:
         return p.min(axis=0), p.max(axis=0)
 
 
-#: The fields of each record that are lengths in its unit (``unit_scale``),
-#: by dotted path below one plane, or the record.
+#: The fields of each shadow plane that are lengths, in meters.
 SHADOW_LENGTHS = ("ground", "radius", "height", "fade_height", "source_ramp", "source_size")
 #: Record keys whose lengths this module holds.
 RECORDS = ("lightmaps", "shadows", "articulation")
@@ -346,7 +331,7 @@ def _gap(points, others) -> float:
 
 # ------------------------------------------------------------------- Python
 class TestRecordsMeetTheGeometry(_Checks):
-    """Each record's lengths, times its unit, against the delivered GLB's
+    """Each record's lengths, in meters, against the delivered GLB's
     geometry; the FBX carries the same record. One test per variant, made
     below. Added: 2026-12-05"""
 
@@ -370,36 +355,35 @@ class TestRecordsMeetTheGeometry(_Checks):
         self.assertTrue(carried, f"{name}: no record with a length")
 
     def _shadows(self, name: str, glb: Glb, record: dict) -> None:
-        unit = float(record["unit_scale"])
-        self.assertAlmostEqual(unit, VARIANTS[name][2], places=6, msg=f"{name}: the record states the scene's unit")
+        self.assertNotIn("unit_scale", record, f"{name}: the record states meters, no unit of its own")
         for plane in record["planes"]:
             label = f"{name} {plane['name']}"
             contact = glb.index(plane["contact"])
             lo, hi = glb.bounds(_parent(glb, contact))  # the target: the contact hangs under it
             at = glb.position(contact)
             # The contact stands under the target, at the footprint's center, on the ground.
-            self.near(plane["ground"] * unit, at[1], f"{label}: the ground, at the contact")
-            self.near(plane["ground"] * unit, lo[1], f"{label}: the ground, under the target")
-            self.near(plane["height"] * unit, hi[1] - at[1], f"{label}: the target's height over its contact")
-            self.near(plane["radius"] * unit, 0.5 * math.hypot(hi[0] - lo[0], hi[2] - lo[2]), f"{label}: half the footprint's diagonal")
+            self.near(plane["ground"], at[1], f"{label}: the ground, at the contact")
+            self.near(plane["ground"], lo[1], f"{label}: the ground, under the target")
+            self.near(plane["height"], hi[1] - at[1], f"{label}: the target's height over its contact")
+            self.near(plane["radius"], 0.5 * math.hypot(hi[0] - lo[0], hi[2] - lo[2]), f"{label}: half the footprint's diagonal")
             self.near([(lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2], [at[0], at[2]], f"{label}: the contact, at the footprint's center")
             horizon = plane["horizon"]
             self.assertGreaterEqual(
-                horizon["height_scale"] * unit, plane["height"] * unit - TOLERANCE, f"{label}: the horizon map spans the target's height"
+                horizon["height_scale"], plane["height"] - TOLERANCE, f"{label}: the horizon map spans the target's height"
             )
             # The map's footprint covers the target's, and is no wider than its padded diagonal.
-            half = max(abs(v) for v in horizon["bounds"]) * unit
+            half = max(abs(v) for v in horizon["bounds"])
             self.assertGreaterEqual(half, max(hi[0] - lo[0], hi[2] - lo[2]) / 2 - TOLERANCE, f"{label}: the horizon map covers the footprint")
-            self.assertLessEqual(half, 1.5 * plane["radius"] * unit, f"{label}: the horizon map's footprint, in the record's unit")
-            self.near(plane["source_ramp"] * unit, RAMP, f"{label}: the source's ramp")
+            self.assertLessEqual(half, 1.5 * plane["radius"], f"{label}: the horizon map's footprint, in meters")
+            self.near(plane["source_ramp"], RAMP, f"{label}: the source's ramp")
 
     def _lightmaps(self, name: str, glb: Glb, record: dict) -> None:
         import pythontk as ptk
 
         recipe = _recipe("lightmaps")
         cm = 0.01
-        unit = float(record["unit_scale"])
-        self.assertAlmostEqual(unit, VARIANTS[name][2], places=6, msg=f"{name}: the record states the scene's unit")
+        self.assertNotIn("unit_scale", record, f"{name}: the record states meters, no unit of its own")
+        self.assertNotIn("lights", record, f"{name}: a delivery carries no light list of ours")
         lo, hi = glb.bounds(glb.index("Floor"))
         floor = lo[1]
         self.near([lo[0], hi[0], lo[2], hi[2], hi[1]], [-recipe.FLOOR * cm / 2, recipe.FLOOR * cm / 2] * 2 + [floor], f"{name}: the floor")
@@ -407,21 +391,10 @@ class TestRecordsMeetTheGeometry(_Checks):
             b_lo, b_hi = glb.bounds(glb.index(box))
             self.near((b_lo + b_hi) / 2, [x * cm, floor + size * cm / 2, z * cm], f"{name}: {box}, on the floor")
         probe = record["probe"]
-        self.near([c * unit for c in probe["position"]], [c * cm for c in recipe.PROBE_AT], f"{name}: the probe's capture point")
+        self.near(probe["position"], [c * cm for c in recipe.PROBE_AT], f"{name}: the probe's capture point")
         box = ptk.LightmapRecord.box(probe["box"])
-        self.near([c * unit for c in box["min"] + box["max"]], [c * cm for c in recipe.PROBE_BOX[0] + recipe.PROBE_BOX[1]], f"{name}: the probe's box")
-        self.near(box["min"][1] * unit, floor, f"{name}: the probe's box stands on the floor")
-        lights = ptk.MeshConvert.lights_in_metres(record.get("lights"), unit)
-        producer, _recipe_name, _unit, up = VARIANTS[name]
-        if (producer, up) == ("maya", "z"):
-            # By design: a Z-up Maya scene records no light (LightUtils.specular_lights), its readers taking Y up.
-            self.assertFalse(lights, f"{name}: a Z-up Maya scene records no light")
-            return
-        (lamp,) = lights
-        self.near(lamp["position"], [c * cm for c in recipe.LAMP_AT], f"{name}: the lamp")
-        # The recipe's lamp gives the floor under it an irradiance of 1.0.
-        under = lamp["intensity"] / (lamp["position"][1] - floor) ** 2
-        self.assertAlmostEqual(under, 1.0, places=4, msg=f"{name}: the lamp's irradiance on the floor under it, {under}")
+        self.near(box["min"] + box["max"], [c * cm for c in recipe.PROBE_BOX[0] + recipe.PROBE_BOX[1]], f"{name}: the probe's box")
+        self.near(box["min"][1], floor, f"{name}: the probe's box stands on the floor")
 
     def _articulation(self, name: str, glb: Glb, record: dict) -> None:
         for rig in record["rigs"]:
@@ -453,15 +426,15 @@ def _parent(glb: Glb, index: int) -> int:
 
 
 def _lengths(key: str, record: dict):
-    """*record*'s lengths and unit (``key``'s), what both containers must agree on."""
+    """*record*'s lengths (``key``'s), what both containers must agree on."""
     if key == "shadows":
-        return [record.get("unit_scale")] + [
+        return [
             [p["name"]] + [p.get(f) for f in SHADOW_LENGTHS] + [p["horizon"]["bounds"], p["horizon"]["height_scale"]]
             for p in record["planes"]
         ]
     if key == "lightmaps":
         probe = record.get("probe") or {}
-        return [record.get("unit_scale"), probe.get("position"), probe.get("box"), [light.get("position") for light in record.get("lights") or ()]]
+        return [probe.get("position"), probe.get("box")]
     return [[(j["name"], j["t"], j.get("channels")) for j in rig["joints"]] for rig in record["rigs"]]
 
 

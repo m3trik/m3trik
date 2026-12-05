@@ -12,16 +12,6 @@ NAME = "BlenderShadowPlaneMeters"
 SAMPLE = "ShadowPlane"
 PRODUCER = "blender"
 
-#: The tests a producer's or a reader's defect fails.
-KNOWN_FAILURES = {
-    "Every_plane_resolves_its_target_source_and_contact_by_reference_and_binds_its_map": (
-        "compares each plane's canvas exactly to the Maya sample's six places: Blender's fit at one unit a "
-        "meter lands a last place off (Box_Lamp_shadow's w0 -0.582002 for -0.582001, Awning_Lamp_shadow's "
-        "u1 0.70927 for 0.709269), the record's rounding of the same float32 fit (BACKLOG: "
-        "ShadowPlaneSampleTests compare a plane's canvas past the record's resolution)"
-    ),
-}
-
 
 def build(out_dir: str, glb: bool = False) -> list:
     """Make the ShadowPlane scene in Blender, one unit a meter, and export it

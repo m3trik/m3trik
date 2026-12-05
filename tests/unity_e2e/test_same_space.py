@@ -7,7 +7,8 @@ lengths in meters, +Y up, whatever unit the scene was made in
 (``.claude/scene_data_design.md``, section C), and every reader reads them so
 (Python, C#, JavaScript). The unitytk samples that carry them are delivered
 from both hosts, their scene in centimeters and in meters, Y up and Z up --
-Maya's working unit cm and m, Y up and Z up (``twins/_same_space.py``),
+Maya's working unit cm and m, Y up, and its Lightmaps scene Z up
+(``twins/_same_space.py``; Maya's Shadow Rig refuses a Z-up scene),
 Blender's ``scale_length`` 0.01 and 1, Z up (``twins/blender_shadow_plane.py``)
 -- each export writing its FBX and the GLB beside it, and every length of each
 record is checked against the delivered geometry in meters:
@@ -67,7 +68,6 @@ VARIANTS = {
     "MayaLightmapsZUp": ("maya", "lightmaps", 0.01, "z"),
     "MayaShadowPlane": ("maya", "shadow_plane", 0.01, "y"),
     "MayaShadowPlaneMeters": ("maya", "shadow_plane", 1.0, "y"),
-    "MayaShadowPlaneZUp": ("maya", "shadow_plane", 0.01, "z"),
     "MayaArticulatedRig": ("maya", "articulated_rig", 0.01, "y"),
     "MayaArticulatedRigMeters": ("maya", "articulated_rig", 1.0, "y"),
     "BlenderShadowPlane": ("blender", "shadow_plane", 0.01, "z"),
@@ -88,26 +88,11 @@ RAMP = 0.01
 #: yet: every delivery validates without one.
 ACCEPTED_WARNINGS = {}
 
-#: Why each known disagreement stands: a defect the backlog holds.
-_PROBE_Z_UP = (
-    "Maya's lightmaps record writes a committed probe's point and box in a Z-up scene's axes while it "
-    "states +Y up, and the FBX writer turns the geometry upright. BACKLOG: a Z-up Maya scene's lightmaps "
-    "probe is recorded in Z-up axes"
-)
-_RIG_Z_UP = (
-    "Maya's Shadow Rig is Y up only (it sets the plane's translateY to the ground, reads a target's "
-    "height along Y) and builds in a Z-up scene without a word. BACKLOG: Maya's Shadow Rig in a Z-up scene"
-)
 #: Each record a reader finds off its geometry, ``{(variant, half): (said,
 #: why)}`` (*half* :attr:`TestRecordsMeetTheGeometry.HALF` or
 #: :attr:`TestTheViewerReadsTheSameSpace.HALF`): the check must fail saying
 #: *said*. One that passes now is fixed: drop it.
-KNOWN_DISAGREEMENTS = {
-    ("MayaLightmapsZUp", "python"): ("the probe's capture point", _PROBE_Z_UP),
-    ("MayaLightmapsZUp", "viewer"): ("the page's probe", _PROBE_Z_UP),
-    ("MayaShadowPlaneZUp", "python"): ("the ground, at the contact", _RIG_Z_UP),
-    ("MayaShadowPlaneZUp", "viewer"): ("off the DCC's quad", _RIG_Z_UP),
-}
+KNOWN_DISAGREEMENTS = {}
 
 MAYA_DRIVER = '''\
 import importlib, json, os, sys

@@ -1,26 +1,16 @@
-"""The Lightmaps sample exported from a Maya scene in meters: the record's probe and light in meters.
+"""The Lightmaps sample exported from a Maya scene in meters: the same record as the centimeter scene's.
 
 The Maya recipe's scene (``unity_samples/lightmaps.py``) saved with the
 working unit a meter before its own export (``_same_space.py``): Maya's FBX
-writer still writes centimeters, while the ``lightmaps`` record states its
-probe and light in meters (``unit_scale`` 1). ``LightmapsSampleTests``
+writer still writes centimeters, and the ``lightmaps`` record (version 4)
+states its probe in meters whatever the scene's unit. ``LightmapsSampleTests``
 reads the probe's point and box in meters, so passing on this delivery holds
-Unity's reading of ``unit_scale`` to the geometry it imports -- but for the
-test that reads it with Convert Units off.
+the record to the geometry Unity imports, Convert Units on or off.
 """
 
 NAME = "MayaLightmapsMeters"
 SAMPLE = "Lightmaps"
 PRODUCER = "maya"
-
-#: The test a reader's defect fails.
-KNOWN_FAILURES = {
-    "With_convert_units_off_the_probe_scales_with_the_meshes": (
-        "with Convert Units off Unity reads a record's lengths in the record's unit, its meshes in the "
-        "file's: Maya's FBX is centimeters whatever the scene's unit, so the probe's point lands 100 "
-        "times small (BACKLOG: with Convert Units off, Unity takes a record's unit_scale for the file's unit)"
-    ),
-}
 
 
 def build(out_dir: str) -> list:

@@ -9,7 +9,7 @@ boxes by one atlas, each its own rect in it (``scaleOffset``). The room's
 reflection probe, a panorama seen from one point in the room's box, is
 recorded as the baker records its own (``LightmapRecords.commit_probe``), and
 one point light hangs over the floor: the light the bake is lit by, which the
-record's ``lights`` carry and the export draws into the probe. The maps and
+export hands its highlight pass to draw into the probe. The maps and
 the probe are tiny synthetic EXRs (linear light, written with OpenCV through
 ``ptk.ImgUtils.cv2_write``): a real Arnold bake would make the sample hang
 on a renderer and its license.
@@ -25,8 +25,8 @@ What the delivery holds and who reads it:
   Set holding each renderer with its map and rect, and the probe as a native
   box-projected ReflectionProbe; its Edit Mode tests
   (``Features/Lightmaps/Tests/LightmapsSampleTests.cs``) state the same.
-- **Unity ignores** ``lights`` and ``probe.highlights`` (the complete copies
-  of the probe per group of receivers): the WebXR viewer's extensions. Unity
+- **Unity ignores** ``probe.highlights`` (the complete copies
+  of the probe per group of receivers): the WebXR viewer's extension. Unity
   picks a reflection probe by volume, not per renderer, and has no light that
   adds its specular alone; the light itself is not exported, so it lights
   nothing in Unity a second time.
@@ -217,8 +217,8 @@ def build(out_dir: str) -> list:
     # The lightmap UVs: a packed set at index 1, where Unity and three.js read them.
     mtk.UvUtils.create_lightmap_uvs(objects, freeze_history=True, quiet=True)
 
-    # The lamp the bake is lit by: the record's ``lights`` carry it, the
-    # export draws it into the probe. Not exported itself.
+    # The lamp the bake is lit by: the export draws it into the probe
+    # (lightmaps v4 states no light). Not exported itself.
     shape = cmds.pointLight(intensity=LAMP_INTENSITY, rgb=LAMP_COLOR)
     lamp = cmds.rename(cmds.listRelatives(shape, parent=True)[0], "Lamp")
     cmds.move(*LAMP_AT, lamp)

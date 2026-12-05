@@ -7,15 +7,15 @@ starts with ``_``), never a twin.
   centimeters, Y up), sets the scene's working unit to another as a person
   sets theirs before saving, and lets the recipe's own export write the file
   from that scene: the same export set, records and tasks, so the delivery
-  differs from the sample's in its unit alone (and, asked for its GLB, in the
-  pair's FBX, which the exporter writes without lights). The rigs keep the unit they
+  differs from the sample's in its unit alone. The rigs keep the unit they
   were made in (``ShadowRig.rig_unit``) and the probe the unit it was
-  committed in, so every record the export writes is converted to the scene's.
-- :func:`maya_z_up` builds a sample's scene in a Z-up scene from its recipe's
-  terms, each Y-up point turned upright (``(x, y, z)`` is ``(x, -z, y)``), as
-  a person working Z up would make it: the Lightmaps scene whole (its bake
-  committed, its probe at the recipe's point), and of the ShadowPlane scene
-  its box, the lamp at its first key and the box's rig.
+  committed in, and every record the export writes states meters.
+- :func:`maya_z_up` builds the Lightmaps scene in a Z-up scene from its
+  recipe's terms, each Y-up point turned upright (``(x, y, z)`` is
+  ``(x, -z, y)``), as a person working Z up would make it: its bake
+  committed, its probe at the recipe's point. Maya's Shadow Rig refuses a
+  Z-up scene (``ShadowRig.create``), so the ShadowPlane scene has no Z-up
+  delivery.
 
 The same-space test asks each for its GLB beside the FBX (``output_format:
 fbx_glb``); a twin delivers the FBX the recipe's export writes.
@@ -56,9 +56,8 @@ def maya(recipe, out_dir: str, unit: float = 1.0, glb: bool = False) -> list:
 
 
 def maya_z_up(recipe, out_dir: str) -> list:
-    """*recipe*'s scene (``lightmaps`` or ``shadow_plane``) built in a Z-up
-    Maya scene, in centimeters, and exported into *out_dir*, its GLB beside
-    the FBX.
+    """*recipe*'s scene (``lightmaps``) built in a Z-up Maya scene, in
+    centimeters, and exported into *out_dir*, its GLB beside the FBX.
 
     Returns:
         ``["<MODEL>.fbx"]``.
@@ -76,8 +75,7 @@ def maya_z_up(recipe, out_dir: str) -> list:
     mtk.EnvUtils.create_workspace(project, rules={"sourceImages": "sourceimages", "scene": "scenes"})
     mtk.EnvUtils.set_current_workspace(project)
     shader = cmds.shadingNode("standardSurface", asShader=True, name="Prop_MAT")
-    build = _lightmaps if recipe.NAME == "Lightmaps" else _shadow_plane
-    objects = build(recipe, project, shader)
+    objects = _lightmaps(recipe, project, shader)
     exporter = mtk.SceneExporter(log_level="WARNING")
     exporter.confirm = lambda question: False
     if not exporter.perform_export(
@@ -134,31 +132,6 @@ def _lightmaps(recipe, project: str, shader: str) -> list:
     box = [[min(c[i] for c in corners) for i in range(3)], [max(c[i] for c in corners) for i in range(3)]]
     mtk.LightmapRecords.commit_probe(probe, _upright(*recipe.PROBE_AT), box)
     return objects
-
-
-def _shadow_plane(recipe, project: str, shader: str) -> list:
-    """Of the ShadowPlane scene, Z up: the ground, the box, the lamp at its
-    first key and the box's rig. Returns the export set."""
-    import os
-
-    import maya.cmds as cmds
-    import mayatk as mtk
-
-    os.makedirs(os.path.join(project, "sourceimages"), exist_ok=True)
-    ground = cmds.polyPlane(
-        name="Ground", width=recipe.GROUND, height=recipe.GROUND, subdivisionsX=1, subdivisionsY=1, axis=(0, 0, 1)
-    )[0]
-    side, (bx, bz) = recipe.BOX
-    box = cmds.polyCube(name="Box", width=side, height=side, depth=side)[0]
-    cmds.move(*_upright(bx, side / 2.0, bz), box)
-    mtk.MatUtils.assign_mat([ground, box], shader)
-    cmds.delete([ground, box], constructionHistory=True)
-    lamp = cmds.rename(cmds.listRelatives(cmds.pointLight(intensity=1.0), parent=True)[0], "Lamp")
-    cmds.move(*_upright(*recipe.LAMP_KEYS[0][1]), lamp)
-    rig = mtk.ShadowRig.create([box], source_name="Lamp", texture_res=recipe.SILHOUETTE, rig_type="projected")
-    if not (rig.horizon_path and os.path.isfile(rig.horizon_path)):
-        raise RuntimeError(f"no horizon map baked for {rig.shadow_plane}")
-    return [ground, box, lamp, rig.group]
 
 
 def _glb_beside(out_dir: str, files) -> None:

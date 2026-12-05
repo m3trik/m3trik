@@ -14,7 +14,7 @@ the sources between them covering both of each: the box's plane follows the
 point light ``Lamp`` and is a Projected rig (its silhouette drawn, ``draw:
 true``); the chair's follows the directional light ``Sun`` and the awning's
 the lamp, both Horizon rigs (their silhouette the fallback, ``draw:
-false``). Every plane carries its horizon map (shadows v3), baked by the rig
+false``). Every plane carries its horizon map (shadows v4), baked by the rig
 at create and checked again by the export. The lamp is keyed over three
 seconds, sweeping low across the scene and over it, so the planes it casts
 move, lengthen and fade as it goes. The take keys the lamp's sweep and each
@@ -30,8 +30,8 @@ What the delivery holds and who reads it:
   contact nodes, the bounding cylinder's ``radius`` and ``height``, the
   ``ground``, ``max_stretch``, ``follow_source`` and the source's size), each
   plane's horizon map (``horizon``: the PNG the FBX embeds and its layout),
-  and the fade's terms (``intensity``, ``falloff_power``, ``fade_height``,
-  with ``unit_scale``). unitytk's ShadowPlaneImporter gives each plane a
+  and the fade's terms (``intensity``, ``falloff_power``, ``fade_height``),
+  every length in meters. unitytk's ShadowPlaneImporter gives each plane a
   Shadow Plane bound by reference to its target, its source Light and its
   contact, its delivered horizon map bound; the component places and fades
   it every frame from the model (``ShadowPlaneModel``). Its Edit Mode tests

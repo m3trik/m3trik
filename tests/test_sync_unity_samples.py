@@ -408,11 +408,12 @@ class TestTheCommittedRenderEffectsSample(unittest.TestCase):
 
 class TestTheCommittedLightmapsSample(unittest.TestCase):
     """The committed Lightmaps FBX, read as --check reads it (no Maya): the
-    lightmaps record v3 its recipe committed -- the floor's own map, the boxes'
-    atlas and their rects, the probe at its point in its box -- with the
-    export's highlight pass run (the lamp drawn into the probe, a copy for the
-    boxes), every file it names inside, the maps texel for texel the recipe's.
-    Added: 2026-11-07"""
+    lightmaps record v4 its recipe committed -- the floor's own map, the boxes'
+    atlas and their rects, the probe at its point in its box, in meters, and
+    its environment -- with the export's highlight pass run (the lamp drawn
+    into the probe, a copy for the boxes; the record states no light), every
+    file it names inside, the maps texel for texel the recipe's.
+    Added: 2026-11-07; v4: 2026-12-05"""
 
     def setUp(self):
         self.fbx = s.records.unity_package() / s.SAMPLES / "Lightmaps" / "Lightmaps.fbx"
@@ -422,23 +423,31 @@ class TestTheCommittedLightmapsSample(unittest.TestCase):
         import pythontk as ptk
 
         record = s.describe(self.fbx, self.recipe.RECORDS)["records"]["lightmaps"]
-        self.assertEqual((record["version"], record["unit_scale"]), (3, 0.01), "v3, in centimetres")
+        self.assertEqual(record["version"], 4)
+        self.assertNotIn("unit_scale", record, "v4 states meters")
+        self.assertNotIn("lights", record, "v4 states no light: the export hands its lights to the highlight pass")
         expected = {name: (self.recipe.BOX_ATLAS, rect) for name, rect in self.recipe.RECTS.items()}
         expected["Floor"] = (self.recipe.FLOOR_MAP, [1.0, 1.0, 0.0, 0.0])
         self.assertEqual({o["name"]: (o["map"], o["scaleOffset"]) for o in record["objects"]}, expected)
         self.assertEqual({o["name"]: o["hierarchy"] for o in record["objects"]}, {n: [n] for n in expected})
         probe = record["probe"]
-        self.assertEqual(probe["position"], list(self.recipe.PROBE_AT))
-        self.assertEqual(probe["box"], {"min": list(self.recipe.PROBE_BOX[0]), "max": list(self.recipe.PROBE_BOX[1])})
+        centimeters = {
+            "position": self.recipe.PROBE_AT,
+            "box min": self.recipe.PROBE_BOX[0],
+            "box max": self.recipe.PROBE_BOX[1],
+        }
+        meters = {"position": probe["position"], "box min": probe["box"]["min"], "box max": probe["box"]["max"]}
+        for key, recipe in centimeters.items():
+            for got, want in zip(meters[key], recipe):
+                self.assertAlmostEqual(got, want * 0.01, places=9, msg=f"the probe's {key}, in meters")
         stem = self.recipe.PROBE.rsplit(".", 1)[0]
         self.assertEqual(probe["map"], ptk.MeshConvert.HIGHLIGHT_PROBE_NAME.format(stem=stem), "the probe with the lamp drawn in")
         (copy,) = probe["highlights"]
         self.assertEqual(sorted(o["name"] for o in copy["objects"]), ["Box_A", "Box_B", "Box_C"], "the floor is the room's shell")
-        (lamp,) = record["lights"]
-        self.assertEqual((lamp["type"], lamp["position"], lamp["intensity"]), ("point", list(self.recipe.LAMP_AT), self.recipe.LAMP_INTENSITY))
         verdict = ptk.ExportVerifier(fbx=str(self.fbx), sidecar=None).run(["check_fbx_records", "check_fbx_dependencies"])
         self.assertTrue(verdict.ok, verdict.summary())
         embedded = {e["name"] for e in ptk.FbxMedia.embedded(str(self.fbx))}
+        self.assertIn(probe["environment"], embedded, "the probe's environment rides the FBX")
         self.assertNotIn(self.recipe.PROBE, embedded, "the bake's own probe stays home: the delivered one replaces it")
         self.assertLess(self.fbx.stat().st_size, 200_000, "a sample stays small")
         self.assertTrue(self.fbx.with_name("Lightmaps.fbx.meta").is_file(), "every file ships its meta")
@@ -462,15 +471,16 @@ class TestTheCommittedLightmapsSample(unittest.TestCase):
 
 class TestTheCommittedShadowPlaneSample(unittest.TestCase):
     """The committed ShadowPlane FBX, read as --check reads it (no Maya): the
-    shadows record v3 its recipe's three rigs made -- each plane's source,
+    shadows record v4 its recipe's three rigs made -- each plane's source,
     contact, rig type (the silhouette's draw choice) and fade terms -- every
     plane's horizon map and silhouette inside it, and one take: the lamp's
     sweep and each plane's placement (the Scene Exporter bakes the rig's
     driven transform channels, ShadowRig's documented FBX export; a reader
     following the source places it itself), and never a fade or visibility
     channel -- every reader fades a plane from the record's fade terms
-    (shadows v3), so a keyed fade would fade it twice. Added: 2026-11-07;
-    the placement keys and the never-keyed fade: 2026-11-08"""
+    (shadows v4, every length in meters), so a keyed fade would fade it
+    twice. Added: 2026-11-07; the placement keys and the never-keyed fade:
+    2026-11-08; v4: 2026-12-05"""
 
     def setUp(self):
         self.fbx = s.records.unity_package() / s.SAMPLES / "ShadowPlane" / "ShadowPlane.fbx"
@@ -481,7 +491,8 @@ class TestTheCommittedShadowPlaneSample(unittest.TestCase):
         import pythontk as ptk
 
         record = self.described["records"]["shadows"]
-        self.assertEqual((record["version"], record["unit_scale"]), (3, 0.01), "v3, in centimetres")
+        self.assertEqual(record["version"], 4)
+        self.assertNotIn("unit_scale", record, "v4 states meters")
         planes = {p["name"]: p for p in record["planes"]}
         expected = {
             f"{target}_{source}_shadow": (source, f"{target}_{source}_contact_loc", kind)
@@ -495,14 +506,17 @@ class TestTheCommittedShadowPlaneSample(unittest.TestCase):
             self.assertEqual(plane["source_type"], "directional" if source == "Sun" else "point", name)
             self.assertEqual(plane["silhouette"]["draw"], kind == "projected", f"{name}: the rig type, as the draw choice")
             self.assertEqual((plane["intensity"], plane["falloff_power"], plane["ground"]), (1.0, 1.2, 0.0), name)
-            self.assertEqual(plane["fade_height"], 2.0 * plane["height"], f"{name}: the rig's default fade height")
+            self.assertAlmostEqual(plane["fade_height"], 2.0 * plane["height"], places=9, msg=f"{name}: the rig's default fade height")
+            self.assertEqual(plane["source_ramp"], ptk.ShadowRecord.SOURCE_RAMP, f"{name}: the contract's ramp")
             self.assertTrue(plane["follow_source"], name)
             horizon = plane["horizon"]
             self.assertEqual((horizon["size"], horizon["spans"]), (128, 2), name)
             self.assertIn(horizon["texture"], embedded, f"{name}: its horizon map rides the FBX")
             self.assertIn(plane["silhouette"]["texture"], embedded, f"{name}: its silhouette rides it too")
         chair = planes["Chair_Sun_shadow"]
-        self.assertEqual(chair["height"], self.recipe.SEAT[1] + self.recipe.BACK, "the chair's back over its seat")
+        self.assertAlmostEqual(
+            chair["height"], (self.recipe.SEAT[1] + self.recipe.BACK) * 0.01, places=9, msg="the chair's back over its seat, in meters"
+        )
         self.assertLess(self.fbx.stat().st_size, 400_000, "a sample stays small")
         self.assertTrue(self.fbx.with_name("ShadowPlane.fbx.meta").is_file(), "every file ships its meta")
 

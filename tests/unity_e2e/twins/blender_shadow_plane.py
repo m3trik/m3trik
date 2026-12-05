@@ -4,8 +4,10 @@ The Maya recipe's scene (``unity_samples/shadow_plane.py``: the ground, the
 box, the chair and the awning, the lamp's sweep, the sun, one rig each) built
 with bpy and blendertk's Shadow Rig and exported through blendertk's Scene
 Exporter. The scene's unit is the recipe's centimeter (``scale_length``
-0.01), so the record states the sample's lengths. Blender is Z up and its
-FBX writer turns only the root nodes upright, so every plane and contact
+0.01), the record's lengths meters as the sample's are; :func:`make` builds the same
+scene at any ``scale_length`` (the meter twin's, 1), and with ``glb`` its GLB
+beside the FBX (the same-space test's). Blender is Z up and its FBX writer turns only the root nodes upright, so
+every plane and contact
 below them reaches Unity in its Blender-local frame: ``ShadowPlaneSampleTests``
 passing on this delivery proves the importer and the component read that
 frame -- each plane bound to its target, light, contact and delivered map,
@@ -20,8 +22,17 @@ SAMPLE = "ShadowPlane"
 PRODUCER = "blender"
 
 
-def build(out_dir: str) -> list:
-    """Make the ShadowPlane scene in Blender and export it into *out_dir*.
+def build(out_dir: str, glb: bool = False) -> list:
+    """Make the ShadowPlane scene in Blender, one unit a centimeter, and export
+    it into *out_dir* (:func:`make`)."""
+    return make(out_dir, 0.01, glb)
+
+
+def make(out_dir: str, scale_length: float, glb: bool = False) -> list:
+    """Make the ShadowPlane scene in Blender at *scale_length* (meters per
+    Blender unit: every recipe length, centimeters, in that unit) and export
+    it into *out_dir*; with *glb*, as the FBX and the GLB beside it
+    (``output_format: fbx_glb``).
 
     Returns:
         ``["ShadowPlane.fbx"]`` (its horizon maps and silhouettes ride inside it).
@@ -43,7 +54,8 @@ def build(out_dir: str) -> list:
     scene.render.fps, scene.render.fps_base = 24, 1.0
     scene.frame_start, scene.frame_end = recipe.FRAMES
     scene.unit_settings.system = "METRIC"
-    scene.unit_settings.scale_length = 0.01  # one unit is the recipe's centimeter
+    scene.unit_settings.scale_length = scale_length
+    k = 0.01 / scale_length  # the recipe's centimeters in the scene's units
     scene.frame_set(recipe.FRAMES[0])
     # The rigs write their maps into the file's project, outside the delivery,
     # as a person's do: the export embeds them from there.
@@ -52,8 +64,8 @@ def build(out_dir: str) -> list:
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(project, f"{recipe.MODEL}.blend"))
 
     def at(x, y, z):
-        """Maya's (x, y, z), Y up, as Blender's, Z up."""
-        return (x, -z, y)
+        """Maya's (x, y, z), Y up, centimeters, as Blender's, Z up, in the scene's unit."""
+        return (x * k, -z * k, y * k)
 
     def surface(name, base):
         mat = bpy.data.materials.new(name)
@@ -64,16 +76,16 @@ def build(out_dir: str) -> list:
         return mat
 
     def solid(name, boxes, origin):
-        """One mesh object of *boxes* (``(size, centre)``, Maya's terms), its
+        """One mesh object of *boxes* (``(size, center)``, Maya's terms), its
         origin at *origin* (Maya's terms), as the recipe's ``_united`` leaves it."""
         data = bpy.data.meshes.new(name)
         bm = bmesh.new()
         bm.loops.layers.uv.new("UVMap")
         pivot = at(*origin)
-        for (sx, sy, sz), centre in boxes:
+        for (sx, sy, sz), center in boxes:
             made = bmesh.ops.create_cube(bm, size=1.0, calc_uvs=True)["verts"]
-            bmesh.ops.scale(bm, vec=(sx, sz, sy), verts=made)
-            c = at(*centre)
+            bmesh.ops.scale(bm, vec=(sx * k, sz * k, sy * k), verts=made)
+            c = at(*center)
             bmesh.ops.translate(bm, vec=tuple(c[i] - pivot[i] for i in range(3)), verts=made)
         bm.to_mesh(data)
         bm.free()
@@ -85,7 +97,7 @@ def build(out_dir: str) -> list:
     data = bpy.data.meshes.new("Ground")
     bm = bmesh.new()
     bm.loops.layers.uv.new("UVMap")
-    bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=recipe.GROUND / 2.0, calc_uvs=True)
+    bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=recipe.GROUND * k / 2.0, calc_uvs=True)
     bm.to_mesh(data)
     bm.free()
     ground = bpy.data.objects.new("Ground", data)
@@ -112,7 +124,7 @@ def build(out_dir: str) -> list:
         ((post, tall, post), (ax, tall / 2.0, az)),
         ((width, slab, depth), (ax + recipe.REACH, tall + slab / 2.0, az)),
     ]
-    # The footprint's centre, as the recipe's _united pivots it.
+    # The footprint's center, as the recipe's _united pivots it.
     xs = [ax - post / 2.0, ax + post / 2.0, ax + recipe.REACH - width / 2.0, ax + recipe.REACH + width / 2.0]
     zs = [az - post / 2.0, az + post / 2.0, az - depth / 2.0, az + depth / 2.0]
     awning = solid("Awning", parts, ((min(xs) + max(xs)) / 2.0, 0.0, (min(zs) + max(zs)) / 2.0))
@@ -158,7 +170,9 @@ def build(out_dir: str) -> list:
         export_dir=out_dir,
         objects=[ground, *objects, lamp, sun, *(r.group for r in rigs)],
         output_name=recipe.MODEL,
-        tasks={"export_data_node": True},
+        tasks={"export_data_node": True, **({"output_format": "fbx_glb"} if glb else {})},
     ):
         raise RuntimeError(f"the Scene Exporter wrote no {recipe.MODEL}.fbx; its log above says why")
+    if glb and not os.path.isfile(os.path.join(out_dir, f"{recipe.MODEL}.glb")):
+        raise RuntimeError(f"the Scene Exporter wrote no {recipe.MODEL}.glb beside the FBX")
     return [f"{recipe.MODEL}.fbx"]

@@ -48,7 +48,7 @@ def s_setup(run):
     cmds.group(empty=True, name=GROUP)
     rig = mtk.LightRig(group=GROUP)
     rig.save("Room", description="The room's fixtures, as built")
-    inspection = {"version": 1, "group": GROUP, "lights": [LAMP],
+    inspection = {"version": 1, "host": "maya", "group": GROUP, "lights": [LAMP],
                   "existing": {s: {"intensity": round(cmds.getAttr(s + ".intensity") * DIMMED, 3)} for s in fixtures}}
     rig.apply(inspection, name="Inspection")
     rig.save("Inspection", description="A work lamp on the unit, the fixtures dimmed")

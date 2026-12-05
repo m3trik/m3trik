@@ -179,6 +179,40 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(estimate["total_tokens_rough"],
                          challenge.agent_tokens(challenge.tokens(run.HEAD) + challenge.tokens(run.frame_tail()), "critic", 1000))
 
+    def test_a_plan_past_a_firm_limit_is_warned_of_and_a_run_of_it_starts_nothing(self):
+        """Measured 2026-12-04: `plan: 50 agents (limit 24)` and `plan: 56 agents (limit 72), about 2441156 tokens`
+        said nothing of a limit the run would reach; the second run's agents passed `limits.output_tokens` and
+        every agent after them was dropped."""
+        written = 8 * challenge.WRITES["critic"] + 5 * challenge.WRITES["senior"]  # FRAME's agents, by kind
+        for limits, said in (({"agents": 12}, "the plan needs 13 agents, more than limits.agents = 12"),
+                             ({"output_tokens": written - 1}, "the plan's agents write about %s tokens, more than "
+                                                              "limits.output_tokens = %s" % (written, written - 1))):
+            with self.subTest(limits=limits):
+                frame = dict(FRAME, limits=limits)
+                warned = challenge.Challenge(_args(frame, mode="plan")).run().get("warnings") or []
+                self.assertEqual(len(warned), 1, warned)
+                self.assertIn(said, warned[0])
+                runner = FakeRunner()
+                result = challenge.Challenge(_args(frame, mode="run"), runner=runner, log=lambda line: None).run()
+                self.assertEqual(runner.calls, [], "nothing spent")
+                self.assertIn(said, result.get("error") or "")
+                self.assertIn("raise the limit in the frame or trim the frame", result["error"])
+        estimate = challenge.Challenge(_args(mode="plan")).run()["estimate"]
+        self.assertEqual((estimate.get("output_tokens_rough"), estimate.get("output_tokens_limit")), (written, 150000))
+        at = challenge.Challenge(_args(dict(FRAME, limits={"agents": 13, "output_tokens": written}), mode="plan")).run()
+        self.assertEqual(at.get("warnings"), [], "a plan at a limit is inside it")
+
+    def test_a_frame_with_no_scenarios_plans_the_walks_it_adopts(self):
+        """Scenarios the frame check names are walked when `limits.adopt_scenarios` takes them, so the plan
+        counts those walks even when the frame lists none of its own: else a run passes the plan and stops at
+        `limits.agents` partway."""
+        frame = {k: v for k, v in FRAME.items() if k != "scenarios"}
+        for adopt, walks in ((0, None), (3, 3)):
+            with self.subTest(adopt=adopt):
+                plan = challenge.Challenge(_args(dict(frame, limits={"adopt_scenarios": adopt}), mode="plan")).run()["plan"]
+                walk = next((p for p in plan if p["stage"] == "walk"), None)
+                self.assertEqual(walk and walk["agents"], walks)
+
     def test_roots_plan_one_agent_that_settles_findings_in_the_files(self):
         plan = challenge.Challenge(_args(dict(FRAME, roots=["."]), mode="plan")).run()["plan"]
         self.assertEqual([p["stage"] for p in plan][-2:], ["audit", "settle"])  # in the order they run
@@ -263,6 +297,21 @@ class FakeRunner:
         return answer, {"output_tokens": 100, "input_tokens": 10, "cache_read_input_tokens": 5, "usd": 0.01}, None
 
 
+class Prolix(FakeRunner):
+    """FakeRunner whose every agent writes *each* tokens: more than the plan's estimate, as agents at a high effort do."""
+
+    def __init__(self, each):
+        super().__init__()
+        self.each = each
+
+    def __call__(self, prompt, spec):
+        answer, usage, error = super().__call__(prompt, spec)
+        return answer, dict(usage, output_tokens=self.each), error
+
+    def close(self):
+        """Nothing to remove (``main`` closes the runner it made)."""
+
+
 class TestRun(unittest.TestCase):
     def test_a_run_counts_what_its_agents_report(self):
         runner = FakeRunner()
@@ -288,6 +337,31 @@ class TestRun(unittest.TestCase):
         result = challenge.Challenge(_args(frame), runner=None).run()
         self.assertEqual(result["cost"]["agents"], 3)
         self.assertIn("rivals: the proposal (limit reached)", result["dropped"])
+        # Reached partway (the self-test refuses no plan), it gives no verdict as if the run had finished.
+        self.assertEqual(result["verdict"], "incomplete")
+        self.assertIn("limits.agents = 3 was reached after 3 agents", result["halted"])
+
+    def test_a_run_that_reaches_its_output_limit_is_incomplete_and_names_the_limit(self):
+        """Measured 2026-12-04: at a high effort 17 agents wrote 268,647 tokens against `limits.output_tokens`
+        150,000, every agent after them was dropped, and the run said `holds` with every finding unverified."""
+        runner = Prolix(30000)  # the plan's estimate for these six agents: 42,000 written
+        frame = {"title": "T", "brief": "b", "seats": FRAME["seats"], "limits": {"output_tokens": 50000}}
+        result = challenge.Challenge(_args(frame, mode="run"), runner=runner, log=lambda line: None).run()
+        self.assertEqual(result["verdict"], "incomplete")
+        self.assertEqual(len(runner.calls), 2)  # the frame check and the first wave's seat
+        self.assertIn("attack: Seat two (limit reached)", result["dropped"])
+        self.assertIn("verify: batch 1 (limit reached)", result["dropped"])
+        self.assertIn("limits.output_tokens = 50000 was reached after 2 agents", result["halted"])
+        self.assertIn("raise it in the frame and run the same command again", result["checks"][0])
+        self.assertIn("every answer already given is reused", result["checks"][0])
+
+    def test_a_stages_own_cap_is_no_limit_reached(self):
+        # What a stage trims by design (findings past its verify batches; past limits.settle, TestSettle) leaves
+        # the run whole: only limits.agents and limits.output_tokens stop it.
+        frame = {"title": "T", "brief": "b", "seats": FRAME["seats"], "limits": {"verify_batch": 1, "verify_agents": 1}}
+        result = challenge.Challenge(_args(frame, mode="run"), runner=FakeRunner(), log=lambda line: None).run()
+        self.assertIn("verify: 1 findings beyond 1 batches were not verified", result["dropped"])
+        self.assertEqual((result["verdict"], result.get("halted")), ("holds-with-changes", None))
 
     def test_each_agent_is_reported_as_it_finishes_with_its_own_time(self):
         # Collected in the order they were sent, a quick agent queued behind a slow one was
@@ -638,6 +712,7 @@ class TestSettle(unittest.TestCase):
                            limits={"contest": 0, "settle": 1})
         self.assertEqual(len(self._searches()), 1)
         self.assertIn("settle: 1 findings beyond the first 1 were not checked against the files", result["dropped"])
+        self.assertNotEqual(result["verdict"], "incomplete", "a stage's own cap is no limit reached")
 
     def test_without_roots_no_agent_searches(self):
         result = self._run({"F1": ("SUSPECTED", "S2")}, {}, roots=[])
@@ -1121,18 +1196,43 @@ class TestUsageGate(unittest.TestCase):
 
 
 class TestCommand(unittest.TestCase):
-    def _main(self, folder, frame, result=None):
+    def _main(self, folder, frame, result=None, mode="stub", runner=None):
+        """``(exit code, stdout, stderr)`` of the command in *mode*; with *runner*, a run whose agents it answers
+        in place of the ``claude`` command."""
         subject = _write(folder, "design.txt", "The subject.")
         frame = _write(folder, "frame.json", json.dumps(frame))
         out = os.path.join(folder, "result.json")
+        argv = ["--subject", subject, "--frame", frame, "--out", out, "--mode", "run" if runner else mode]
         with mock.patch("sys.stdout", new_callable=io.StringIO) as stdout, \
                 mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
-            if result is None:
-                code = challenge.main(["--subject", subject, "--frame", frame, "--out", out, "--mode", "stub"])
+            if runner is not None:
+                with mock.patch.object(challenge, "ClaudeCli", return_value=runner):
+                    code = challenge.main(argv + ["--ignore-usage"])
+            elif result is None:
+                code = challenge.main(argv)
             else:
                 with mock.patch.object(challenge.Challenge, "run", return_value=result):
-                    code = challenge.main(["--subject", subject, "--frame", frame, "--out", out, "--mode", "stub"])
+                    code = challenge.main(argv)
         return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_a_firm_limit_reached_exits_as_incomplete_and_a_plan_past_one_is_warned_of_or_refused(self):
+        """Measured 2026-12-04: a run past `limits.output_tokens` printed `verdict: holds` and exited 0."""
+        with tempfile.TemporaryDirectory() as folder:
+            code, out, _ = self._main(folder, dict(FRAME, limits={"agents": 3}))  # the self-test refuses no plan
+            self.assertEqual(code, challenge.INCOMPLETE)
+            self.assertIn("verdict: incomplete (limits.agents = 3 was reached after 3 agents", out)
+            frame = {"title": "T", "brief": "b", "seats": FRAME["seats"], "limits": {"output_tokens": 50000}}
+            code, out, _ = self._main(folder, frame, runner=Prolix(30000))
+            self.assertEqual(code, challenge.INCOMPLETE)
+            self.assertIn("verdict: incomplete (limits.output_tokens = 50000 was reached after 2 agents", out)
+            past = dict(FRAME, limits={"agents": 12})
+            code, out, _ = self._main(folder, past, mode="plan")
+            self.assertEqual(code, 0)
+            self.assertIn("\nwarning: the plan needs 13 agents, more than limits.agents = 12", out)
+            runner = Prolix(30000)
+            code, _, err = self._main(folder, past, runner=runner)
+            self.assertEqual((code, runner.calls), (1, []))
+            self.assertIn("the plan needs 13 agents, more than limits.agents = 12", err)
 
     def test_the_exit_code_says_whether_the_run_finished(self):
         """A run that failed exited 0 with "verdict: None". Fixed: 2026-11-26"""

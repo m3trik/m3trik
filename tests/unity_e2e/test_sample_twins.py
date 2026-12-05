@@ -80,14 +80,14 @@ if {scripts!r} not in sys.path:
 import bpy
 import pythontk as ptk
 done = {{}}
-for name, path, out in {jobs!r}:
+for name, path, out, options in {jobs!r}:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     ptk.ShotStore.clear_active()
     spec = importlib.util.spec_from_file_location("unity_twin_" + name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     os.makedirs(out, exist_ok=True)
-    done[name] = list(module.build(out))
+    done[name] = list(module.build(out, **options))
 with open({artifact!r}, "w", encoding="utf-8") as fh:
     json.dump(done, fh)
 '''
@@ -139,9 +139,16 @@ def run_maya(twin, out_root: Path, mayapy: str) -> list:
 
 
 def run_blender(twin, out_root: Path, blender: str) -> list:
-    """*twin* built in one owned background Blender (blendertk's
-    ``BlenderConnection``: ``--background --factory-startup``), its preset
-    store this run's, never the user's.
+    """*twin* built in one owned background Blender (:func:`run_blenders`)."""
+    return run_blenders([twin], out_root, blender)[twin.NAME]
+
+
+def run_blenders(found, out_root: Path, blender: str, **options) -> dict:
+    """Every twin of *found* built in one owned background Blender
+    (blendertk's ``BlenderConnection``: ``--background --factory-startup``),
+    each in a new scene and into ``<out_root>/<NAME>``, its preset store this
+    run's, never the user's; ``{NAME: [file names]}``. *options* go to each
+    twin's ``build`` (the same-space test's ``glb=True``).
 
     Raises:
         RuntimeError: The run wrote no result (the message carries its log's tail).
@@ -154,7 +161,7 @@ def run_blender(twin, out_root: Path, blender: str) -> list:
         BLENDER_DRIVER.format(
             roots=[str(WORKSPACE / name) for name in BLENDER_CHECKOUTS],
             scripts=str(SCRIPTS),
-            jobs=[(twin.NAME, str(twin.PATH), str(out_root / twin.NAME))],
+            jobs=[(twin.NAME, str(twin.PATH), str(out_root / twin.NAME), options) for twin in found],
             artifact=str(artifact),
         ),
         encoding="utf-8",
@@ -167,8 +174,9 @@ def run_blender(twin, out_root: Path, blender: str) -> list:
     )
     if not artifact.is_file():
         tail = log.read_text(encoding="utf-8", errors="replace")[-4000:] if log.is_file() else ""
-        raise RuntimeError(f"Blender (exit {proc.returncode}) built no {twin.NAME}:\n{tail}")
-    return json.loads(artifact.read_text(encoding="utf-8"))[twin.NAME]
+        names = ", ".join(twin.NAME for twin in found)
+        raise RuntimeError(f"Blender (exit {proc.returncode}) built no {names}:\n{tail}")
+    return json.loads(artifact.read_text(encoding="utf-8"))
 
 
 #: Each producer: how it is found, how a twin runs in it, and what to install.

@@ -47,6 +47,7 @@ NODE_TYPES = {
     "normal_map": "ShaderNodeNormalMap",
     "bump": "ShaderNodeBump",
     "mix": "ShaderNodeMix",
+    "multiply": "ShaderNodeMix",
     "pass": "NodeReroute",
 }
 OUTPUTS = {"rgb": "Color", "a": "Alpha", "r": "Red", "g": "Green", "b": "Blue"}
@@ -54,7 +55,8 @@ INPUTS = {"separate": "Color", "invert": "Color", "normal_map": "Color", "bump":
 
 
 def load_image(node, files):
-    """The image a case's node names: loaded, tiled or stored in the file."""
+    """The image a case's node names: loaded, tiled or stored in the file,
+    and read as data (Non-Color) where the node says so."""
     name = node["file"]
     tiles = node.get("tiles") or ()
     if tiles:
@@ -66,6 +68,8 @@ def load_image(node, files):
         image.filepath = first.replace(str(tiles[0]), ptk.MaterialCorpus.TILE_TOKEN)
         return image
     image = bpy.data.images.load(files[name])
+    if node.get("data"):
+        image.colorspace_settings.name = "Non-Color"
     if node.get("packed"):
         image.pack()
         os.remove(files[name])  # stored in the scene alone: no file of its own on disk
@@ -99,8 +103,11 @@ def build(case, files):
             made[node["id"]] = (kind, made_node)
         else:
             made_node = tree.nodes.new(NODE_TYPES[kind])
-            if kind == "mix":
+            if kind in ("mix", "multiply"):
                 made_node.data_type = "RGBA"
+            if kind == "multiply":
+                made_node.blend_type = "MULTIPLY"
+                made_node.inputs["Factor"].default_value = 1.0
             made[node["id"]] = (kind, made_node)
     for src, output, dst, slot in case["links"]:
         src_kind, src_node = made[src]
@@ -109,11 +116,11 @@ def build(case, files):
             out_socket = src_node.outputs[OUTPUTS[output]]
         elif src_kind in ("normal_map", "bump"):
             out_socket = src_node.outputs["Normal"]
-        else:  # invert, mix, pass, group: the one enabled output
+        else:  # invert, mix, multiply, pass, group: the one enabled output
             out_socket = next(o for o in src_node.outputs if o.enabled)
         if dst_kind == "shader":
             in_socket = dst_node.inputs[PRINCIPLED[slot]]
-        elif dst_kind == "mix":
+        elif dst_kind in ("mix", "multiply"):
             in_socket = next(i for i in dst_node.inputs if i.enabled and i.name == slot.upper())
         elif dst_kind == "bump" and slot == "normal":  # the normal it perturbs
             in_socket = dst_node.inputs["Normal"]

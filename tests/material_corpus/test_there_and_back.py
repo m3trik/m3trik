@@ -586,8 +586,6 @@ class TestThereAndBack(unittest.TestCase):
         for name, reading in self.source.items():
             back = {m["channel"]: m for m in readings[name]["maps"]}
             for stated in reading["maps"]:
-                if (name, stated["channel"]) == ("tb_cutout", "opacity"):
-                    continue  # built, and not read back: the test below
                 refused = any(
                     line.startswith("WARNING") and f"{name}: {stated['channel']}:" in line for line in log
                 )
@@ -611,13 +609,18 @@ class TestThereAndBack(unittest.TestCase):
         self.assertEqual(sorted(shown(readings["tb_flat"]["props"])), sorted(GAME_VALUES))
         self.assertEqual([line for line in log if line.startswith("WARNING") and "tb_flat" in line], [])
 
-    @unittest.expectedFailure
     def test_a_stingray_cutout_reads_back_its_opacity(self):
-        """Open (the backlog's "A StingrayPBS that takes its opacity from the
-        color map's alpha reads as no opacity map"): the cutout is built, by
-        the color map's alpha, and the reading states no opacity of it."""
+        """The cutout is built by the color map's alpha (``use_opacity_map``
+        at 1, no link of its own), and its reading states it as the source's
+        does: the alpha of the image that is its color."""
         readings, _ = self._stingray()
-        self.assertIn("opacity", [m["channel"] for m in readings["tb_cutout"]["maps"]])
+        source = {m["channel"]: m for m in self.source["tb_cutout"]["maps"]}
+        back = {m["channel"]: m for m in readings["tb_cutout"]["maps"]}
+        self.assertIn("opacity", back)
+        self.assertEqual(back["opacity"].get("output"), "a")
+        self.assertEqual(back["opacity"].get("output"), source["opacity"].get("output"))
+        self.assertEqual(back["opacity"]["file"], back["baseColor"]["file"])
+        self.assertEqual(readings["tb_cutout"].get("unread") or [], [])
 
 
 if __name__ == "__main__":

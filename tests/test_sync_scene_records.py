@@ -214,26 +214,27 @@ class TestGeneratedTypes(unittest.TestCase):
     def test_every_glb_block_is_in_it(self):
         """Each block a GLB carries -- every record it carries as it stands
         (``RecordSpec.glb_verbatim``) and the handoff -- under its record's
-        key, at the record's version, the one the page reads, and every one in
-        ``BLOCKS``. Added: 2026-10-20"""
+        key, at the record's version, the one the page reads, with the release
+        that writes it (``RecordSpec.since``, named to a file of a past one),
+        and every one in ``BLOCKS``. Added: 2026-10-20"""
         records, handoff = s._records(), s._handoff()
         names = s._spec_names(records)
         text = s.render_records_js()
         blocks = [
-            (names[id(spec)], spec.key, spec.version)
+            (names[id(spec)], spec.key, spec.version, spec.since)
             for spec in records.glb_records()
         ]
-        blocks.append(("HANDOFF", handoff.KEY, handoff.VERSION))
-        for name, key, version in blocks:
+        blocks.append(("HANDOFF", handoff.KEY, handoff.VERSION, ""))
+        for name, key, version, since in blocks:
             with self.subTest(block=key):
                 self.assertIn(
                     f"export const {name} = Object.freeze({{ key: '{key}', "
-                    f"version: {version} }});",
+                    f"version: {version}, since: '{since}' }});",
                     text,
                 )
         self.assertIn(
             "export const BLOCKS = Object.freeze(["
-            + ", ".join(name for name, _key, _version in blocks)
+            + ", ".join(name for name, *_ in blocks)
             + "]);",
             text,
         )
@@ -273,6 +274,30 @@ class TestGeneratedTypes(unittest.TestCase):
         self.assertEqual(s.rendering_cs().parent, s.unity_reader("HandoffBlock").parent)
         self.assertIn("MapAbsence.g.cs", names)
         self.assertEqual(s.absence_cs().parent, s.unity_file("GltfSurfaces.cs").parent)
+        self.assertIn("UnitytkRecords.g.cs", names)
+        self.assertEqual(s.since_cs().parent, s.unity_settings().parent)
+
+    def test_unity_names_the_release_that_writes_each_record_it_reads(self):
+        """A past version's refusal names the release whose writer writes the
+        version Unity reads (rule 6 of the scene data design): each record
+        Unity reads that declares one (``RecordSpec.since``) answers it from
+        ``UnitytkRecords.Since``, and no other record does.
+        Added: 2026-12-05"""
+        text = s.render_since_cs()
+        unity = [
+            spec
+            for spec in s._records().deliverable()
+            if s.UNITY_READER in spec.consumers
+        ]
+        self.assertTrue(any(spec.since for spec in unity), "no record Unity reads names its release")
+        for spec in unity:
+            with self.subTest(record=spec.key):
+                line = f'case "{spec.key}": return "{spec.since}";'
+                if spec.since:
+                    self.assertIn(line, text)
+                else:
+                    self.assertNotIn(f'case "{spec.key}":', text)
+        self.assertIn("default: return null;", text)
 
     def test_the_csharp_record_types_are_current(self):
         targets = s.record_cs_targets()
@@ -567,6 +592,32 @@ class TestPublishedContract(unittest.TestCase):
         self.assertIn("**One frame.**", text)
         self.assertIn("**One transport.**", text)
         self.assertIn("**Extensions name their readers.**", text)
+
+    def test_the_format_reference_states_the_rule_and_each_fact_by_container(self):
+        """The scene data design's rule and its end-state table open the
+        reference: each fact in its standard's terms, each container in its own
+        native form, a USD column from the declarations. Added: 2026-12-05"""
+        text = s.render_format_md()
+        self.assertIn("\n## The rule\n", text)
+        self.assertIn("\n## Each fact, by container\n", text)
+        self.assertIn("| Fact | Our statement | FBX | GLB | USD |", text)
+        self.assertIn("UsdLightPass", text)
+        self.assertIn("metersPerUnit", text)
+        self.assertIn("light_readers.json", text)  # the readers measured, by name
+
+    def test_each_records_row_says_what_a_usd_carries_and_whether_it_is_in_the_frame(self):
+        """Every deliverable's row has its USD cell (``RecordSpec.usd``) and its
+        frame cell (``in_frame``; what departs, ``outside_frame``, until its
+        next version). Added: 2026-12-05"""
+        text = s.render_format_md()
+        self.assertIn("| Record | In the FBX | In the GLB | In the USD | Frame | Read by | Holds |", text)
+        for spec in s._records().deliverable():
+            with self.subTest(record=spec.key):
+                row = next(line for line in text.splitlines() if line.startswith(f"| [`{spec.key}`]"))
+                self.assertIn(f"| {spec.usd} |", row)
+                if spec.outside_frame:
+                    self.assertIn(spec.outside_frame, row)
+                    self.assertIn(f"v{spec.version + 1}", row)
 
     def test_the_format_reference_states_the_glb_media_transport(self):
         """Every file a record a GLB carries itself names rides that GLB as

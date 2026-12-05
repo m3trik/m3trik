@@ -50,8 +50,9 @@ from usage_gate import UsageGate, read_usage  # noqa: E402  (beside this file)
 #: (the frame check) and ``run`` the rest; a mode it does not know is refused, because anything
 #: that is not ``plan`` or ``stub`` would start real agents.
 MODES = ("plan", "frame", "stub", "run")
-#: The exit code of a run a usage limit stopped (``verdict: incomplete``): run the same command again
-#: once the window resets. 1 is a failed run, 2 argparse's refusal of the command line.
+#: The exit code of a run a usage limit or a firm limit (``limits.agents``, ``limits.output_tokens``) stopped
+#: (``verdict: incomplete``): run the same command again once the window resets, or with that limit raised.
+#: 1 is a failed run (or one whose plan is past a firm limit), 2 argparse's refusal of the command line.
 INCOMPLETE = 3
 #: The tools that read files. Each is permitted by a rule per folder opened to its agent, never by its
 #: name, which would permit it anywhere (``ClaudeCli.allowed``).
@@ -593,7 +594,7 @@ class Challenge:
             except ValueError:
                 self.cache = {}
         self.reused = 0
-        self.halted = None  # why no further agent starts (a usage limit)
+        self.halted = None  # why no further agent starts (a usage limit, or a firm limit reached)
         self.gate = gate  # a UsageGate: a stage starts only when it fits the usage windows
         critic, size = _critic_rules(), 0
         for path in self.evidence:  # the evidence's size in tokens, by its bytes: every reviewer told of it may read it
@@ -806,7 +807,7 @@ class Challenge:
                 planned("rivals", "the previous revision as a case", False)
             for r in self.rivals:
                 planned("rivals", r["name"], False)
-        if self.compares and self.scenarios:
+        if self.compares and (self.scenarios or L["adopt_scenarios"] > 0):  # adopted ones are walked too
             n = len(self.scenarios) + L["adopt_scenarios"]
             planned("walk", "%s scenarios" % n, False, n)
         votes = max(1, L["verify_votes"])
@@ -858,9 +859,26 @@ class Challenge:
             "agents_limit": L["agents"],
             "subject_tokens": tokens(self.subject.get("text")),
             "total_tokens_rough": sum(p["agents"] * cost(p) for p in plan),
+            # What they write, the part of the total limits.output_tokens holds a run to.
+            "output_tokens_rough": sum(p["agents"] * WRITES[p["kind"]] for p in plan),
+            "output_tokens_limit": L["output_tokens"],
             "on_senior_model": sum(p["agents"] for p in plan if p["kind"] == "senior"),
             "basis": "one headless session per agent: its prompt once per turn, each evidence file on the turns after it is read, its overhead and writing by kind (agent_tokens); what a web agent fetches is not counted",
         }
+
+    @staticmethod
+    def over_limits(estimate):
+        """Where *estimate* (``_estimate``) is past a firm limit, one line each: the agents it plans against
+        ``limits.agents``, what they write against ``limits.output_tokens``. A run that reaches either is
+        ``incomplete``, so a plan past one is warned of and a run of it does not start."""
+        over = []
+        if estimate["agents_planned"] > estimate["agents_limit"]:
+            over.append("the plan needs %s agents, more than limits.agents = %s"
+                        % (estimate["agents_planned"], estimate["agents_limit"]))
+        if estimate["output_tokens_rough"] > estimate["output_tokens_limit"]:
+            over.append("the plan's agents write about %s tokens, more than limits.output_tokens = %s"
+                        % (estimate["output_tokens_rough"], estimate["output_tokens_limit"]))
+        return over
 
     @property
     def settles(self):
@@ -903,11 +921,14 @@ class Challenge:
         live = []
         for i, (stage, label, head, tail, schema, opts) in enumerate(jobs):
             opts = opts or {}
+            # A firm limit reached stops the run as a usage limit does: no agent after it, the result incomplete.
+            if not self.halted and (self.spawned >= self.L["agents"] or self.usage["output_tokens"] >= self.L["output_tokens"]):
+                name = "agents" if self.spawned >= self.L["agents"] else "output_tokens"
+                self.halted = ("limits.%s = %s was reached after %s agents: raise it in the frame and run the same "
+                               "command again" % (name, self.L[name], self.spawned))
             if self.halted:
-                self.dropped.append("%s: %s (usage limit)" % (stage, label))
-                continue
-            if self.spawned >= self.L["agents"] or self.usage["output_tokens"] >= self.L["output_tokens"]:
-                self.dropped.append("%s: %s (limit reached)" % (stage, label))
+                self.dropped.append("%s: %s (%s)" % (stage, label, "usage limit" if self.halted.startswith("usage limit")
+                                                     else "limit reached"))
                 continue
             self.spawned += 1
             if self.mode == "stub":
@@ -1019,8 +1040,14 @@ class Challenge:
         if self.mode not in MODES:
             return {"error": 'mode must be %s, not "%s"' % (", ".join(MODES), self.mode)}
         plan, estimate = self.plan()
+        over = self.over_limits(estimate)
         if self.mode == "plan":
-            return {"mode": self.mode, "plan": plan, "estimate": estimate}
+            return {"mode": self.mode, "plan": plan, "estimate": estimate,
+                    "warnings": ["%s: a run of it does not start; raise the limit in the frame or trim the frame" % o
+                                 for o in over]}
+        if over and self.mode != "stub":  # it would stop at the limit, so it spends nothing (the self-test still runs)
+            return {"error": "no agent started: %s; raise the limit in the frame or trim the frame" % "; ".join(over),
+                    "plan": plan, "estimate": estimate}
 
         if self.gate and self.mode != "stub":
             self.gate.begin()
@@ -1394,8 +1421,9 @@ class Challenge:
             checks.append("the frame check found %s tilt(s) in this frame (frame.tilt): read them before the ranking" % len(tilts))
         if self.halted:
             verdict = "incomplete"
-            checks.insert(0, "a usage limit stopped the run (%s): run the same command again once it resets; every "
-                             "answer already given is reused" % self.halted)
+            checks.insert(0, "%s; every answer already given is reused" % (
+                "a usage limit stopped the run (%s): run the same command again once it resets" % self.halted
+                if self.halted.startswith("usage limit") else self.halted))
         before = next((t for t in totals if t["design"] == PREVIOUS), None) if self.previous else None
         revision = (self.compare_revisions(own["score"], before["score"], L["margin"])
                     if own and before and own["score"] is not None and before["score"] is not None else None)
@@ -1403,6 +1431,7 @@ class Challenge:
         return {
             "mode": self.mode,
             "verdict": verdict,
+            "halted": self.halted,
             "revision": revision,
             "checks": checks,
             "totals": sorted(totals, key=lambda t: -(t["score"] or 0)),
@@ -1433,8 +1462,8 @@ class Challenge:
 
 def main(argv=None):
     """The command: the result written to ``--out`` and a line said; returns the exit code, 0 for a
-    finished run (or a plan), 1 for a failed one (its error on standard error), ``INCOMPLETE`` for one a
-    usage limit stopped."""
+    finished run (or a plan), 1 for a failed one or one whose plan is past a firm limit (its error on
+    standard error), ``INCOMPLETE`` for one a usage limit or a firm limit stopped."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--subject", required=True, help="the document under test (.html, .md, .txt)")
     parser.add_argument("--frame", required=True, help="JSON: brief, criteria, seats, rivals, scenarios, ...")
@@ -1474,13 +1503,16 @@ def main(argv=None):
         est = result["estimate"]
         print("plan: %s agents (limit %s), about %s tokens; result: %s"
               % (est["agents_planned"], est["agents_limit"], est["total_tokens_rough"], out))
+        for warning in result.get("warnings") or []:
+            print("warning: %s" % warning)
     elif result.get("mode") == "frame":
         print("frame check: %s; %s agents, %s tokens written, $%s; result: %s"
               % ("stopped: %s" % result["halted"] if incomplete else "done", cost.get("agents"), cost.get("output_tokens"),
                  cost.get("usd"), out))
     else:
-        print("verdict: %s; %s defects, %s refuted; %s agents, %s tokens written, $%s; result: %s"
-              % (result.get("verdict"), len(result.get("defects") or []), result.get("refuted"), cost.get("agents"),
+        print("verdict: %s%s; %s defects, %s refuted; %s agents, %s tokens written, $%s; result: %s"
+              % (result.get("verdict"), " (%s)" % result["halted"] if result.get("halted") else "",
+                 len(result.get("defects") or []), result.get("refuted"), cost.get("agents"),
                  cost.get("output_tokens"), cost.get("usd"), out))
     return INCOMPLETE if incomplete else 0
 

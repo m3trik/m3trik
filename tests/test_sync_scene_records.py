@@ -568,6 +568,32 @@ class TestPublishedContract(unittest.TestCase):
         self.assertIn("**One transport.**", text)
         self.assertIn("**Extensions name their readers.**", text)
 
+    def test_the_format_reference_states_the_rule_and_each_fact_by_container(self):
+        """The scene data design's rule and its end-state table open the
+        reference: each fact in its standard's terms, each container in its own
+        native form, a USD column from the declarations. Added: 2026-12-05"""
+        text = s.render_format_md()
+        self.assertIn("\n## The rule\n", text)
+        self.assertIn("\n## Each fact, by container\n", text)
+        self.assertIn("| Fact | Our statement | FBX | GLB | USD |", text)
+        self.assertIn("UsdLightPass", text)
+        self.assertIn("metersPerUnit", text)
+        self.assertIn("light_readers.json", text)  # the readers measured, by name
+
+    def test_each_records_row_says_what_a_usd_carries_and_whether_it_is_in_the_frame(self):
+        """Every deliverable's row has its USD cell (``RecordSpec.usd``) and its
+        frame cell (``in_frame``; what departs, ``outside_frame``, until its
+        next version). Added: 2026-12-05"""
+        text = s.render_format_md()
+        self.assertIn("| Record | In the FBX | In the GLB | In the USD | Frame | Read by | Holds |", text)
+        for spec in s._records().deliverable():
+            with self.subTest(record=spec.key):
+                row = next(line for line in text.splitlines() if line.startswith(f"| [`{spec.key}`]"))
+                self.assertIn(f"| {spec.usd} |", row)
+                if spec.outside_frame:
+                    self.assertIn(spec.outside_frame, row)
+                    self.assertIn(f"v{spec.version + 1}", row)
+
     def test_the_format_reference_states_the_glb_media_transport(self):
         """Every file a record a GLB carries itself names rides that GLB as
         the bufferView of its name (``SceneRecords.GLB_MEDIA``): the reference

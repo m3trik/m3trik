@@ -35,10 +35,12 @@ records when measured 2026-09-18):
    by the declaration and ``tsc --checkJs`` holds them to its fields.
 
 5. **The deliverable format reference.**  ``DELIVERABLE_FORMAT.md`` beside
-   the declarations (:data:`FORMAT_MD`) is generated whole: every record a
-   deliverable carries -- its key and versions in each file, what it makes of
-   the scene there, and each declared shape's fields -- the reference an
-   outside reader is handed, which cannot drift from what the readers enforce.
+   the declarations (:data:`FORMAT_MD`) is generated whole: the rule, each
+   fact by container (FBX, GLB, USD; :func:`container_rows`), every record a
+   deliverable carries -- its key and versions in each file, what a USD
+   carries of it, whether it is in the frame, what it makes of the scene
+   there, and each declared shape's fields -- the reference an outside reader
+   is handed, which cannot drift from what the readers enforce.
 6. **The published contract.**  ``scene_records.schema.json`` beside it
    (:data:`SCHEMA_JSON`) is ``SceneRecords.json_schema()`` whole: every
    record's and block's shape, version and readers, the frame, the
@@ -1196,6 +1198,67 @@ def _assembly_md(text: str, clauses) -> list:
     return lines
 
 
+def _light_pass():
+    """``UsdLightPass`` from the same checkout as :func:`_records`."""
+    _records()  # puts the checkout on sys.path
+    from pythontk import UsdLightPass
+
+    return UsdLightPass
+
+
+def container_rows(records=None) -> list:
+    """The end state, fact by container: ``(fact, our statement, FBX, GLB,
+    USD)`` per fact a container states in its own native form, then the
+    records, whose USD cells are each record's own (``RecordSpec.usd``)."""
+    records = records or _records()
+    return [
+        (
+            "light",
+            "UsdLux's terms (`LightStatement`)",
+            "the native light the FBX exporter writes, which an FBX reader builds",
+            "none: each export names each light it leaves out",
+            f"UsdLux, written from the statement (`{_light_pass().__name__}`)",
+        ),
+        (
+            "materials",
+            "literal glTF (the `materials` record)",
+            "the record",
+            "the GLB's own materials",
+            records.MATERIALS.usd,
+        ),
+        (
+            "LODs",
+            "the `lods` record names the levels",
+            "an LOD group (`FbxLODGroup`)",
+            "`MSFT_lod`",
+            "the variant set `LOD`",
+        ),
+        (
+            "units, up axis",
+            "the frame",
+            "`UnitScaleFactor`, reconciled at import",
+            "glTF's own",
+            "`metersPerUnit` and `upAxis`, stated",
+        ),
+        (
+            "every other record",
+            "the record, in the frame from its next version",
+            "a `data_export` user property",
+            "a root `extras` key",
+            "its *In the USD* cell below",
+        ),
+    ]
+
+
+def frame_cell(spec) -> str:
+    """A record's *Frame* cell: in the frame, or the version that moves it in
+    and what departs until then (``RecordSpec.outside_frame``)."""
+    if spec.in_frame:
+        return "yes"
+    later = f"from v{spec.version + 1}"
+    return f"{later}; until then {spec.outside_frame}" if spec.outside_frame else later
+
+
 def render_format_md(records=None) -> str:
     """``DELIVERABLE_FORMAT.md`` (:data:`FORMAT_MD`): the data a deliverable
     carries, record by record -- its key and version in each file, what it
@@ -1207,12 +1270,53 @@ def render_format_md(records=None) -> str:
         "",
         f"<!-- {GENERATED} -->",
         "",
-        "Every FBX and GLB a scene exports states itself in-band: the scene's "
-        "records ride the file, and the file's `handoff` says how to read "
-        "them. Everything below is generated from the declarations every "
+        "Every FBX, GLB and USD a scene exports states each fact once, in the "
+        "terms of the open standard that states it whole; an FBX and a GLB "
+        "carry the scene's records too, and the file's `handoff` says how to "
+        "read them. Everything below is generated from the declarations every "
         "writer and reader is held to -- `pythontk.SceneRecords`, "
         "`HandoffRecord` and each record's declared shape -- so it cannot "
         "drift from what the readers enforce.",
+        "",
+        "## The rule",
+        "",
+        "- **One statement per fact,** in the terms of the open standard that "
+        "states it whole: glTF 2.0 for what a delivery carries, UsdLux for a "
+        "light (glTF's one light extension has no area light, exposure or "
+        "color temperature). Where no standard states a fact whole, one "
+        "record of ours, declared in pythontk.",
+        "- **Each container in its own native form:** written from the "
+        "statement where that form is the statement's own standard (UsdLux in "
+        "a USD, glTF materials in a GLB), by the host's own exporter where it "
+        "is another (an FBX light). Records of ours ride the FBX's user "
+        "properties and the GLB's root `extras`; a USD carries none.",
+        f"- **One frame.** A record whose version is in the frame (`x-in-frame` "
+        f"in the schema) states its values in {records.FRAME.text}. Any other "
+        "states its units in its assembly and what departs in its *Frame* "
+        "cell (`x-outside-frame`), and moves into the frame at its next "
+        "version. A statement in a standard's terms keeps that standard's "
+        "units (UsdLux: nits, stops, kelvin, degrees); a writer into a "
+        "container with units of its own (a USD stage's `metersPerUnit`) "
+        "converts at the writer.",
+        "- **One version a reader reads.** A record or block of another "
+        "version is refused, with a warning, and the file is re-exported; no "
+        "reader keeps a branch for an older shape.",
+        "",
+        "## Each fact, by container",
+        "",
+        "| Fact | Our statement | FBX | GLB | USD |",
+        "|---|---|---|---|---|",
+    ]
+    lines += [f"| {' | '.join(row)} |" for row in container_rows(records)]
+    lines += [
+        "",
+        "The table is the end state; until each host's exports are built to "
+        "it, a host's GLB may write its own lights, and a host's USD its "
+        "lights at its own conversion and a `data_export` prim nothing reads.",
+        "",
+        f"**A light in a USD.** {_light_pass().STAGE_UNITS}",
+        "",
+        "## The records",
         "",
         "- **One shape per block.** `version`, its fundamentals, and anything "
         "else under `extras`; a reader ignores an extra it does not know.",
@@ -1221,12 +1325,6 @@ def render_format_md(records=None) -> str:
         "holds the record itself -- the same version and shape, its names "
         "resolved in the GLB's own scene -- as an object in the root "
         "`extras`, under the same key.",
-        "- **One version a reader reads.** A record or block of another "
-        "version is refused, with a warning, and the file is re-exported; no "
-        "reader keeps a branch for an older shape.",
-        f"- **One frame.** A record whose version is in the frame (`x-in-frame` "
-        f"in the schema) states its values in {records.FRAME.text}; any other "
-        "states its units in its assembly.",
         f"- **One transport.** {records.TRANSPORT.text}.",
         f"- **One media transport.** {records.GLB_MEDIA.text}.",
         "- **Extensions name their readers.** A field only some readers use "
@@ -1236,8 +1334,8 @@ def render_format_md(records=None) -> str:
         "- **One published schema.** `scene_records.schema.json`, beside "
         "this file, states all of it as JSON Schema (draft 2020-12).",
         "",
-        "| Record | In the FBX | In the GLB | Read by | Holds |",
-        "|---|---|---|---|---|",
+        "| Record | In the FBX | In the GLB | In the USD | Frame | Read by | Holds |",
+        "|---|---|---|---|---|---|---|",
     ]
 
     def in_glb(spec) -> str:
@@ -1250,6 +1348,7 @@ def render_format_md(records=None) -> str:
         lines.append(
             f"| [`{spec.key}`](#{spec.key}) "
             f"| `data_export.{spec.key}` v{spec.version} | {in_glb(spec)} "
+            f"| {spec.usd} | {frame_cell(spec)} "
             f"| {', '.join(spec.consumers) or '--'} "
             f"| {spec.description.replace('|', '/')} |"
         )

@@ -24,7 +24,8 @@ not run. A turn that changed any file is also held to its report: the last messa
 closes with what is still open, or says nothing is (``REPORT_CLOSE``), and one that
 does not is asked for it once; after a critique the ask says to give that closing
 block again, since the note that ends a check is otherwise the last thing on screen
-and the report scrolls away above it. Gates and tests judge the files the hook can name: beside a write made through
+and the report scrolls away above it. How a turn closed, and in how many lines, is
+logged with each stop. Gates and tests judge the files the hook can name: beside a write made through
 the shell, a pass is partial, and the ask says so. A stop with background work in flight
 waits, so the turn that finishes the work gets the check; each task buys one wait,
 so one that lasts the session (a watch, a server) cannot silence the check.
@@ -143,9 +144,10 @@ MARKER_DAYS = 30
 REPORT_CLOSE = re.compile(r"^\W*(?:still open|nothing open)\b", re.IGNORECASE | re.MULTILINE)
 #: What a turn that changed files is asked when its last message does not close as one.
 REPORT_ASK = (
-    "The turn's last message does not close as a report: end the turn with one (the m3trik:report skill): one "
-    "screen, the outcome first, and last a `Still open` block (each line what it is and its next step, the "
-    "user's own moves first) or the one line `Nothing open`."
+    "The turn's last message does not close as a report. Load the m3trik:report skill if this session has not, "
+    "and end the turn with its report, scaled to the turn: the outcome first, and last a `Still open` block "
+    "(🔴 numbered `Needs you` lines for the user's own moves, then 🟡 `Not finished` lines, each "
+    "with its next step) or the one line `✅ **Nothing open.**` with its evidence."
 )
 #: What a check adds for a turn that did: its closing note is the last thing on screen.
 REPORT_AGAIN = (
@@ -369,8 +371,10 @@ def _prompts() -> list:
         notes.append(
             f"{total} prompt item(s) are open in .claude/PROMPTS.md: {counts['answer']} wait on the user's answer, "
             f"{counts['build']} to build, {counts['check']} to check. Follow them up per the /m3trik:prompts skill: "
-            "an item closes only with its evidence, a question is asked again until it is answered, and a turn "
-            "of work ends with its report (the m3trik:report skill), whose last block, Still open, lists each one left open."
+            "an item closes only with its evidence, and a question is asked again until it is answered. Every turn "
+            "that changes a file ends with a `Still open` block or the line `✅ **Nothing open.**` (the "
+            "m3trik:report skill: load it before closing a turn of real work): the Stop hook asks for a close that is "
+            "missing, which costs the turn one more reply."
         )
     if malformed:
         notes.append(
@@ -598,14 +602,24 @@ def _ask(
     )
 
 
+def _last(data: dict):
+    """The turn's last message, or ``None`` where the Stop input names none (an older Claude Code)."""
+    last = data.get("last_assistant_message")
+    return last.strip() if isinstance(last, str) and last.strip() else None
+
+
 def _reported(data: dict):
     """Whether the turn's last message closes as a report does (``REPORT_CLOSE``);
-    ``None`` where the Stop input names no last message (an older Claude Code), so
-    nothing is asked on a guess."""
-    last = data.get("last_assistant_message")
-    if not isinstance(last, str) or not last.strip():
-        return None
-    return bool(REPORT_CLOSE.search(last))
+    ``None`` where there is none to read, so nothing is asked on a guess."""
+    last = _last(data)
+    return None if last is None else bool(REPORT_CLOSE.search(last))
+
+
+def _ending(data: dict) -> dict:
+    """What the log keeps of how a turn closed: whether as a report, and in how many
+    lines (a report is held to one screen by its skill; the log is where that is measured)."""
+    last = _last(data)
+    return {"report": _reported(data), "report_lines": None if last is None else len(last.splitlines())}
 
 
 def _close(reported) -> str:
@@ -690,7 +704,7 @@ def stop(data: dict) -> None:
     if data.get("stop_hook_active"):
         # The critique pass ends here; whether it changed a file is what tells a
         # critique that found something from one that cost a turn for nothing.
-        _log({"event": "critique", "session": session, "changed": marker.is_file(), "report": _reported(data)})
+        _log({"event": "critique", "session": session, "changed": marker.is_file(), **_ending(data)})
         marker.unlink(missing_ok=True)
         return
     tasks = _tasks(data)
@@ -711,7 +725,7 @@ def stop(data: dict) -> None:
         if reported is False:  # a ledger, a setting, a file elsewhere: nothing to check, a turn to report
             _emit("Stop", "This turn changed files outside the repos. " + REPORT_ASK)
             _log({
-                "event": "stop", "session": session, "code": 0, "docs": 0, "shell": False, "lines": 0, "report": False,
+                "event": "stop", "session": session, "code": 0, "docs": 0, "shell": False, "lines": 0, **_ending(data),
                 "asked": True, "tests": "skipped", "gates": "skipped", "lint": 0, "seconds": round(time.monotonic() - started, 1),
             })
         return
@@ -721,7 +735,7 @@ def stop(data: dict) -> None:
     code = [rel for rel in files if not rel.lower().endswith(DOCS)]
     record = {
         "event": "stop", "session": session, "code": len(code), "docs": len(files) - len(code),
-        "shell": shell, "lines": sum(count for _, count in changes), "report": reported,
+        "shell": shell, "lines": sum(count for _, count in changes), **_ending(data),
     }
     if tasks:
         record["in_flight"] = [label for _, label in tasks]

@@ -153,7 +153,8 @@ class TestSessionStart(_HookCase):
         line = self.context("session-start", {})
         self.assertIn("3 prompt item(s) are open in .claude/PROMPTS.md", line)
         self.assertIn("1 wait on the user's answer, 2 to build, 0 to check", line)
-        self.assertIn("ends with its report (the m3trik:report skill)", line)
+        self.assertIn("Every turn that changes a file ends with a `Still open` block or the line `✅ **Nothing open.**`", line)
+        self.assertIn("the m3trik:report skill: load it before closing a turn of real work", line)
         self.assertIn("WARNING 1 PROMPTS.md heading(s) carry no state (line(s) 6)", line)
         self._backlog("# Backlog\n\n## 2026-11-27 | unitytk | S2 | ready | one\n")
         both = self.context("session-start", {})
@@ -613,11 +614,13 @@ class TestGates(_HookCase):
         self.doc()
         line = self.ended("Done: the guide is updated.")
         self.assertIn("This turn changed docs/guide.md", line)
-        self.assertIn("m3trik:report", line)
+        self.assertIn("Load the m3trik:report skill", line)  # a fresh session wrote its close from the ask alone
         self.assertIn("`Still open`", line)
+        self.assertIn("✅ **Nothing open.**", line, "the ask carries the marks: a session may never load the skill")
         self.assertNotIn("static gates", line, "gates that passed earn no word")
         entry = self.log()[-1]
         self.assertEqual((entry["asked"], entry["gates"], entry["report"]), (True, "passed", False))
+        self.assertEqual(entry["report_lines"], 1, "how long a turn's last message ran is what one screen is held to later")
 
     def test_a_turn_that_closes_as_a_report_is_asked_nothing(self):
         closings = (self.REPORT, "Renamed it.\n\n**Still open**\n- one", "Renamed it.\n\n✅ **Nothing open.** The tests pass.")
@@ -663,6 +666,7 @@ class TestGates(_HookCase):
         self.doc()
         self.assertEqual(self.stop(), "")
         self.assertIsNone(self.log()[-1]["report"])
+        self.assertIsNone(self.log()[-1]["report_lines"])
         self.edit(str(self.project / ".claude" / "PROMPTS.md"))
         self.assertEqual(self.stop(), "")
 
@@ -671,7 +675,7 @@ class TestGates(_HookCase):
         self.ended("All done.")
         self.ended(self.REPORT, stop_hook_active=True)
         entry = self.log()[-1]
-        self.assertEqual((entry["event"], entry["report"]), ("critique", True))
+        self.assertEqual((entry["event"], entry["report"], entry["report_lines"]), ("critique", True, 4))
 
 
 class TestStopping(unittest.TestCase):

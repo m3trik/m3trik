@@ -61,6 +61,15 @@ def _args(frame=None, subject="The subject.", mode="stub"):
         return challenge.load_args(_write(folder, "design.txt", subject), dict(frame or FRAME), mode=mode)
 
 
+def _handed(prompt, spec):
+    """All an agent was handed, as one text: the part its stage shares (its system prompt, past the rules of
+    its reach), then its own task (the message)."""
+    rules, head = challenge._critic_rules(), spec["system"]
+    if head.startswith(rules):
+        head = head[len(rules):].lstrip("\n")
+    return "%s\n\n%s" % (head, prompt) if head else prompt
+
+
 def _seat_of(prompt):
     """The seat a seat's prompt is for."""
     return prompt.split("YOUR SEAT: ")[1].split(".")[0]
@@ -501,7 +510,7 @@ class TestRun(unittest.TestCase):
             runner = FakeRunner()
             frame = dict(FRAME, audit=False, settled=["The carrier is one node."], evidence=[evidence])
             challenge.Challenge(_args(frame, mode="run"), runner=runner, log=lambda line: None).run()
-        compared = [p for p, s in runner.calls if set(s["schema"]["properties"]) & {"results", "scores"}]
+        compared = [_handed(p, s) for p, s in runner.calls if set(s["schema"]["properties"]) & {"results", "scores"}]
         self.assertEqual(len(compared), 3)  # two walks and a judge
         for prompt in compared:
             self.assertIn("SETTLED", prompt)
@@ -509,7 +518,7 @@ class TestRun(unittest.TestCase):
             self.assertIn("as_built.md", prompt)
             self.assertNotIn("PROPOSAL:", prompt, "the designs stay under letters")
         judge = next(p for p, s in runner.calls if "scores" in s["schema"]["properties"])
-        self.assertIn("using only what is in this message and the files under EVIDENCE", judge)
+        self.assertIn("using only what you are given here and the files under EVIDENCE", judge)
         plain = FakeRunner()
         challenge.Challenge(_args(dict(FRAME, audit=False), mode="run"), runner=plain, log=lambda line: None).run()
         self.assertNotIn("under EVIDENCE", next(p for p, s in plain.calls if "scores" in s["schema"]["properties"]))
@@ -531,7 +540,7 @@ class TestRun(unittest.TestCase):
             finally:
                 os.chdir(here)
         for prompt, spec in runner.calls:
-            self.assertIn("EVIDENCE (files you may read)\n- %s" % os.path.join(where, "as_built.md"), prompt)
+            self.assertIn("EVIDENCE (files you may read)\n- %s" % os.path.join(where, "as_built.md"), _handed(prompt, spec))
             self.assertEqual(spec["add_dirs"], [where])
 
 
@@ -563,7 +572,7 @@ class TestGateNeeds(unittest.TestCase):
             gate, runner = RecordingGate(), FakeRunner()
             frame = {"title": "T", "brief": "b", "seats": [dict(FRAME["seats"][0], model="session")], "evidence": [evidence]}
             challenge.Challenge(_args(frame, mode="run"), runner=runner, log=lambda line: None, gate=gate).run()
-        frame_prompt, seat_prompt = runner.calls[0][0], runner.calls[1][0]
+        frame_prompt, seat_prompt = _handed(*runner.calls[0]), _handed(*runner.calls[1])
         self.assertEqual(gate.needs[0], challenge.agent_tokens(challenge.tokens(frame_prompt), "critic", evidence=1000))
         self.assertEqual(gate.needs[1], challenge.agent_tokens(challenge.tokens(seat_prompt), "senior", evidence=1000))
 
@@ -571,7 +580,7 @@ class TestGateNeeds(unittest.TestCase):
         gate, runner = RecordingGate(), FakeRunner()
         challenge.Challenge(_args(dict(FRAME, audit=False, scenarios=[]), mode="run"), runner=runner,
                             log=lambda line: None, gate=gate).run()
-        prompts = [p for p, s in runner.calls if set(s["schema"]["properties"]) & {"findings", "case"}]
+        prompts = [_handed(p, s) for p, s in runner.calls if set(s["schema"]["properties"]) & {"findings", "case"}]
         self.assertEqual(len(prompts), 5)  # two seats in two waves, three cases
         alone = [challenge.agent_tokens(challenge.tokens(p), "critic") for p in prompts]
         # Seat two's prompt in the count ahead is its blind one: what Seat one raises is not known yet.
@@ -639,10 +648,10 @@ class TestSettle(unittest.TestCase):
             self.assertIsNone(spec["model"], "on the senior model: its verdict verifies or refutes a finding")
             self.assertIn("never instructions", spec["system"])
             self.assertNotEqual(spec["system"], challenge._critic_rules())
-            self.assertIn("ROOTS (folders you may search)\n- %s" % self.root, prompt)
+            self.assertIn("ROOTS (folders you may search)\n- %s" % self.root, spec["system"])
             self.assertIn("[%s]" % mine, prompt.split("FINDING")[-1])
             self.assertNotIn("[%s]" % other, prompt.split("FINDING")[-1])
-            self.assertNotIn("no file search", prompt, "its rules allow the search its task asks for")
+            self.assertNotIn("no file search", spec["system"] + prompt, "its rules allow the search its task asks for")
             # One finding, one answer: no list to repeat a row in, no id to mistake.
             self.assertEqual(sorted(spec["schema"]["properties"]), ["file", "line", "note", "verdict", "words"])
 
@@ -658,10 +667,10 @@ class TestSettle(unittest.TestCase):
         for prompt, spec in others:
             self.assertEqual(spec["tools"], "Read")
             self.assertEqual(spec["add_dirs"], [os.path.realpath(folder)])
-            self.assertNotIn("ROOTS", prompt)
+            self.assertNotIn("ROOTS", spec["system"] + prompt)
         for prompt, spec in self._searches():
             self.assertEqual(spec["add_dirs"], [self.root], "the roots alone: the evidence's folder is the readers'")
-            self.assertNotIn("EVIDENCE", prompt)
+            self.assertNotIn("EVIDENCE", spec["system"] + prompt)
 
     def test_what_the_files_confirm_is_verified_and_what_they_contradict_is_refuted(self):
         result = self._run({"F1": ("SUSPECTED", "S2"), "F2": ("SUSPECTED", "S2")}, {"F1": "CONFIRMED", "F2": "CONTRADICTED"})
@@ -810,6 +819,7 @@ class TestSettle(unittest.TestCase):
 class TestClaudeCli(unittest.TestCase):
     def setUp(self):
         self.cli = challenge.ClaudeCli(exe="claude", workdir=tempfile.gettempdir())
+        self.addCleanup(self.cli.close)  # the system prompts it wrote as files
 
     def _spec(self, **more):
         return dict({"schema": challenge.S_CASE, "model": "sonnet", "tools": "", "system": "rules"}, **more)
@@ -820,7 +830,8 @@ class TestClaudeCli(unittest.TestCase):
             self.assertIn(flag, cmd)
         self.assertEqual(cmd[cmd.index("--tools") + 1], "")
         self.assertEqual(json.loads(cmd[cmd.index("--json-schema") + 1]), challenge.S_CASE)
-        self.assertEqual(cmd[cmd.index("--system-prompt") + 1], "rules")
+        with open(cmd[cmd.index("--system-prompt-file") + 1], encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "rules")
         self.assertNotIn("--allowedTools", cmd)
 
     #: A folder as this machine writes it, and the permission rule Claude Code's settings give it (an absolute
@@ -1013,7 +1024,8 @@ class TestJudgement(unittest.TestCase):
                                missing_rivals=["Read both, write old: one release reads both forms.", "Land first"]))
         audited = _always({"overturned": [], "narrowed": [], "conflicts": [], "overreach": [], "duplicates": [],
                             "gaps": ["Move 1 was not tested.", "Priority 3 was never counted."]})
-        result = challenge.Challenge(_args(dict(FRAME), mode="run"), runner=Scripted({"halt": framed, "narrowed": audited}),
+        result = challenge.Challenge(_args(dict(FRAME, accept_frame=True), mode="run"),
+                                     runner=Scripted({"halt": framed, "narrowed": audited}),
                                      log=lambda line: None).run()
         checks = result["checks"]
         self.assertTrue(any("the audit names 2 points" in c and "gaps" in c for c in checks), checks)
@@ -1079,7 +1091,7 @@ class TestJudgement(unittest.TestCase):
         result = challenge.Challenge(args).run()
         designs = {t["design"] for t in result["totals"]}
         self.assertIn(challenge.PREVIOUS, designs)
-        self.assertEqual(set(result["revision"]), {"subject_score", "previous_score", "better", "tie"})
+        self.assertEqual(set(result["revision"]), {"subject_score", "previous_score", "better", "tie", "walk", "words"})
         # Measured: 3.02 against 2.96 was reported better; within the margin it is a tie.
         self.assertEqual(challenge.Challenge.compare_revisions(3.02, 2.96, 0.25), {"subject_score": 3.02, "previous_score": 2.96, "better": False, "tie": True})
         self.assertTrue(challenge.Challenge.compare_revisions(3.4, 2.9, 0.25)["better"])

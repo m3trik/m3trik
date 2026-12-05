@@ -431,19 +431,20 @@ def render_media_js(records) -> list:
     UV set a lightmap is read through (``LightmapRecord.UV_SET``)."""
     from dataclasses import asdict
 
-    fields = []
+    fields, types = [], []
     for name, value in asdict(records.GLB_MEDIA).items():
         if isinstance(value, (list, tuple)):
             value = f"Object.freeze([{', '.join(repr(v) for v in value)}])"
+            types.append(f"{_camel(name)}: ReadonlyArray<string>")
         else:
             value = repr(value)
+            types.append(f"{_camel(name)}: string")
         fields.append(f"{_camel(name)}: {value}")
     lines = ["/**"]
     lines += [f" * {line}" for line in _wrap(_plain(records.GLB_MEDIA.text) + ".")]
     lines += [
         " * The fields are SceneRecords.GLB_MEDIA's, camel-cased.",
-        " * @type {Readonly<{name: string, mimeType: string, scale: string, "
-        "hdrWeb: ReadonlyArray<string>, radiance: string}>}",
+        f" * @type {{Readonly<{{{', '.join(types)}}}>}}",
         " */",
         f"export const GLB_MEDIA = Object.freeze({{ {', '.join(fields)} }});",
     ]

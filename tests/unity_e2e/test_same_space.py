@@ -580,7 +580,11 @@ class TestTheViewerReadsTheSameSpace(_Checks):
                 gap = max(_gap(*flat), _gap(*reversed(flat)))
                 self.assertLessEqual(gap, PLACED, f"{label}: placed {gap} m off the DCC's quad")
                 lifts.append((label, max(c[1] for c in placed["corners"]), float(drawn[:, 1].max())))
-            off = [f"{label}: lifted {got} m for the DCC's {want} m" for label, got, want in lifts if abs(got - want) > PLACED]
+            # Within a tenth of the contract's lift, so a lift missing or ten times over shows.
+            import pythontk as ptk
+
+            lifted = ptk.ShadowRecord.GROUND_LIFT / 10
+            off = [f"{label}: lifted {got} m for the DCC's {want} m" for label, got, want in lifts if abs(got - want) > lifted]
             self.assertEqual(off, [], f"{name}: the page lifts a plane off the ground otherwise than the DCC")
         elif sample == "lightmaps":
             recipe = _recipe("lightmaps")

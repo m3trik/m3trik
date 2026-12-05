@@ -1,6 +1,6 @@
 ---
 name: prompts
-description: Keep every ask, plan and open question from the user's prompts in `.claude/PROMPTS.md` until it is answered or built and verified, follow each one up until it is, and write replies that give the big picture, explain each decision (a diagram where structure matters) and list what is still open. Use at the start of a turn whose prompt asks several things, approves or proposes a plan, or leaves a question open; before ending any turn that leaves something open; when the session-start hook reports open prompt items; and for `/m3trik:prompts` (review the ledger) or `/m3trik:prompts audit` (check the design files' plans against the code).
+description: Keep every ask, plan and open question from the user's prompts in `.claude/PROMPTS.md` until it is answered or built and verified, and follow each one up until it is (a reply's shape is the `report` skill's). Use at the start of a turn whose prompt asks several things, approves or proposes a plan, or leaves a question open; before ending any turn that leaves something open; when the session-start hook reports open prompt items; and for `/m3trik:prompts` (review the ledger) or `/m3trik:prompts audit` (check the design files' plans against the code).
 ---
 
 # Prompt handling
@@ -72,8 +72,9 @@ One entry per ask, plan or question that outlives the turn it came in:
 
 ## Follow up until answered
 
-- A reply that leaves anything open ends with a short **Still open** section: one line per open entry
-  this turn touched or that waits on the user, each with its next step and whose it is.
+- A reply that leaves anything open ends with the report's **Still open** block (`/m3trik:report`): one
+  line per open entry this turn touched or that waits on the user, each with its next step and whose
+  it is.
 - A question is put again until it is answered. Ask it briefly in the next reply. When work is
   blocked on it, ask it in an option dialog with the recommended option first. Record each re-ask
   under `Followed up:`.
@@ -84,30 +85,9 @@ One entry per ask, plan or question that outlives the turn it came in:
 
 ## Replies the user can follow
 
-- **The big picture first.** In two to four lines: what is being built and why, where it sits in the
-  pipeline, and what this turn changed in it.
-- **A decision gets its own section.**
-  - the problem;
-  - the options, in a table;
-  - the recommendation and why;
-  - what it costs;
-  - a diagram where structure matters: data flow, layers, before and after, or which tool owns what.
-
-  In a reply the diagram is plain text in a code block, so it reads in any terminal:
-
-  ```
-  sheet (CSV) ─► Shot Manifest (Maya, Blender) ─► FBX ─► Unity Manifest ─► the played task
-                 keys each look into its take             builds the triggers and effects
-  ```
-
-  A design too large for a reply goes in an artifact page, with its diagrams. The reply gives the
-  link and the decisions.
-- **Status in one place.**
-  - done, each item with its evidence;
-  - open, each with its next step and whose it is;
-  - decisions owed, numbered, each answerable in a word or two.
-- **Name the context.** Point to the design file and section, the backlog entry, the files touched.
-- Write in plain words, and spell out any shorthand the user has not seen.
+A reply's shape is the `report` skill's (`/m3trik:report`): the outcome first, how the thing works, each
+decision as a contrast, and last the **Still open** block that this ledger's open entries feed. Name
+the context there: the design file and section, the backlog entry.
 
 ## `/m3trik:prompts`
 

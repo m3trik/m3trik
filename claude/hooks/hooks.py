@@ -9,7 +9,9 @@
     hooks.py stop            Stop: after a turn that changed repo files, the gates a machine
                              can run (lint, the static gates, the affected tests), then one
                              critique pass for what is left; after a turn that changed only
-                             docs, their static gates alone, and a word only when one fails
+                             docs, their static gates alone, and a word only when one fails;
+                             a turn whose last message does not close as a report (the
+                             ``report`` skill) is asked for one
 
 Stop decides in steps, cheapest first. It lints the changed Python files for what is
 broken at any age, runs the static gates the change reaches (``affected_gates.py``: the
@@ -18,7 +20,11 @@ tests itself, inside ``--budget`` seconds, so a passing run costs the model noth
 failing one arrives with its output, in the turn that caused it. Only then does it ask
 for the critique, saying what the gates already settled. A turn that changed only
 documents gets their gates and no critique, and a word only when one fails or could
-not run. Gates and tests judge the files the hook can name: beside a write made through
+not run. A turn that changed any file is also held to its report: the last message
+closes with what is still open, or says nothing is (``REPORT_CLOSE``), and one that
+does not is asked for it once; after a critique the ask says to give that closing
+block again, since the note that ends a check is otherwise the last thing on screen
+and the report scrolls away above it. Gates and tests judge the files the hook can name: beside a write made through
 the shell, a pass is partial, and the ask says so. A stop with background work in flight
 waits, so the turn that finishes the work gets the check; each task buys one wait,
 so one that lasts the session (a watch, a server) cannot silence the check.
@@ -132,6 +138,20 @@ GATE_WAIT = 30
 GATE_TAIL = 45
 #: Days a marker may sit unread before a session start removes it: its session ended mid-turn.
 MARKER_DAYS = 30
+#: How a report closes (the ``report`` skill): a line that starts with its ``Still open``
+#: heading, or with ``Nothing open``. The words inside a sentence close nothing.
+REPORT_CLOSE = re.compile(r"^\W*(?:still open|nothing open)\b", re.IGNORECASE | re.MULTILINE)
+#: What a turn that changed files is asked when its last message does not close as one.
+REPORT_ASK = (
+    "The turn's last message does not close as a report: end the turn with one (the m3trik:report skill): one "
+    "screen, the outcome first, and last a `Still open` block (each line what it is and its next step, the "
+    "user's own moves first) or the one line `Nothing open`."
+)
+#: What a check adds for a turn that did: its closing note is the last thing on screen.
+REPORT_AGAIN = (
+    "The message that ends this check is the last the user reads: after one line for what the check found or "
+    "changed, give the report's `Still open` block again, updated."
+)
 
 
 def _input() -> dict:
@@ -349,8 +369,8 @@ def _prompts() -> list:
         notes.append(
             f"{total} prompt item(s) are open in .claude/PROMPTS.md: {counts['answer']} wait on the user's answer, "
             f"{counts['build']} to build, {counts['check']} to check. Follow them up per the /m3trik:prompts skill: "
-            "an item closes only with its evidence, a question is asked again until it is answered, and a reply "
-            "that leaves one open ends with Still open."
+            "an item closes only with its evidence, a question is asked again until it is answered, and a turn "
+            "of work ends with its report (the m3trik:report skill), whose last block, Still open, lists each one left open."
         )
     if malformed:
         notes.append(
@@ -578,6 +598,23 @@ def _ask(
     )
 
 
+def _reported(data: dict):
+    """Whether the turn's last message closes as a report does (``REPORT_CLOSE``);
+    ``None`` where the Stop input names no last message (an older Claude Code), so
+    nothing is asked on a guess."""
+    last = data.get("last_assistant_message")
+    if not isinstance(last, str) or not last.strip():
+        return None
+    return bool(REPORT_CLOSE.search(last))
+
+
+def _close(reported) -> str:
+    """What an ask adds about the turn's last message: nothing where it is unknown."""
+    if reported is None:
+        return ""
+    return " " + (REPORT_AGAIN if reported else REPORT_ASK)
+
+
 def _inside(path: str, root: Path):
     """*path* relative to *root* (``/``-separated), or ``None`` outside it: the
     path as the model spelled it (``C:/x``, ``c:\\x``) compared normalized, a
@@ -639,9 +676,10 @@ def _waits(session: str, marker: Path, tasks: list) -> bool:
 def stop(data: dict) -> None:
     """After a turn that changed repo files: lint them, run their affected tests
     (never a full suite here: CODE_STANDARD section 9), then ask for one critique
-    pass that names them and says what the gates settled. Nothing when the turn is
-    already that pass, changed nothing, changed only documents, ``.claude/`` or
-    files outside the project, or waits on a background task for the first time (its
+    pass that names them and says what the gates settled, and how the turn is to
+    close (:func:`_close`). Nothing when the turn is already that pass, changed
+    nothing, changed only documents, ``.claude/`` or files outside the project and
+    closed as a report, or waits on a background task for the first time (its
     marker is kept for the turn that finishes the work: a gate run then would judge
     work in progress). A task still in flight at a later stop is nothing a turn waits
     on, so one that lasts the session (a watch, a server) costs one wait, never the
@@ -652,7 +690,7 @@ def stop(data: dict) -> None:
     if data.get("stop_hook_active"):
         # The critique pass ends here; whether it changed a file is what tells a
         # critique that found something from one that cost a turn for nothing.
-        _log({"event": "critique", "session": session, "changed": marker.is_file()})
+        _log({"event": "critique", "session": session, "changed": marker.is_file(), "report": _reported(data)})
         marker.unlink(missing_ok=True)
         return
     tasks = _tasks(data)
@@ -668,7 +706,14 @@ def stop(data: dict) -> None:
         if rel and not rel.startswith(".claude/") and rel not in files:
             files.append(rel)
     shell = SHELL in lines
+    reported = _reported(data)
     if not files and not shell:
+        if reported is False:  # a ledger, a setting, a file elsewhere: nothing to check, a turn to report
+            _emit("Stop", "This turn changed files outside the repos. " + REPORT_ASK)
+            _log({
+                "event": "stop", "session": session, "code": 0, "docs": 0, "shell": False, "lines": 0, "report": False,
+                "asked": True, "tests": "skipped", "gates": "skipped", "lint": 0, "seconds": round(time.monotonic() - started, 1),
+            })
         return
 
     shown, more = files[:SHOWN], len(files) - SHOWN
@@ -676,7 +721,7 @@ def stop(data: dict) -> None:
     code = [rel for rel in files if not rel.lower().endswith(DOCS)]
     record = {
         "event": "stop", "session": session, "code": len(code), "docs": len(files) - len(code),
-        "shell": shell, "lines": sum(count for _, count in changes),
+        "shell": shell, "lines": sum(count for _, count in changes), "report": reported,
     }
     if tasks:
         record["in_flight"] = [label for _, label in tasks]
@@ -693,9 +738,12 @@ def stop(data: dict) -> None:
     if not code and not shell:
         # Documents: their gates are their whole check, and only a failing one earns a word.
         gates, gate_detail = _gates(workspace, files, left() - 2)
-        asked = gates in ("failed", "timeout", "error")  # a gate nobody ran is no pass
-        if asked:
-            _emit("Stop", _ask(listed, target, shell_note, "docs", "", [], gates, gate_detail, critique=False))
+        failed = gates in ("failed", "timeout", "error")  # a gate nobody ran is no pass
+        asked = failed or reported is False
+        if failed:
+            _emit("Stop", _ask(listed, target, shell_note, "docs", "", [], gates, gate_detail, critique=False) + _close(reported))
+        elif asked:
+            _emit("Stop", f"This turn changed {listed}. {REPORT_ASK}")
         _log(dict(record, asked=asked, tests="docs", gates=gates, lint=0, seconds=round(time.monotonic() - started, 1)))
         return
 
@@ -705,7 +753,7 @@ def stop(data: dict) -> None:
     if shell and tests == "passed":
         tests = "partial"  # the shell changed files nobody can name: a pass vouches for the named ones only
 
-    _emit("Stop", _ask(listed, target, shell_note, tests, detail, lint, gates, gate_detail))
+    _emit("Stop", _ask(listed, target, shell_note, tests, detail, lint, gates, gate_detail) + _close(reported))
     _log(dict(record, asked=True, tests=tests, gates=gates, lint=len(lint), seconds=round(time.monotonic() - started, 1)))
 
 

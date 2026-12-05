@@ -153,6 +153,7 @@ class TestSessionStart(_HookCase):
         line = self.context("session-start", {})
         self.assertIn("3 prompt item(s) are open in .claude/PROMPTS.md", line)
         self.assertIn("1 wait on the user's answer, 2 to build, 0 to check", line)
+        self.assertIn("ends with its report (the m3trik:report skill)", line)
         self.assertIn("WARNING 1 PROMPTS.md heading(s) carry no state (line(s) 6)", line)
         self._backlog("# Backlog\n\n## 2026-11-27 | unitytk | S2 | ready | one\n")
         both = self.context("session-start", {})
@@ -598,6 +599,79 @@ class TestGates(_HookCase):
         line = self.stop()
         self.assertNotIn("static gates", line)
         self.assertEqual(self.log()[-1]["gates"], "none")
+
+    # -- the turn's report (the report skill) -------------------------------------
+    REPORT = "Built the reader.\n\n## Still open\n- Needs you: the name of the folder: say which.\n"
+
+    def ended(self, last: str, budget: int = 30, **more) -> str:
+        """Stop, the turn's last message being *last*."""
+        return self.context("stop", dict({"session_id": "s1", "last_assistant_message": last}, **more), "--budget", str(budget))
+
+    def test_a_turn_that_ends_without_a_report_is_asked_for_one(self):
+        # Four in ten turns of work ended on a note with nothing said of what stayed open.
+        self.gate_selector()
+        self.doc()
+        line = self.ended("Done: the guide is updated.")
+        self.assertIn("This turn changed docs/guide.md", line)
+        self.assertIn("m3trik:report", line)
+        self.assertIn("`Still open`", line)
+        self.assertNotIn("static gates", line, "gates that passed earn no word")
+        entry = self.log()[-1]
+        self.assertEqual((entry["asked"], entry["gates"], entry["report"]), (True, "passed", False))
+
+    def test_a_turn_that_closes_as_a_report_is_asked_nothing(self):
+        closings = (self.REPORT, "Renamed it.\n\n**Still open**\n- one", "Renamed it.\n\n✅ **Nothing open.** The tests pass.")
+        for last in closings:
+            with self.subTest(last=last):
+                self.gate_selector()
+                self.doc()
+                self.assertEqual(self.ended(last), "")
+                self.assertIs(self.log()[-1]["report"], True)
+
+    def test_words_inside_a_sentence_close_nothing(self):
+        self.gate_selector()
+        self.doc()
+        self.assertIn("m3trik:report", self.ended("The naming question is still open, and nothing open-ended was left."))
+
+    def test_a_turn_that_changed_only_ledgers_or_files_elsewhere_is_asked_too(self):
+        self.edit(str(self.project / ".claude" / "PROMPTS.md"))
+        self.edit(str(Path(self._tmp.name) / "elsewhere" / "settings.json"))
+        line = self.ended("Logged it.")
+        self.assertIn("m3trik:report", line)
+        self.assertNotIn("PROMPTS", line, "a ledger is not named as a change to check")
+        self.assertIs(self.log()[-1]["report"], False)
+        self.edit(str(self.project / ".claude" / "PROMPTS.md"))
+        self.assertEqual(self.ended(self.REPORT), "")
+
+    def test_a_code_turn_is_asked_to_close_with_what_is_open_after_its_check(self):
+        # The check's one-line note ended the turn, the report scrolled away above it.
+        self.selector(run='print("=== affected tests: all passed ===")')
+        self.code()
+        line = self.ended(self.REPORT)
+        self.assertIn("do not rerun", line)
+        self.assertIn("`Still open` block again", line)
+        self.assertNotIn("does not close as a report", line)
+        self.assertIs(self.log()[-1]["report"], True)
+        self.code()
+        line = self.ended("All done.")
+        self.assertIn("does not close as a report", line)
+        self.assertIn("m3trik:report", line)
+
+    def test_a_stop_that_names_no_last_message_is_asked_as_before(self):
+        # An older Claude Code hands Stop no last message: nothing is asked on a guess.
+        self.gate_selector()
+        self.doc()
+        self.assertEqual(self.stop(), "")
+        self.assertIsNone(self.log()[-1]["report"])
+        self.edit(str(self.project / ".claude" / "PROMPTS.md"))
+        self.assertEqual(self.stop(), "")
+
+    def test_the_pass_a_check_asked_for_logs_how_the_turn_closed(self):
+        self.code()
+        self.ended("All done.")
+        self.ended(self.REPORT, stop_hook_active=True)
+        entry = self.log()[-1]
+        self.assertEqual((entry["event"], entry["report"]), ("critique", True))
 
 
 class TestStopping(unittest.TestCase):

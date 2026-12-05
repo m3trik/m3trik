@@ -73,11 +73,11 @@ One entry per ask, plan or question that outlives the turn it came in:
 ## Follow up until answered
 
 - A reply that leaves anything open ends with the report's **Still open** block (`/m3trik:report`): one
-  line per open entry this turn touched or that waits on the user, each with its next step and whose
-  it is.
-- A question is put again until it is answered. Ask it briefly in the next reply. When work is
-  blocked on it, ask it in an option dialog with the recommended option first. Record each re-ask
-  under `Followed up:`.
+  line per open entry this turn touched, each with its next step and whose it is. A question is
+  never one of those lines.
+- A question is put again until it is answered, in an option dialog with the recommended option
+  first: in the turn it comes up, and again in the next turn that touches its entry. Record each
+  re-ask under `Followed up:`.
 - A question never gates unbuilt work without saying so: "phase 1 waits on decision 2" is written in
   the reply and in the entry.
 - An answer is recorded where it belongs (the design file, the backlog entry), and its entry moves on

@@ -86,6 +86,10 @@ class TestHooksJson(unittest.TestCase):
 
 
 class TestSessionStart(_HookCase):
+    @property
+    def rule(self) -> str:
+        return _load().REPORT_NOTE
+
     def _backlog(self, text: str):
         (self.project / ".claude" / "BACKLOG.md").write_text(textwrap.dedent(text), encoding="utf-8")
 
@@ -134,10 +138,11 @@ class TestSessionStart(_HookCase):
         self.hook("session-start", {})
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ["live.txt", "log.jsonl"])
 
-    def test_no_backlog_or_no_entry_costs_no_context(self):
-        self.assertEqual(self.hook("session-start", {}), {})
+    def test_no_backlog_or_no_entry_costs_only_the_reports_rule(self):
+        # The rule rode the prompt ledger's note: a ledger with nothing open took it away.
+        self.assertEqual(self.context("session-start", {}), self.rule)
         self._backlog("# Backlog\n\nNothing open.\n")
-        self.assertEqual(self.hook("session-start", {}), {})
+        self.assertEqual(self.context("session-start", {}), self.rule)
 
     def test_open_prompt_items_are_counted_beside_the_backlog(self):
         """The /m3trik:prompts ledger's open asks, by state, in the same context:
@@ -153,6 +158,7 @@ class TestSessionStart(_HookCase):
         line = self.context("session-start", {})
         self.assertIn("3 prompt item(s) are open in .claude/PROMPTS.md", line)
         self.assertIn("1 wait on the user's answer, 2 to build, 0 to check", line)
+        self.assertTrue(line.endswith(self.rule), "the report's rule closes the note, whatever the ledgers hold")
         self.assertIn("Every turn that changes a file ends with a `Still open` block or the line `✅ **Nothing open.**`", line)
         self.assertIn("the m3trik:report skill: load it before closing a turn of real work", line)
         self.assertIn("A question for the user goes in an option dialog during the turn, never in the report", line)
@@ -297,7 +303,12 @@ class TestCritique(_HookCase):
                 timeout=60,
             )
             with self.subTest(event=event):
-                self.assertEqual((done.returncode, done.stdout), (0, b""))
+                self.assertEqual(done.returncode, 0)
+                if event == "session-start":  # read as no input: the session still gets the report's rule
+                    said = json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"]
+                    self.assertEqual(said, _load().REPORT_NOTE)
+                else:
+                    self.assertEqual(done.stdout, b"")
         self.assertFalse((self.data / "critique" / "nosession.txt").exists(), "no event, no mark")
 
 
@@ -622,8 +633,12 @@ class TestGates(_HookCase):
         self.assertIn("Load the m3trik:report skill", line)  # a fresh session wrote its close from the ask alone
         self.assertIn("`Still open`", line)
         self.assertIn("✅ **Nothing open.**", line, "the ask carries the marks: a session may never load the skill")
+        self.assertIn("`(a look: ...)`", line, "the kinds too: the pass this ask starts is never checked")
+        self.assertIn("option dialog", line)
+        self.assertNotIn("block again", line, "there is no block to give again")
         self.assertNotIn("static gates", line, "gates that passed earn no word")
         entry = self.log()[-1]
+        self.assertIs(entry["critique"], False, "documents: a report was asked for, no critique")
         self.assertEqual((entry["asked"], entry["gates"], entry["report"]), (True, "passed", False))
         self.assertEqual(entry["report_lines"], 1, "how long a turn's last message ran is what one screen is held to later")
 
@@ -693,11 +708,36 @@ class TestGates(_HookCase):
         self.selector(run='print("=== affected tests: all passed ===")')
         self.code()
         line = self.ended(self.PARKED)
-        self.assertIn("`Still open` block again", line)
-        self.assertIn("option dialog", line)
-        self.assertLess(line.index("option dialog"), len(line))
+        self.assertLess(line.index("option dialog"), line.index("`Still open` block again"), "ask first, then the block")
+        self.assertIs(self.log()[-1]["critique"], True)
         self.code()
         self.assertNotIn("option dialog", self.ended(self.REPORT), "a look is no question")
+        self.code()
+        line = self.ended("All done.\n\n🔴 **1 · Needs you** (a word): the folder's name.")
+        self.assertIn("does not close as a report", line)
+        self.assertNotIn("block again", line, "a turn with no close is asked for one, not for one again")
+
+    def test_a_failing_docs_gate_says_how_the_turn_is_to_close(self):
+        self.gate_selector(self.FAILING_GATE)
+        self.doc()
+        line = self.ended(self.REPORT)
+        self.assertIn("static gates FAILED", line)
+        self.assertIn("`Still open` block again", line)
+        self.gate_selector(self.FAILING_GATE)
+        self.doc()
+        line = self.ended("Fixed the link.")
+        self.assertIn("does not close as a report", line)
+        self.assertNotIn("block again", line)
+
+    def test_a_turn_that_saved_only_a_memory_note_is_asked_nothing(self):
+        # An answer that saves a note is no turn of work: the skill says so, and the hook asked anyway.
+        note = Path(self._tmp.name) / ".claude" / "projects" / "o--some-project" / "memory" / "feedback_x.md"
+        self.edit(str(note))
+        self.assertEqual(self.ended("You are right: noted."), "")
+        self.assertFalse(self.marker().exists(), "the marker is spent")
+        self.edit(str(note))
+        self.edit(str(self.project / ".claude" / "PROMPTS.md"))
+        self.assertIn("a ledger or files outside the project", self.ended("Logged it."))
 
     def test_a_stop_that_names_no_last_message_is_asked_as_before(self):
         # An older Claude Code hands Stop no last message: nothing is asked on a guess.
@@ -715,6 +755,52 @@ class TestGates(_HookCase):
         self.ended(self.REPORT, stop_hook_active=True)
         entry = self.log()[-1]
         self.assertEqual((entry["event"], entry["report"], entry["report_lines"]), ("critique", True, 4))
+
+
+class TestReportWords(unittest.TestCase):
+    """What closes a report, and what a line may put to the user, read from the words alone."""
+
+    def setUp(self):
+        self.hooks = _load()
+
+    def closes(self, last: str):
+        return self.hooks._reported({"last_assistant_message": last})
+
+    def parked(self, last: str):
+        return self.hooks._parked({"last_assistant_message": last})
+
+    def test_a_close_is_its_own_line_however_it_is_marked(self):
+        closes = (
+            "## Still open", "**Still open**", "_Still open_", "### 3. Still open", "Still open:",
+            "✅ **Nothing open.** The tests pass.", "__Nothing open.__", "Nothing open, as measured.",
+        )
+        for last in closes:
+            with self.subTest(last=last):
+                self.assertIs(self.closes("Did it.\n\n" + last), True)
+
+    def test_a_sentence_that_begins_with_the_words_closes_nothing(self):
+        sentences = (
+            "Nothing open-ended about this design was left.", "Still open source licensing is unclear.",
+            "The question is still open.", "Still opening the scene takes a minute.",
+        )
+        for last in sentences:
+            with self.subTest(last=last):
+                self.assertIs(self.closes("Did it.\n\n" + last), False)
+
+    def test_a_kind_is_read_from_the_brackets_that_follow_the_words(self):
+        mark = "🔴 **1 · Needs you** "
+        self.assertEqual(self.parked(mark + "(a look: a minute in Maya): the rig: open the scene."), 0)
+        self.assertEqual(self.parked(mark + "(a word): should I take (a step) first?"), 1, "a kind named later is no kind")
+        self.assertEqual(self.parked("Needs you to confirm the name."), 1)
+        self.assertEqual(self.parked(mark + "(a word): one\n" + mark.replace("1", "2") + "(a step: sign in): two"), 1)
+        self.assertEqual(self.parked("Nothing here needs you."), 0, "the words inside a sentence are no line")
+
+    def test_a_long_run_of_lines_with_no_words_is_read_in_no_time(self):
+        # Each line's search ran on through every line after it: 1,000 ruled lines took four seconds.
+        ruled = "\n".join(["─" * 80] * 20000) + "\n## Still open\n"
+        began = time.monotonic()
+        self.assertIs(self.hooks._ending({"last_assistant_message": ruled})["report"], True)
+        self.assertLess(time.monotonic() - began, 2)
 
 
 class TestStopping(unittest.TestCase):

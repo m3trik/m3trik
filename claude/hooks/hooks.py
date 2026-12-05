@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The workspace plugin's hooks: one stdlib script for every event it answers.
 
-    hooks.py session-start   SessionStart: the backlog, graded in one line of context, and the prompt ledger's open items
-                             (and the ledgers' own history, one local commit)
+    hooks.py session-start   SessionStart: the backlog, graded in one line of context, the prompt
+                             ledger's open items and the rule for a turn's report (and the
+                             ledgers' own history, one local commit)
     hooks.py guard           PreToolUse: a command that would end, attach to or type into an
                              application a person may have open is put to that person
     hooks.py edit            PostToolUse (async): note a file the turn changed
@@ -20,14 +21,19 @@ tests itself, inside ``--budget`` seconds, so a passing run costs the model noth
 failing one arrives with its output, in the turn that caused it. Only then does it ask
 for the critique, saying what the gates already settled. A turn that changed only
 documents gets their gates and no critique, and a word only when one fails or could
-not run. A turn that changed any file is also held to its report: the last message
-closes with what is still open, or says nothing is (``REPORT_CLOSE``), and one that
-does not is asked for it once; after a critique the ask says to give that closing
-block again, since the note that ends a check is otherwise the last thing on screen
-and the report scrolls away above it. A report may put to the user only what an option
-dialog cannot carry: a ``Needs you`` line that names no such kind (``NEEDS_KIND``) is a
-question parked, and the turn is asked to put it in a dialog. How a turn closed, in how
-many lines, and how many questions it parked, is logged with each stop. Gates and tests judge the files the hook can name: beside a write made through
+not run. A turn that changed any file but a memory note is also held to its report: the
+last message closes with what is still open, or says nothing is (``REPORT_CLOSE``), and
+one that does not is asked for it once; after a critique the ask says to give that
+closing block again, since the note that ends a check is otherwise the last thing on
+screen and the report scrolls away above it. A report may put to the user only what an
+option dialog cannot carry: a ``Needs you`` line that names no such kind (``NEEDS_KIND``)
+is a question parked, and the turn is asked to put it in a dialog. How a turn closed, in
+how many lines, how many questions it parked, and whether a critique was asked, is
+logged with each stop. Prior art weighed for the report: a Claude Code output style is
+always loaded, but it shapes every reply (a direct answer too) and nothing checks it; a
+skill holds the shape, and this hook is its check.
+
+Gates and tests judge the files the hook can name: beside a write made through
 the shell, a pass is partial, and the ask says so. A stop with background work in flight
 waits, so the turn that finishes the work gets the check; each task buys one wait,
 so one that lasts the session (a watch, a server) cannot silence the check.
@@ -141,22 +147,45 @@ GATE_WAIT = 30
 GATE_TAIL = 45
 #: Days a marker may sit unread before a session start removes it: its session ended mid-turn.
 MARKER_DAYS = 30
+#: What may stand before a line's words: its marks (``#``, ``*``, ``_``, an emoji) and a
+#: number. Never a newline: a search that ran on through the lines after it took seconds
+#: on a long ruled block.
+_LEAD = r"^(?:[^\w\n]|_)*(?:\d+(?:[^\w\n]|_)+)?"
 #: How a report closes (the ``report`` skill): a line that starts with its ``Still open``
-#: heading, or with ``Nothing open``. The words inside a sentence close nothing.
-REPORT_CLOSE = re.compile(r"^\W*(?:still open|nothing open)\b", re.IGNORECASE | re.MULTILINE)
-#: What a turn that changed files is asked when its last message does not close as one.
+#: heading, or with ``Nothing open``, and goes on with nothing but punctuation. The words
+#: inside a sentence close nothing, nor does one that begins with them ("Still open source").
+REPORT_CLOSE = re.compile(
+    _LEAD + r"(?:still open|nothing open)(?=[^\S\n]*(?:[^\w\s-]|_|$))", re.IGNORECASE | re.MULTILINE
+)
+#: The kinds a ``Needs you`` line may be: what an option dialog cannot carry (a look at a
+#: thing, a step only the user takes), or what one already asked and got no answer to.
+NEEDS_KIND = r"(?:a look|a step|asked)\b"
+#: A line of the report that puts something to the user: ``Needs you`` after its mark and
+#: number, and (group ``kind``) the brackets that follow the words, where they name a kind.
+NEEDS = re.compile(
+    _LEAD + r"needs you\b(?P<kind>(?:[^\w\n]|_)*\(" + NEEDS_KIND + r")?", re.IGNORECASE | re.MULTILINE
+)
+#: The agent's own memory notes: a turn that saved only these answered, it did no work.
+MEMORY = re.compile(r"[\\/]\.claude[\\/]projects[\\/][^\\/]+[\\/]memory[\\/]", re.IGNORECASE)
+#: What a turn that changed files is asked when its last message does not close as one. It
+#: names the kinds too: the pass it starts is the turn's last, and nothing checks it.
 REPORT_ASK = (
     "The turn's last message does not close as a report. Load the m3trik:report skill if this session has not, "
-    "and end the turn with its report, scaled to the turn: the outcome first, and last a `Still open` block "
-    "(🔴 numbered `Needs you` lines for the user's own moves, then 🟡 `Not finished` lines, each "
-    "with its next step) or the one line `✅ **Nothing open.**` with its evidence."
+    "and end the turn with its report, scaled to the turn: the outcome first, and last a `Still open` block or the "
+    "one line `✅ **Nothing open.**` with its evidence. In the block: a question the user can answer is asked in an "
+    "option dialog first, never written as a line; 🔴 numbered `Needs you` lines only for what a dialog cannot carry, "
+    "the kind in brackets (`(a look: ...)`, `(a step: ...)`, `(asked, no answer)`); then 🟡 `Not finished` lines; "
+    "each line with its next step."
 )
-#: A line of the report that puts something to the user: ``Needs you``, after its mark and number.
-NEEDS = re.compile(r"^\W*(?:\d+\W+)?needs you\b.*$", re.IGNORECASE | re.MULTILINE)
-#: The kinds such a line may be, named in its brackets: what an option dialog cannot carry
-#: (a look at a thing, a step only the user takes), or what one already asked and got no answer to.
-NEEDS_KIND = re.compile(r"\((?:a look|a step|asked)\b", re.IGNORECASE)
-#: What a turn is asked when its report parks a question in a line. ``{count}`` and ``{s}``.
+#: What every session is told at its start: the rule by its trigger, so a turn closes
+#: right the first time and the ask below costs it no extra reply.
+REPORT_NOTE = (
+    "Every turn that changes a file ends with a `Still open` block or the line `✅ **Nothing open.**` (the "
+    "m3trik:report skill: load it before closing a turn of real work): the Stop hook asks for a close that is "
+    "missing, which costs the turn one more reply. A question for the user goes in an option dialog during the "
+    "turn, never in the report."
+)
+#: What a turn is asked when its report parks a question in a line. ``{count}``, ``{s}``, ``{z}``.
 NEEDS_ASK = (
     "{count} `Needs you` line{s} in the last message name{z} no kind. A question the user can answer is never a line "
     "of the report: ask it now in an option dialog (AskUserQuestion: the recommended option first, what it shows in "
@@ -242,14 +271,15 @@ def _checkpoint(folder: Path) -> None:
 
 
 def session_start(data: dict, today: datetime.date = None) -> None:
-    """The backlog's line (:func:`_grade`) and the prompt ledger's
-    (:func:`_prompts`) as one context, then the ledgers' history where the
-    folder keeps one (:func:`_checkpoint`): the line is written out before git
-    is asked anything, so a slow or stuck commit never costs the session it."""
+    """The backlog's line (:func:`_grade`), the prompt ledger's
+    (:func:`_prompts`) and the report's rule (``REPORT_NOTE``, said in every
+    project: a turn is held to it whether or not a ledger exists) as one
+    context, then the ledgers' history where the folder keeps one
+    (:func:`_checkpoint`): the line is written out before git is asked
+    anything, so a slow or stuck commit never costs the session it."""
     try:
-        notes = _grade(today or datetime.date.today()) + _prompts()
-        if notes:
-            _emit("SessionStart", " ".join(notes))
+        notes = _grade(today or datetime.date.today()) + _prompts() + [REPORT_NOTE]
+        _emit("SessionStart", " ".join(notes))
     finally:
         sys.stdout.flush()
         _sweep()
@@ -386,11 +416,7 @@ def _prompts() -> list:
         notes.append(
             f"{total} prompt item(s) are open in .claude/PROMPTS.md: {counts['answer']} wait on the user's answer, "
             f"{counts['build']} to build, {counts['check']} to check. Follow them up per the /m3trik:prompts skill: "
-            "an item closes only with its evidence, and a question is asked again until it is answered. Every turn "
-            "that changes a file ends with a `Still open` block or the line `✅ **Nothing open.**` (the "
-            "m3trik:report skill: load it before closing a turn of real work): the Stop hook asks for a close that is "
-            "missing, which costs the turn one more reply. A question for the user goes in an option dialog during "
-            "the turn, never in the report."
+            "an item closes only with its evidence, and a question is asked again until it is answered."
         )
     if malformed:
         notes.append(
@@ -637,7 +663,7 @@ def _parked(data: dict):
     last = _last(data)
     if last is None:
         return None
-    return sum(1 for line in NEEDS.findall(last) if not NEEDS_KIND.search(line))
+    return sum(1 for found in NEEDS.finditer(last) if not found.group("kind"))
 
 
 def _owed(data: dict) -> str:
@@ -665,8 +691,8 @@ def _close(data: dict) -> str:
     if _last(data) is None:
         return ""
     owed = _owed(data)
-    if owed == REPORT_ASK:
-        return " " + owed
+    if _reported(data) is False:
+        return " " + owed  # no close to give again: the ask for one says the rest
     return " " + " ".join(part for part in (owed, REPORT_AGAIN) if part)
 
 
@@ -751,8 +777,10 @@ def stop(data: dict) -> None:
     tasks = _tasks(data)
     if _waits(session, marker, tasks) or not marker.is_file():
         return
-    lines = marker.read_text(encoding="utf-8").splitlines()
+    lines = [line for line in marker.read_text(encoding="utf-8").splitlines() if line and not MEMORY.search(line)]
     marker.unlink(missing_ok=True)
+    if not lines:
+        return  # only memory notes: a turn that answered and remembered, not a turn of work
 
     workspace = _project()
     files = []
@@ -764,10 +792,11 @@ def stop(data: dict) -> None:
     owed = _owed(data)
     if not files and not shell:
         if owed:  # a ledger, a setting, a file elsewhere: nothing to check, a turn to report
-            _emit("Stop", "This turn changed files outside the repos. " + owed)
+            _emit("Stop", "This turn changed a ledger or files outside the project. " + owed)
             _log({
                 "event": "stop", "session": session, "code": 0, "docs": 0, "shell": False, "lines": 0, **_ending(data),
-                "asked": True, "tests": "skipped", "gates": "skipped", "lint": 0, "seconds": round(time.monotonic() - started, 1),
+                "asked": True, "critique": False, "tests": "skipped", "gates": "skipped", "lint": 0,
+                "seconds": round(time.monotonic() - started, 1),
             })
         return
 
@@ -777,6 +806,8 @@ def stop(data: dict) -> None:
     record = {
         "event": "stop", "session": session, "code": len(code), "docs": len(files) - len(code),
         "shell": shell, "lines": sum(count for _, count in changes), **_ending(data),
+        # Whether this stop asks for a critique: what the pass after it ("critique") is read against.
+        "critique": bool(code or shell),
     }
     if tasks:
         record["in_flight"] = [label for _, label in tasks]

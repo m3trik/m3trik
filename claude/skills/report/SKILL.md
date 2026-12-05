@@ -38,7 +38,8 @@ With nothing open, the block is the one line `✅ **Nothing open.**` and its evi
   large for that goes on an artifact page; the report gives the link and the decisions. A chat pane
   folds nothing (it drops HTML), so detail is linked or left out, never tucked below.
 - **Scaled to the turn.** A one-file fix is two lines: what changed, and the closing line. A
-  section, the track or a picture appears only when it has something to say.
+  section, the track or a picture appears only when it has something to say. A direct answer needs
+  no report, a note saved to memory along the way included.
 - **A line earns its place** when the reader would do, decide or understand something differently
   for it.
   - Kept: what they will notice or trip on. A changed default, a moved or renamed public name, a new

@@ -278,6 +278,36 @@ class Glb:
         p = self.points(index, below)
         return p.min(axis=0), p.max(axis=0)
 
+    def surfaces(self, name: str) -> list:
+        """The node *name*'s own faces as the file cuts them: ``[(material,
+        corners)]``, a primitive each, *material* its glTF material and
+        *corners* ``(n, 3, 6)`` its triangles' world points (meters, +Y up)
+        and normals, each triangle from its least corner (winding kept) and
+        the triangles sorted -- so two files holding the same faces cut alike
+        agree whatever order they store them in, and differ where a face is
+        cut along its other diagonal."""
+        import numpy as np
+
+        index = self.index(name)
+        world = self.world(index)
+        turn = np.linalg.inv(world[:3, :3]).T
+        found = []
+        for primitive in self.gltf["meshes"][self.nodes[index]["mesh"]]["primitives"]:
+            attributes = primitive["attributes"]
+            local = np.asarray(self.reader.accessor(attributes["POSITION"]), float)
+            points = (np.c_[local, np.ones(len(local))] @ world)[:, :3]
+            normals = np.asarray(self.reader.accessor(attributes["NORMAL"]), float) @ turn
+            normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+            cut = np.asarray(self.reader.accessor(primitive["indices"]), int).reshape(-1, 3)
+            triangles = []
+            for corners in np.c_[points, normals][cut]:
+                key = [tuple(np.round(c[:3], 5)) for c in corners]
+                triangles.append(np.roll(corners, -key.index(min(key)), axis=0))
+            triangles.sort(key=lambda t: tuple(np.round(t[:, :3], 5).ravel()))
+            material = primitive.get("material")
+            found.append((self.gltf["materials"][material] if material is not None else None, np.asarray(triangles)))
+        return sorted(found, key=lambda item: json.dumps(item[0], sort_keys=True))
+
 
 #: The fields of each shadow plane that are lengths, in meters.
 SHADOW_LENGTHS = ("ground", "radius", "height", "fade_height", "source_ramp", "source_size")
@@ -632,6 +662,26 @@ class TestTheViewerReadsTheSameSpace(_Checks):
         self.assertEqual(found["errors"], [], found)
         self.assertEqual(console, [], f"the page logged errors on {glb.name}")
         return found
+
+
+# ----------------------------------------------------------------- the scene
+class TestTheZUpSceneIsTheRecipeTurnedUpright(_Checks):
+    """The Z-up Lightmaps delivery is the recipe's own scene turned upright:
+    each object's faces where the recipe puts them, cut along the same
+    diagonals, with the same normals, wearing the recipe's materials. The
+    probe's highlight copies are drawn from the faces as cut (a face cut
+    along its other diagonal moved a copy by a texel), so only then do the
+    two deliveries agree texel for texel. Added: 2026-12-05"""
+
+    def test_MayaLightmapsZUp_is_the_recipe_turned_upright(self):
+        recipe = _recipe("lightmaps")
+        want, got = (Glb(Deliveries.get(name)["glb"]) for name in ("MayaLightmaps", "MayaLightmapsZUp"))
+        for node in ["Floor"] + [box for box, *_rest in recipe.BOXES]:
+            wanted, found = want.surfaces(node), got.surfaces(node)
+            self.assertEqual([m for m, _c in found], [m for m, _c in wanted], f"{node}: the recipe's materials")
+            self.assertEqual([c.shape for _m, c in found], [c.shape for _m, c in wanted], f"{node}: the recipe's triangles")
+            for (_m, corners), (_w, expected) in zip(found, wanted):
+                self.near(corners, expected, f"{node}: each face where the recipe puts it, cut along the same diagonal")
 
 
 def _test_for(check_class, name: str):

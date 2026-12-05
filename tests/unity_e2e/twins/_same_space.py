@@ -10,12 +10,13 @@ starts with ``_``), never a twin.
   differs from the sample's in its unit alone. The rigs keep the unit they
   were made in (``ShadowRig.rig_unit``) and the probe the unit it was
   committed in, and every record the export writes states meters.
-- :func:`maya_z_up` builds the Lightmaps scene in a Z-up scene from its
-  recipe's terms, each Y-up point turned upright (``(x, y, z)`` is
-  ``(x, -z, y)``), as a person working Z up would make it: its bake
-  committed, its probe at the recipe's point. Maya's Shadow Rig refuses a
-  Z-up scene (``ShadowRig.create``), so the ShadowPlane scene has no Z-up
-  delivery.
+- :func:`maya_z_up` builds the Lightmaps scene in a Z-up scene as the recipe
+  builds it, turned upright (``(x, y, z)`` is ``(x, -z, y)``): each object
+  made as the recipe makes it and its turn frozen, so its faces are the
+  recipe's, cut along the same diagonals, wearing the recipe's materials;
+  its bake committed, its probe at the recipe's point. Maya's Shadow Rig
+  refuses a Z-up scene (``ShadowRig.create``), so the ShadowPlane scene has
+  no Z-up delivery.
 
 The same-space test asks each for its GLB beside the FBX (``output_format:
 fbx_glb``); a twin delivers the FBX the recipe's export writes.
@@ -23,6 +24,16 @@ fbx_glb``); a twin delivers the FBX the recipe's export writes.
 
 #: The FBX writer's unit names, by meters per unit (``cmds.currentUnit``).
 MAYA_UNITS = {0.01: "cm", 1.0: "m"}
+
+#: The Lightmaps recipe's materials as its ``build`` makes them, ``{name:
+#: (base color, specular roughness, metalness)}``: restated for the Z-up
+#: scene, and held to the recipe's delivery by ``test_same_space.py``
+#: (``TestTheZUpSceneIsTheRecipeTurnedUpright``).
+LIGHTMAPS_MATERIALS = {
+    "Floor_MAT": ((0.6, 0.6, 0.6), 0.8, 0.0),
+    "Box_MAT": ((0.8, 0.45, 0.25), 0.5, 0.0),
+    "Metal_MAT": ((0.9, 0.9, 0.92), 0.25, 1.0),
+}
 
 
 def maya(recipe, out_dir: str, unit: float = 1.0, glb: bool = False) -> list:
@@ -74,8 +85,7 @@ def maya_z_up(recipe, out_dir: str) -> list:
     project = os.path.join(out_dir, "_project")
     mtk.EnvUtils.create_workspace(project, rules={"sourceImages": "sourceimages", "scene": "scenes"})
     mtk.EnvUtils.set_current_workspace(project)
-    shader = cmds.shadingNode("standardSurface", asShader=True, name="Prop_MAT")
-    objects = _lightmaps(recipe, project, shader)
+    objects = _lightmaps(recipe, project)
     exporter = mtk.SceneExporter(log_level="WARNING")
     exporter.confirm = lambda question: False
     if not exporter.perform_export(
@@ -95,10 +105,23 @@ def _upright(x: float, y: float, z: float) -> tuple:
     return (x, -z, y)
 
 
-def _lightmaps(recipe, project: str, shader: str) -> list:
-    """The Lightmaps scene, Z up: its floor and boxes baked, its probe
-    committed at the recipe's point and its lamp over the floor. Returns the
-    recipe's export set (the lamp is not in it)."""
+def _turned_upright(node: str) -> str:
+    """*node*, made as the recipe makes it (Y up, about the origin), turned
+    upright (:func:`_upright`) and the turn frozen into its points: its faces
+    and their vertex order -- the diagonal each is cut along -- are the
+    recipe's."""
+    import maya.cmds as cmds
+
+    cmds.xform(node, rotation=(90.0, 0.0, 0.0))
+    cmds.makeIdentity(node, apply=True, rotate=True)
+    return node
+
+
+def _lightmaps(recipe, project: str) -> list:
+    """The Lightmaps scene, Z up: the recipe's floor and boxes and materials
+    turned upright, baked, its probe committed at the recipe's point and its
+    lamp over the floor. Returns the recipe's export set (the lamp is not in
+    it)."""
     import os
 
     import maya.cmds as cmds
@@ -108,16 +131,27 @@ def _lightmaps(recipe, project: str, shader: str) -> list:
     os.makedirs(folder, exist_ok=True)
     maps = {n: recipe.write_exr(os.path.join(folder, n), p) for n, p in recipe.lightmap_pixels().items()}
     probe = recipe.write_exr(os.path.join(folder, recipe.PROBE), recipe.probe_pixels())
-    floor = cmds.polyPlane(
-        name="Floor", width=recipe.FLOOR, height=recipe.FLOOR, subdivisionsX=1, subdivisionsY=1, axis=(0, 0, 1)
-    )[0]
+    materials = {}
+    for name, (base, roughness, metalness) in LIGHTMAPS_MATERIALS.items():
+        materials[name] = cmds.shadingNode("standardSurface", asShader=True, name=name)
+        cmds.setAttr(materials[name] + ".baseColor", *base, type="double3")
+        cmds.setAttr(materials[name] + ".specularRoughness", roughness)
+        cmds.setAttr(materials[name] + ".metalness", metalness)
+    # The recipe's primitives on the axis it builds them on (polyCube's and
+    # polyPlane's Y, whatever the scene's up axis), turned upright.
+    floor = _turned_upright(
+        cmds.polyPlane(
+            name="Floor", width=recipe.FLOOR, height=recipe.FLOOR, subdivisionsX=1, subdivisionsY=1, axis=(0, 1, 0)
+        )[0]
+    )
+    mtk.MatUtils.assign_mat([floor], materials["Floor_MAT"])
     boxes = []
-    for name, size, (x, z), _material in recipe.BOXES:
-        box = cmds.polyCube(name=name, width=size, height=size, depth=size)[0]
+    for name, size, (x, z), material in recipe.BOXES:
+        box = _turned_upright(cmds.polyCube(name=name, width=size, height=size, depth=size, axis=(0, 1, 0))[0])
         cmds.move(*_upright(x, size / 2.0, z), box)
+        mtk.MatUtils.assign_mat([box], materials[material])
         boxes.append(box)
     objects = [floor] + boxes
-    mtk.MatUtils.assign_mat(objects, shader)
     cmds.delete(objects, constructionHistory=True)
     mtk.UvUtils.create_lightmap_uvs(objects, freeze_history=True, quiet=True)
     shape = cmds.pointLight(intensity=recipe.LAMP_INTENSITY, rgb=recipe.LAMP_COLOR)

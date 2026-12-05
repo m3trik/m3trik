@@ -19,7 +19,9 @@ driving a scalar input is taken from its red (``outColorR``). A ``bump2d``
 takes one value: the image's gray, which a file node gives as its alpha
 where that is derived from luminance, as Maya sets it when a person maps a
 bump; the normal it perturbs is its ``normalCamera``, fed by the normal map's
-own ``bump2d``.
+own ``bump2d``. A ``multiply`` is a ``multiplyDivide``; one component into it
+feeds each component of its input, as the toolkit's engine wires a packed
+occlusion. An image read as data is a file node in ``Raw``.
 """
 
 import ast
@@ -62,6 +64,9 @@ def file_node(node, files):
         cmds.setAttr(made + ".uvTilingMode", 3)  # UDIM (Mari)
         name = name.replace(ptk.MaterialCorpus.TILE_TOKEN, str(tiles[0]))
     cmds.setAttr(made + ".fileTextureName", files[name], type="string")
+    if node.get("data"):
+        cmds.setAttr(made + ".ignoreColorSpaceFileRules", True)
+        cmds.setAttr(made + ".colorSpace", "Raw", type="string")
     return made
 
 
@@ -85,6 +90,8 @@ def build(case, files):
             made[node["id"]] = (kind, bump)
         elif kind == "mix":
             made[node["id"]] = (kind, cmds.shadingNode("blendColors", asUtility=True))
+        elif kind == "multiply":
+            made[node["id"]] = (kind, cmds.shadingNode("multiplyDivide", asUtility=True))
         elif kind == "pass":
             made[node["id"]] = (kind, cmds.shadingNode("gammaCorrect", asUtility=True))
         else:
@@ -106,6 +113,8 @@ def build(case, files):
             plug = "outNormal"
         elif src_kind == "pass":
             plug = "outValueX" if scalar else "outValue"
+        elif src_kind == "multiply":
+            plug = "outputX" if scalar else "output"
         else:  # mix
             plug = "outputR" if scalar else "output"
         source = f"{src_node}.{plug}"
@@ -127,6 +136,13 @@ def build(case, files):
             cmds.connectAttr(f"{src_node}.outAlpha", dst_node + ".bumpValue", force=True)
         elif dst_kind == "mix":
             cmds.connectAttr(source, f"{dst_node}.color{1 if slot == 'a' else 2}", force=True)
+        elif dst_kind == "multiply":
+            target = f"{dst_node}.input{1 if slot == 'a' else 2}"
+            if plug in COMPONENT.values():
+                for axis in "XYZ":
+                    cmds.connectAttr(source, target + axis, force=True)
+            else:
+                cmds.connectAttr(source, target, force=True)
         elif dst_kind == "pass":
             cmds.connectAttr(source, dst_node + ".value", force=True)
     return shader

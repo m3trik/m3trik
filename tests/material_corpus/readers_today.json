@@ -90,6 +90,16 @@
    "mayatk pull script (USD)": "reads",
    "mayatk pull script (USD), its reading": "reads"
   },
+  "occlusion_into_base_color": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
+  },
   "one_image_two_channels": {
    "blendertk MatManifest (delivery, push)": "reads",
    "blendertk MatManifest.wire, read back": "reads",
@@ -119,6 +129,16 @@
    "mayatk pull script (FBX), its reading": "reads; names a file not on disk: baseColor",
    "mayatk pull script (USD)": "nothing; missing: baseColor",
    "mayatk pull script (USD), its reading": "reads; names a file not on disk: baseColor"
+  },
+  "packed_occlusion": {
+   "blendertk MatManifest (delivery, push)": "reads",
+   "blendertk MatManifest.wire, read back": "reads",
+   "blendertk MayaBridge (push)": "reads",
+   "delivery statement": "reads",
+   "mayatk pull script (FBX)": "reads",
+   "mayatk pull script (FBX), its reading": "reads",
+   "mayatk pull script (USD)": "reads",
+   "mayatk pull script (USD), its reading": "reads"
   },
   "through_a_pass": {
    "blendertk MatManifest (delivery, push)": "reads",
@@ -232,6 +252,16 @@
    "mayatk MatManifest (delivery, push)": "reads",
    "mayatk MatManifest.wire, read back": "reads"
   },
+  "occlusion_into_base_color": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  },
   "one_image_two_channels": {
    "blendertk pull script (FBX)": "reads",
    "blendertk pull script (FBX), its reading": "reads",
@@ -243,6 +273,16 @@
    "mayatk MatManifest.wire, read back": "reads"
   },
   "packed_by_channel": {
+   "blendertk pull script (FBX)": "reads",
+   "blendertk pull script (FBX), its reading": "reads",
+   "blendertk pull script (USD)": "reads",
+   "blendertk pull script (USD), its reading": "reads",
+   "delivery statement": "reads",
+   "mayatk BlenderBridge (push)": "reads",
+   "mayatk MatManifest (delivery, push)": "reads",
+   "mayatk MatManifest.wire, read back": "reads"
+  },
+  "packed_occlusion": {
    "blendertk pull script (FBX)": "reads",
    "blendertk pull script (FBX), its reading": "reads",
    "blendertk pull script (USD)": "reads",

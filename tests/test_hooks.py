@@ -666,13 +666,15 @@ class TestGates(_HookCase):
         self.edit(str(self.project / ".claude" / "PROMPTS.md"))
         self.assertEqual(self.ended(self.REPORT), "")
 
-    def test_a_code_turn_is_asked_to_close_with_what_is_open_after_its_check(self):
-        # The check's one-line note ended the turn, the report scrolled away above it.
+    def test_a_check_after_a_report_asks_for_one_line_and_the_block_only_where_it_changed(self):
+        # USER: "Still open section is repeated twice": a check that changed nothing gave the same block again.
         self.selector(run='print("=== affected tests: all passed ===")')
         self.code()
         line = self.ended(self.REPORT)
         self.assertIn("do not rerun", line)
-        self.assertIn("`Still open` block again", line)
+        self.assertIn("one line", line)
+        self.assertIn("only if the check changed it", line)
+        self.assertIn("never repeat", line)
         self.assertNotIn("does not close as a report", line)
         self.assertIs(self.log()[-1]["report"], True)
         self.code()
@@ -709,6 +711,7 @@ class TestGates(_HookCase):
         self.code()
         line = self.ended(self.PARKED)
         self.assertLess(line.index("option dialog"), line.index("`Still open` block again"), "ask first, then the block")
+        self.assertNotIn("never repeat", line, "the answer changes the block, so it is given again")
         self.assertIs(self.log()[-1]["critique"], True)
         self.code()
         self.assertNotIn("option dialog", self.ended(self.REPORT), "a look is no question")
@@ -722,7 +725,7 @@ class TestGates(_HookCase):
         self.doc()
         line = self.ended(self.REPORT)
         self.assertIn("static gates FAILED", line)
-        self.assertIn("`Still open` block again", line)
+        self.assertIn("only if the check changed it", line)
         self.gate_selector(self.FAILING_GATE)
         self.doc()
         line = self.ended("Fixed the link.")

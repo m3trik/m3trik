@@ -23,9 +23,9 @@ for the critique, saying what the gates already settled. A turn that changed onl
 documents gets their gates and no critique, and a word only when one fails or could
 not run. A turn that changed any file but a memory note is also held to its report: the
 last message closes with what is still open, or says nothing is (``REPORT_CLOSE``), and
-one that does not is asked for it once; after a critique the ask says to give that
-closing block again, since the note that ends a check is otherwise the last thing on
-screen and the report scrolls away above it. A report may put to the user only what an
+one that does not is asked for it once; after a critique the report stands, the check
+ends on one line, and the closing block is given again only where the check changed it
+(repeated unchanged, it sat on screen twice). A report may put to the user only what an
 option dialog cannot carry: a ``Needs you`` line that names no such kind (``NEEDS_KIND``)
 is a question parked, and the turn is asked to put it in a dialog. How a turn closed, in
 how many lines, how many questions it parked, and whether a critique was asked, is
@@ -189,14 +189,16 @@ REPORT_NOTE = (
 NEEDS_ASK = (
     "{count} `Needs you` line{s} in the last message name{z} no kind. A question the user can answer is never a line "
     "of the report: ask it now in an option dialog (AskUserQuestion: the recommended option first, what it shows in "
-    "its own preview), apply the answer, then give the report again. A line stays only for what a dialog cannot "
-    "carry, its kind in its brackets: `(a look: ...)`, `(a step: ...)`, or `(asked, no answer)` where a dialog was "
-    "shown or none can be."
+    "its own preview), apply the answer, then give the `Still open` block again, the question gone from it. A line "
+    "stays only for what a dialog cannot carry, its kind in its brackets: `(a look: ...)`, `(a step: ...)`, or "
+    "`(asked, no answer)` where a dialog was shown or none can be."
 )
-#: What a check adds for a turn that did: its closing note is the last thing on screen.
-REPORT_AGAIN = (
-    "The message that ends this check is the last the user reads: after one line for what the check found or "
-    "changed, give the report's `Still open` block again, updated."
+#: What a check adds for a turn that reported: its block is on screen once. A check that
+#: changed nothing gave the same block again, right under the first.
+REPORT_ONCE = (
+    "The turn's report stands above this check: end the check with one line for what it found or changed. Give the "
+    "`Still open` block again only if the check changed it (a line added, closed or reworded), whole and updated; "
+    "never repeat a block that did not change."
 )
 
 
@@ -686,14 +688,12 @@ def _ending(data: dict) -> dict:
 
 def _close(data: dict) -> str:
     """What a check's ask adds about the turn's last message: nothing where it is
-    unknown, the close it lacks, or that its block is given again after the check,
-    any question it parked asked first."""
+    unknown, the close it lacks, the dialog a parked question goes to (its answer
+    changes the block, so that ask has it given again), or that a report which owes
+    nothing stands, its block repeated only where the check changes it."""
     if _last(data) is None:
         return ""
-    owed = _owed(data)
-    if _reported(data) is False:
-        return " " + owed  # no close to give again: the ask for one says the rest
-    return " " + " ".join(part for part in (owed, REPORT_AGAIN) if part)
+    return " " + (_owed(data) or REPORT_ONCE)
 
 
 def _inside(path: str, root: Path):

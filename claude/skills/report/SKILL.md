@@ -126,9 +126,10 @@ How it is written:
 
 - **Before it.** Every message written during the turn stays on screen above the report, so they
   are few and one line each: a finding that changes the plan, a question.
-- **After a check.** When the Stop hook asks for a critique after the report, the note that ends the
-  check is the last thing on screen. It is one line for what the check found or changed, then the
-  `Still open` block again, updated.
+- **After a check.** When the Stop hook asks for a critique after the report, the report stands and
+  the check ends on one line: what it found or changed. The `Still open` block is given again only
+  where the check changed it, whole and updated. A block that did not change is never repeated: the
+  first is still on screen, right above.
 - **Beyond the turn.** A line that outlives the turn has a home besides the reply: the prompt ledger
   (`/m3trik:prompts`) for an ask or a question, the backlog for a code finding. The report shows
   it; the ledger keeps it.

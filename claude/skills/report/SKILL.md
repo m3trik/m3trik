@@ -25,7 +25,7 @@ So the report is one message that fits one screen, in a fixed order, and it ends
 - **<What was chosen>** over <the alternative>: <why>. Cost: <what it gives up>.
 
 ## Still open            always, and always last
-🔴 **1 · Needs you** (<its size>): <what it is>: <one step>. Reply `1 <word>`.
+🔴 **1 · Needs you** (a look: <its size>): <what it is>: <one step>. Reply `1 <what you saw>`.
 🟡 **Not finished:** <what it is>: <the next step and whose it is> (<where it is logged>)
 ```
 
@@ -88,7 +88,8 @@ are the only ones.
 
 It holds everything the turn leaves that is not both done and seen working:
 
-- a question or decision that is the reader's, or a step only they can take;
+- a look or a step only the reader can take;
+- a question an option dialog asked and got no answer to;
 - work deferred, or logged to the backlog;
 - a check skipped, a result not verified where it matters, a test still failing;
 - an assumption made in the reader's place.
@@ -100,14 +101,20 @@ How it is written:
   🔴 lines come first, the most urgent on top. Five lines at most: the rest are counted and linked
   ("and 4 older: PROMPTS.md"). The block is never left out to say nothing is open: the ✅ line says
   it.
-- **An ask is numbered, sized and answerable in a word.** Each 🔴 line carries its number, what it
-  costs the reader in brackets (a word, a look, two minutes in Maya) and the reply that settles it,
-  so several are answered in one line: `1 good, 2 revert`. One question to an ask.
-- **A decision that is the reader's** is a 🔴 line, never a line under Decisions, and it is put to
-  them in an option dialog: one question at a time, the recommended option first, each question
-  able to stand alone. What a question shows (a sample, a picture) goes in the dialog's own preview
-  or in the report: a message written above a dialog may never be seen. Where it needs explaining
-  first: the problem in a sentence, the options in a table, the recommendation and what it costs.
+- **A question is never a line.** Whatever the reader can answer is put to them in an option
+  dialog during the turn: when it comes up, once the work that does not depend on it is done, and
+  before the report at the latest. One question at a time, the recommended option first, each
+  able to stand alone, what it shows (a sample, a picture) in the dialog's own preview: a message
+  written above a dialog may never be seen. Work that depends on the answer waits for it, or
+  builds the recommended option only where that is cheap to change, and the question says so. The
+  answer is then a line under Decisions, as the reader's choice.
+- **A 🔴 line is only what a dialog cannot carry**, its kind and size in its brackets:
+  `(a look: two minutes in Maya)` at the finished thing, an app or a device; `(a step: sign in)`
+  that only the reader can take; `(asked, no answer)` where a dialog was shown, or none can be.
+  It is numbered and ends with the reply that reports it, so several are answered in one line:
+  `1 seen, 2 done`. The Stop hook sends a line that names no kind back to be asked.
+- **A hold the reader set** (a release that waits for their word) is a 🟡 line, not asked again
+  each turn.
 - **Three marks, used nowhere else.** 🔴 the reader's move. 🟡 not finished, someone else's move.
   ✅ nothing open. Each is followed by its fixed words (`Needs you`, `Not finished`, `Nothing
   open`), so it reads without its color. No other emoji (the

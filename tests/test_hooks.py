@@ -155,6 +155,7 @@ class TestSessionStart(_HookCase):
         self.assertIn("1 wait on the user's answer, 2 to build, 0 to check", line)
         self.assertIn("Every turn that changes a file ends with a `Still open` block or the line `✅ **Nothing open.**`", line)
         self.assertIn("the m3trik:report skill: load it before closing a turn of real work", line)
+        self.assertIn("A question for the user goes in an option dialog during the turn, never in the report", line)
         self.assertIn("WARNING 1 PROMPTS.md heading(s) carry no state (line(s) 6)", line)
         self._backlog("# Backlog\n\n## 2026-11-27 | unitytk | S2 | ready | one\n")
         both = self.context("session-start", {})
@@ -602,7 +603,11 @@ class TestGates(_HookCase):
         self.assertEqual(self.log()[-1]["gates"], "none")
 
     # -- the turn's report (the report skill) -------------------------------------
-    REPORT = "Built the reader.\n\n## Still open\n- Needs you: the name of the folder: say which.\n"
+    REPORT = (
+        "Built the reader.\n\n## Still open\n"
+        "\U0001f534 **1 \u00b7 Needs you** (a look: a minute in Maya): the rig's new lines: open the scene. Reply `1 seen`.\n"
+    )
+    PARKED = "Built the reader.\n\n## Still open\n\U0001f534 **1 \u00b7 Needs you** (a word): the folder's name. Reply `1 a` or `1 b`.\n"
 
     def ended(self, last: str, budget: int = 30, **more) -> str:
         """Stop, the turn's last message being *last*."""
@@ -659,6 +664,40 @@ class TestGates(_HookCase):
         line = self.ended("All done.")
         self.assertIn("does not close as a report", line)
         self.assertIn("m3trik:report", line)
+
+    def test_a_question_parked_in_the_report_is_sent_to_a_dialog(self):
+        # Half the reports that put something to the user parked a question no dialog had asked.
+        self.gate_selector()
+        self.doc()
+        line = self.ended(self.PARKED)
+        self.assertIn("This turn changed docs/guide.md", line)
+        self.assertIn("1 `Needs you` line", line)
+        self.assertIn("option dialog", line)
+        self.assertNotIn("does not close as a report", line, "it closed: what it owes is the question")
+        entry = self.log()[-1]
+        self.assertEqual((entry["asked"], entry["report"], entry["parked"]), (True, True, 1))
+        self.edit(str(self.project / ".claude" / "PROMPTS.md"))
+        self.assertIn("option dialog", self.ended(self.PARKED), "a turn that changed only a ledger owes it too")
+
+    def test_what_a_dialog_cannot_carry_stays_a_line(self):
+        kinds = ("a look: a minute in Maya", "a step: sign in to the store", "asked, no answer", "asked: no dialog in this run")
+        for kind in kinds:
+            with self.subTest(kind=kind):
+                self.gate_selector()
+                self.doc()
+                last = f"Built it.\n\n## Still open\n\U0001f534 **1 \u00b7 Needs you** ({kind}): the thing: its step.\n"
+                self.assertEqual(self.ended(last), "")
+                self.assertEqual(self.log()[-1]["parked"], 0)
+
+    def test_a_check_says_to_ask_what_was_parked_before_the_block_is_given_again(self):
+        self.selector(run='print("=== affected tests: all passed ===")')
+        self.code()
+        line = self.ended(self.PARKED)
+        self.assertIn("`Still open` block again", line)
+        self.assertIn("option dialog", line)
+        self.assertLess(line.index("option dialog"), len(line))
+        self.code()
+        self.assertNotIn("option dialog", self.ended(self.REPORT), "a look is no question")
 
     def test_a_stop_that_names_no_last_message_is_asked_as_before(self):
         # An older Claude Code hands Stop no last message: nothing is asked on a guess.

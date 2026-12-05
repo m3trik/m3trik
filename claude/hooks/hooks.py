@@ -24,8 +24,10 @@ not run. A turn that changed any file is also held to its report: the last messa
 closes with what is still open, or says nothing is (``REPORT_CLOSE``), and one that
 does not is asked for it once; after a critique the ask says to give that closing
 block again, since the note that ends a check is otherwise the last thing on screen
-and the report scrolls away above it. How a turn closed, and in how many lines, is
-logged with each stop. Gates and tests judge the files the hook can name: beside a write made through
+and the report scrolls away above it. A report may put to the user only what an option
+dialog cannot carry: a ``Needs you`` line that names no such kind (``NEEDS_KIND``) is a
+question parked, and the turn is asked to put it in a dialog. How a turn closed, in how
+many lines, and how many questions it parked, is logged with each stop. Gates and tests judge the files the hook can name: beside a write made through
 the shell, a pass is partial, and the ask says so. A stop with background work in flight
 waits, so the turn that finishes the work gets the check; each task buys one wait,
 so one that lasts the session (a watch, a server) cannot silence the check.
@@ -148,6 +150,19 @@ REPORT_ASK = (
     "and end the turn with its report, scaled to the turn: the outcome first, and last a `Still open` block "
     "(🔴 numbered `Needs you` lines for the user's own moves, then 🟡 `Not finished` lines, each "
     "with its next step) or the one line `✅ **Nothing open.**` with its evidence."
+)
+#: A line of the report that puts something to the user: ``Needs you``, after its mark and number.
+NEEDS = re.compile(r"^\W*(?:\d+\W+)?needs you\b.*$", re.IGNORECASE | re.MULTILINE)
+#: The kinds such a line may be, named in its brackets: what an option dialog cannot carry
+#: (a look at a thing, a step only the user takes), or what one already asked and got no answer to.
+NEEDS_KIND = re.compile(r"\((?:a look|a step|asked)\b", re.IGNORECASE)
+#: What a turn is asked when its report parks a question in a line. ``{count}`` and ``{s}``.
+NEEDS_ASK = (
+    "{count} `Needs you` line{s} in the last message name{z} no kind. A question the user can answer is never a line "
+    "of the report: ask it now in an option dialog (AskUserQuestion: the recommended option first, what it shows in "
+    "its own preview), apply the answer, then give the report again. A line stays only for what a dialog cannot "
+    "carry, its kind in its brackets: `(a look: ...)`, `(a step: ...)`, or `(asked, no answer)` where a dialog was "
+    "shown or none can be."
 )
 #: What a check adds for a turn that did: its closing note is the last thing on screen.
 REPORT_AGAIN = (
@@ -374,7 +389,8 @@ def _prompts() -> list:
             "an item closes only with its evidence, and a question is asked again until it is answered. Every turn "
             "that changes a file ends with a `Still open` block or the line `✅ **Nothing open.**` (the "
             "m3trik:report skill: load it before closing a turn of real work): the Stop hook asks for a close that is "
-            "missing, which costs the turn one more reply."
+            "missing, which costs the turn one more reply. A question for the user goes in an option dialog during "
+            "the turn, never in the report."
         )
     if malformed:
         notes.append(
@@ -615,18 +631,43 @@ def _reported(data: dict):
     return None if last is None else bool(REPORT_CLOSE.search(last))
 
 
-def _ending(data: dict) -> dict:
-    """What the log keeps of how a turn closed: whether as a report, and in how many
-    lines (a report is held to one screen by its skill; the log is where that is measured)."""
+def _parked(data: dict):
+    """How many ``Needs you`` lines of the turn's last message name no kind (``NEEDS_KIND``):
+    questions parked where a dialog should have asked them; ``None`` with no message to read."""
     last = _last(data)
-    return {"report": _reported(data), "report_lines": None if last is None else len(last.splitlines())}
+    if last is None:
+        return None
+    return sum(1 for line in NEEDS.findall(last) if not NEEDS_KIND.search(line))
 
 
-def _close(reported) -> str:
-    """What an ask adds about the turn's last message: nothing where it is unknown."""
-    if reported is None:
+def _owed(data: dict) -> str:
+    """What the turn's last message still owes, as an ask says it, or ``""``: a close
+    (``REPORT_ASK``), or a dialog for each question it parked (``NEEDS_ASK``)."""
+    if _reported(data) is False:
+        return REPORT_ASK
+    count = _parked(data)
+    return NEEDS_ASK.format(count=count, s="" if count == 1 else "s", z="s" if count == 1 else "") if count else ""
+
+
+def _ending(data: dict) -> dict:
+    """What the log keeps of how a turn closed: whether as a report, in how many lines
+    (a report is held to one screen by its skill; the log is where that is measured),
+    and how many questions it parked."""
+    last = _last(data)
+    lines = None if last is None else len(last.splitlines())
+    return {"report": _reported(data), "report_lines": lines, "parked": _parked(data)}
+
+
+def _close(data: dict) -> str:
+    """What a check's ask adds about the turn's last message: nothing where it is
+    unknown, the close it lacks, or that its block is given again after the check,
+    any question it parked asked first."""
+    if _last(data) is None:
         return ""
-    return " " + (REPORT_AGAIN if reported else REPORT_ASK)
+    owed = _owed(data)
+    if owed == REPORT_ASK:
+        return " " + owed
+    return " " + " ".join(part for part in (owed, REPORT_AGAIN) if part)
 
 
 def _inside(path: str, root: Path):
@@ -720,10 +761,10 @@ def stop(data: dict) -> None:
         if rel and not rel.startswith(".claude/") and rel not in files:
             files.append(rel)
     shell = SHELL in lines
-    reported = _reported(data)
+    owed = _owed(data)
     if not files and not shell:
-        if reported is False:  # a ledger, a setting, a file elsewhere: nothing to check, a turn to report
-            _emit("Stop", "This turn changed files outside the repos. " + REPORT_ASK)
+        if owed:  # a ledger, a setting, a file elsewhere: nothing to check, a turn to report
+            _emit("Stop", "This turn changed files outside the repos. " + owed)
             _log({
                 "event": "stop", "session": session, "code": 0, "docs": 0, "shell": False, "lines": 0, **_ending(data),
                 "asked": True, "tests": "skipped", "gates": "skipped", "lint": 0, "seconds": round(time.monotonic() - started, 1),
@@ -753,11 +794,11 @@ def stop(data: dict) -> None:
         # Documents: their gates are their whole check, and only a failing one earns a word.
         gates, gate_detail = _gates(workspace, files, left() - 2)
         failed = gates in ("failed", "timeout", "error")  # a gate nobody ran is no pass
-        asked = failed or reported is False
+        asked = failed or bool(owed)
         if failed:
-            _emit("Stop", _ask(listed, target, shell_note, "docs", "", [], gates, gate_detail, critique=False) + _close(reported))
+            _emit("Stop", _ask(listed, target, shell_note, "docs", "", [], gates, gate_detail, critique=False) + _close(data))
         elif asked:
-            _emit("Stop", f"This turn changed {listed}. {REPORT_ASK}")
+            _emit("Stop", f"This turn changed {listed}. {owed}")
         _log(dict(record, asked=asked, tests="docs", gates=gates, lint=0, seconds=round(time.monotonic() - started, 1)))
         return
 
@@ -767,7 +808,7 @@ def stop(data: dict) -> None:
     if shell and tests == "passed":
         tests = "partial"  # the shell changed files nobody can name: a pass vouches for the named ones only
 
-    _emit("Stop", _ask(listed, target, shell_note, tests, detail, lint, gates, gate_detail) + _close(reported))
+    _emit("Stop", _ask(listed, target, shell_note, tests, detail, lint, gates, gate_detail) + _close(data))
     _log(dict(record, asked=True, tests=tests, gates=gates, lint=len(lint), seconds=round(time.monotonic() - started, 1)))
 
 

@@ -61,7 +61,9 @@ READERS = ("Read", "Grep", "Glob")
 #: The design name the previous revision is compared under (blind, like every design).
 PREVIOUS = "Previous revision"
 
-LETTERS = list("ABCDEFGH")
+#: A comparison's designs are judged under these, one each: the proposal, the previous revision and
+#: the rivals. A frame naming more is refused before anything is spent (:func:`load_args`).
+LETTERS = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 PHASE = {
     "frame": "Frame check", "attack": "Attack", "rivals": "Rivals", "walk": "Walk", "verify": "Verify",
     "claims": "Verify", "judge": "Judge", "recheck": "Contest", "rejudge": "Contest", "settle": "Settle",
@@ -203,6 +205,10 @@ def load_args(subject, frame, previous=None, mode=None):
         args["previous"] = plain_text(previous)
     if mode:
         args["mode"] = mode
+    designs = 1 + bool(previous) + len(frame.get("rivals") or [])
+    if designs > len(LETTERS):
+        raise SystemExit("a comparison holds at most %d designs (the proposal, the previous revision and the rivals); "
+                         "this frame names %d" % (len(LETTERS), designs))
     if args.get("mode", "plan") not in MODES:
         raise SystemExit("mode must be one of %s, not %r" % (", ".join(MODES), args.get("mode")))
     return args
@@ -242,7 +248,7 @@ def norm(s):
 
 def letter(s):
     """A design's letter, however a reviewer wrote it ("[A]", "Design A")."""
-    m = re.search(r"\b([A-H])\b", str(s or "").upper())
+    m = re.search(r"\b([A-Z])\b", str(s or "").upper())
     return m.group(1) if m else str(s or "").strip().upper()
 
 

@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-12-05 -- Fixed: a challenge comparing more than eight designs runs, and one past the letters there are is refused before anything is spent (`claude-challenge/skills/challenge/challenge.py` `LETTERS`, `letter`, `load_args`).** A frame with nine rivals paid for its attack and advocate stages, then stopped with an `IndexError` at the ninth design's letter, and a judge's "I" or "J" would have been read as no design. Designs are now judged under A to Z, and a frame naming more than 26 (the proposal, the previous revision and the rivals) is refused when it is loaded, with the count.
+  - Test(s): `tests/test_challenge.py` new `test_a_comparison_of_ten_designs_gives_each_its_own_letter_and_score`, `test_a_frame_with_more_designs_than_letters_is_refused_before_anything_is_spent`, both failed first; the module: 80 passed.
+
 - **2026-12-05 -- Tests: the Z-up Lightmaps scene is the recipe's scene turned upright (`tests/unity_e2e/twins/_same_space.py` `_lightmaps`, `_turned_upright`, `LIGHTMAPS_MATERIALS`; `tests/unity_e2e/test_same_space.py` `Glb.surfaces`, `TestTheZUpSceneIsTheRecipeTurnedUpright`).** It built its boxes on Maya's Z axis and wore one shader for all, so each box's faces were cut along the other diagonal and the probe's highlight copies, drawn from the faces as cut, landed a texel off the recipe's. Now each object is made as the recipe makes it, turned upright with the turn frozen, wearing the recipe's three materials; the new test holds the Z-up delivery's faces, normals, diagonals and materials to the recipe's delivery turned upright.
   - Tests: `test_same_space.py -k ZUp` failed first (one shader where the recipe has three), then 4 passed; `affected_tests.py --run` (`tests/unity_e2e`): 41 passed.
 

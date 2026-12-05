@@ -268,6 +268,24 @@ class TestStub(unittest.TestCase):
         self.assertEqual(self.result["grafts"][0]["from"], "Rival one")
         self.assertEqual(len(self.result["walk"]), 2)
 
+    def test_a_comparison_of_ten_designs_gives_each_its_own_letter_and_score(self):
+        """Bug: a frame with nine rivals crashed after its attack and advocate stages were paid for
+        (``IndexError`` at the eighth letter), and a judge's "I" or "J" was read as no design.
+        Fixed: 2026-12-05"""
+        rivals = [{"name": "Rival %d" % n, "stance": "Do it way %d." % n} for n in range(1, 10)]
+        result = challenge.Challenge(_args(dict(FRAME, rivals=rivals)),
+                                     runner=lambda *a: (_ for _ in ()).throw(AssertionError("spent"))).run()
+        totals = {t["design"]: t["score"] for t in result["totals"]}
+        self.assertEqual(sorted(totals), sorted(["T"] + [r["name"] for r in rivals]))
+        self.assertNotIn(None, totals.values())
+        self.assertEqual([challenge.letter(s) for s in ("[I]", "Design J", "j")], ["I", "J", "J"])
+
+    def test_a_frame_with_more_designs_than_letters_is_refused_before_anything_is_spent(self):
+        rivals = [{"name": "Rival %d" % n, "stance": "Do it way %d." % n} for n in range(1, 27)]
+        with self.assertRaises(SystemExit) as refused:
+            _args(dict(FRAME, rivals=rivals), mode="plan")
+        self.assertIn("at most 26 designs", str(refused.exception))
+
 
 class FakeRunner:
     """Answers by the stage's schema, as the CLI would; *fail* names schemas to fail."""

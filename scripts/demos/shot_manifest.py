@@ -41,7 +41,7 @@ class Sheet:
 
     @staticmethod
     def revised(work):
-        """The sheet with :data:`ADDED`, under ``<work>/revised`` beside its settings and narration."""
+        """The sheet with :data:`ADDED`, under ``<work>/revised`` beside its narration."""
         from demos import example
 
         sheets, folder = os.path.join(work, "sheets"), os.path.join(work, "revised")
@@ -49,7 +49,6 @@ class Sheet:
         path = os.path.join(folder, example.NAME + ".csv")
         with open(path, "w", encoding="utf-8", newline="") as handle:
             handle.write(example.SHEET.replace("SECTION B:", ADDED + "SECTION B:", 1))
-        shutil.copy(os.path.join(sheets, example.NAME + ".json"), folder)
         narration = os.path.join(sheets, "narration")
         if os.path.isdir(narration):
             shutil.copytree(narration, os.path.join(folder, "narration"), dirs_exist_ok=True)

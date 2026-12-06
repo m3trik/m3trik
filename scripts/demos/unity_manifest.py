@@ -20,7 +20,7 @@ DRIVER = "UnityManifestDemo.cs"
 
 def prepare(work, maya, timeout):
     """The delivery made in Maya under ``<work>/delivery`` (*maya* is the launcher's Maya recorder), and the sheet
-    checked against it; returns the sheet's settings file, which ``sheet.sync`` stages from."""
+    checked against it; returns what the sheet is read with (``example.inputs``), which ``sheet.sync`` stages from."""
     from demos import example
 
     delivery = os.path.join(work, "delivery")
@@ -38,7 +38,7 @@ def prepare(work, maya, timeout):
     print("sheet.check:", result.get("report") or done.stdout[-400:] or done.stderr[-400:], flush=True)
     if not result.get("passed"):
         raise RuntimeError("the sheet fails its check against the delivery")
-    return os.path.join(sheets, example.NAME + ".json")
+    return example.inputs(sheet)
 
 
 def _environment():

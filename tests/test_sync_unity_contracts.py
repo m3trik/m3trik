@@ -63,12 +63,11 @@ class TestSyncUnityContracts(unittest.TestCase):
         for shape in ("Payload", "PlanStep", "PlanAction", "PlanSource"):
             self.assertIn(f"public sealed class {shape}", text)
 
-    def test_the_sheet_settings_reader_sits_beside_the_plans(self):
+    def test_no_settings_file_reader_is_generated(self):
+        """A sheet's inputs are the manifest's own fields, handed to the staging as its arguments (2026-12-06):
+        no settings file is read in the package, so none is generated."""
         targets = dict(contracts.targets())
-        text = targets[records.unity_package() / "Features/Manifests/Editor/SheetSettings.g.cs"]
-        self.assertIn("namespace M3trik.Unitytk.Manifests\n{\n    public static partial class SheetSettings", text)
-        for key in ("sheet", "deliveries", "extras"):
-            self.assertIn(f"public List<string> {key};" if key != "sheet" else "public string sheet;", text)
+        self.assertNotIn(records.unity_package() / "Features/Manifests/Editor/SheetSettings.g.cs", targets)
 
     def test_the_meta_guid_derives_from_the_contract_key_alone(self):
         targets = dict(contracts.targets())

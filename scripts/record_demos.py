@@ -106,7 +106,7 @@ def _logged(log_path, event):
         return any(json.loads(line).get("event") == event for line in handle if line.strip())
 
 
-#: The narration's options, as the sheet's settings file names them.
+#: The narration's options, as a manifest's Options name them (the template's ``audio``).
 NARRATION_OPTIONS = '{"audio": "narrate"}'
 #: Where the runs keep their files (``main`` sets it): the narration is kept there once, for every demo's run, a
 #: demo's own delivery run too (its folder is a level deeper).

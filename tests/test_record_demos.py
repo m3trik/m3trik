@@ -60,18 +60,22 @@ class ExampleSheetTest(unittest.TestCase):
 
         return list(csv.DictReader(io.StringIO(text)))
 
-    def test_the_sheet_and_its_settings_are_written(self):
+    def test_the_sheet_alone_is_written_and_what_it_is_read_with_is_given(self):
+        # What a sheet is read with is its manifest's, never a file beside it (the scene's data lives in its scene).
         with tempfile.TemporaryDirectory() as folder:
             sheet = example.write_sheet(os.path.join(folder, "sheets"))
             with open(sheet, encoding="utf-8", newline="") as handle:
                 rows = self._rows(handle.read())
-            with open(sheet[:-4] + ".json", encoding="utf-8") as handle:
-                settings = json.load(handle)
+            beside = sorted(os.listdir(os.path.dirname(sheet)))
         steps = [row["Step"] for row in rows if row["Step Name"]]
         self.assertEqual(steps, ["IN_01", "A01", "B01", "B02", "B03"])
         self.assertTrue(all(row["Voice"] for row in rows if row["Step Name"]), "every step is narrated")
-        self.assertEqual(settings["sheet"], os.path.basename(sheet))
-        self.assertEqual(settings["mapping"], "interactive")
+        self.assertEqual(beside, [os.path.basename(sheet)])
+        given = example.inputs(sheet)
+        self.assertEqual(given["sheet"], sheet)
+        self.assertEqual(given["mapping"], "interactive")
+        self.assertEqual(given["deliveries"],
+                         [os.path.normpath(os.path.join(folder, "export", example.NAME + ".fbx"))])
 
     def test_every_word_the_sheet_writes_is_one_the_sheets_declare(self):
         # The words were renamed twice (teleport, arrow, take, fade_out) while this sheet kept the old ones: a recording

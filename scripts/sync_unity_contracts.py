@@ -91,13 +91,6 @@ CONTRACTS: Tuple[Contract, ...] = (
         folder="Features/Manifests/Editor",
         subject="A sheet plan",
     ),
-    Contract(
-        key="sheet_settings",
-        shape="unitytk.sheets.sheet_settings:SheetSettings",
-        folder="Features/Manifests/Editor",
-        subject="A sheet settings file",
-        namespace="M3trik.Unitytk.Manifests",
-    ),
 )
 
 

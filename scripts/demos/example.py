@@ -116,18 +116,19 @@ FIXTURES = ((30.0, 210.0), (-270.0, 210.0), (330.0, 210.0))
 
 
 def write_sheet(folder):
-    """The sheet and its settings file under *folder*; returns the sheet's path."""
-    import json
-
+    """The sheet under *folder*; returns its path."""
     os.makedirs(folder, exist_ok=True)
     sheet = os.path.join(folder, NAME + ".csv")
     with open(sheet, "w", encoding="utf-8", newline="") as handle:
         handle.write(SHEET)
-    settings = {"version": 1, "sheet": NAME + ".csv", "mapping": "interactive",
-                "deliveries": ["../export/%s.fbx" % NAME], "options": {"audio": "narrate", "pages": "every"}}
-    with open(os.path.join(folder, NAME + ".json"), "w", encoding="utf-8") as handle:
-        json.dump(settings, handle, indent=1)
     return sheet
+
+
+def inputs(sheet):
+    """What *sheet* is read with (``sheet.sync``'s arguments but the project), as the manifest that builds it keeps
+    them: its template, its options and the delivery's file, exported beside its folder."""
+    delivery = os.path.normpath(os.path.join(os.path.dirname(sheet), "..", "export", NAME + ".fbx"))
+    return {"sheet": sheet, "mapping": "interactive", "deliveries": [delivery], "options": {"audio": "narrate", "pages": "every"}}
 
 
 def prepare_tools(folder):

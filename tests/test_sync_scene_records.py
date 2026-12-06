@@ -279,7 +279,6 @@ class TestGeneratedTypes(unittest.TestCase):
         Added: 2026-11-07"""
         names = {path.name for path, _ in s.cs_targets()}
         self.assertNotIn("HandoffBlock.g.cs", names)
-        self.assertNotIn("HandoffRendering.g.cs", names)
         self.assertIn("RenderingRecord.g.cs", names)
         self.assertEqual(s.rendering_cs().parent, s.unity_reader("RenderingRecord").parent)
         self.assertIn("MapAbsence.g.cs", names)
@@ -455,7 +454,8 @@ class TestGeneratedTypes(unittest.TestCase):
         """``_cs_member`` over the shapes no current record declares: a mixed
         tuple reads through ``Wire.Elements`` with its length, a string tuple
         through ``Wire.Strs`` with its, a free object with free values through
-        ``Wire.Dict`` alone. Added: 2026-10-24"""
+        ``Wire.Dict`` alone, and one whose values are objects through
+        ``Wire.Dict`` holding each value to an object. Added: 2026-10-24"""
         cases = (
             (
                 {"type": "array", "prefixItems": [{"type": "string"}, {"type": "number"}]},
@@ -472,6 +472,10 @@ class TestGeneratedTypes(unittest.TestCase):
             (
                 {"type": "object", "additionalProperties": {"type": "number"}},
                 ("IDictionary<string, object>", 'Wire.Dict(o, "k")'),
+            ),
+            (
+                {"type": "object", "additionalProperties": {"type": "object"}},
+                ("IDictionary<string, object>", 'Wire.Dict(o, "k", objectValues: true)'),
             ),
             (
                 {"anyOf": [{"type": "object"}, {"type": "null"}]},

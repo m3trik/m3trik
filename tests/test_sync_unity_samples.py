@@ -147,12 +147,12 @@ class TestComparison(unittest.TestCase):
 
 
 class TestWhatASampleIsFor(unittest.TestCase):
-    """A sample is described by what its feature reads -- the records its
-    recipe names (``RECORDS``) -- and the delivery's structure, never by the
-    handoff's prose: a wording edit to a record's description changed the
-    committed sample's ``handoff.assembly[].spec`` and failed ``--check``
-    (and push.ps1's Test-UnitySamples gate) until a Maya re-export was
-    committed. Added: 2026-11-05"""
+    """A sample is described by what its import reads -- the records its
+    recipe names (``RECORDS``) and every record a Unity import reads -- and
+    the delivery's structure, never by the note's prose: a wording edit to a
+    record's description changed the committed sample's note and failed
+    ``--check`` (and push.ps1's Test-UnitySamples gate) until a Maya
+    re-export was committed. Added: 2026-11-05"""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -179,14 +179,26 @@ class TestWhatASampleIsFor(unittest.TestCase):
         self.assertEqual(tuple(self.shots.RECORDS), ("animation",))
         self.assertEqual(list(s.describe(self.committed, self.shots.RECORDS)["records"]), ["animation"])
 
-    def test_every_sample_is_described_by_its_rendering_record_too(self):
-        """Every model's import reads its ``rendering`` record (unitytk's
-        LooksImporter puts the look it states on the model's root), so a
-        sample's description holds it whatever its recipe names, and a
-        changed look is drift. Added: 2026-12-06"""
+    def test_every_sample_is_described_by_every_record_a_unity_import_reads(self):
+        """Each of unitytk's importers reads its record off every delivery
+        (the Looks importer the ``rendering`` record onto the model's root,
+        the Materials importer the ``materials`` record onto its materials),
+        so a sample's description holds each the sample holds, whatever its
+        recipe names, and a changed look or material is drift; the note,
+        which no Unity tool reads, is none of it. Derived from the
+        declarations (``RecordSpec.consumers``). Added: 2026-12-06"""
+        read = [
+            spec.key
+            for spec in s.records._records().deliverable()
+            if s.records.UNITY_READER in spec.consumers
+        ]
         records = s.described_records(self.shots)
-        self.assertEqual(records, ("animation", "rendering"))
-        self.assertEqual(sorted(s.describe(self.committed, records)["records"]), list(records))
+        self.assertEqual(records[0], "animation")
+        self.assertEqual(sorted(records), sorted(set(read) | {"animation"}))
+        self.assertIn("materials", records)
+        self.assertNotIn("handoff", records)
+        held = s.describe(self.committed, records)["records"]
+        self.assertTrue({"animation", "rendering", "materials"} <= set(held), sorted(held))
 
         def brighten(rendering):
             rendering["renderer"]["toneMappingExposure"] = 2.0
@@ -270,6 +282,12 @@ class TestTheDescribedMedia(unittest.TestCase):
         self.assertEqual(s._digest(sound), "bytes:" + __import__("hashlib").sha256(sound).hexdigest())
 
 
+def _committed_recipe(name):
+    """The committed recipe of the sample *name*."""
+    (recipe,) = [r for r in s.recipes() if r.NAME == name]
+    return recipe
+
+
 class TestTheCommittedShotsSample(unittest.TestCase):
     """The committed FBX, read as --check reads it (no Maya). Added: 2026-11-05"""
 
@@ -289,7 +307,11 @@ class TestTheCommittedShotsSample(unittest.TestCase):
         self.assertEqual([shot["clip"] for shot in shots], ["Approach", "Turn", "Exit"])
         self.assertEqual([shot["metadata"] for shot in shots], [{"section": "intro"}, {"section": "middle"}, {"section": "outro"}])
         self.assertEqual(described["records"]["animation"]["fps"], 24.0)
-        self.assertNotIn("handoff", described["records"], "no producer provenance, no prose")
+        self.assertNotIn(
+            "handoff",
+            s.describe(fbx, s.described_records(_committed_recipe("Shots")))["records"],
+            "no producer provenance, no prose",
+        )
         self.assertEqual(described["nodes"], ["Box", "data_export"])
         self.assertLess(fbx.stat().st_size, 200_000, "a sample stays small")
         self.assertTrue(fbx.with_name("Shots.fbx.meta").is_file(), "every file ships its meta")

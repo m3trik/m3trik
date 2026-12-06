@@ -26,12 +26,12 @@ Maya a person opened), each in a new scene, exporting into a temp folder
 stamps its time), so staleness is semantic: each generated file's committed
 copy and its fresh export are described alike by what the sample is FOR
 (:func:`describe`: the records its feature reads, as the recipe's
-``RECORDS`` names them, and those every model's import reads
-(:data:`EVERY_SAMPLE`), their JSON parsed; the take names and windows; each
-take's animated values; the node hierarchy; each mesh's counts; a digest of
-each embedded file's bytes) and compared. The ``handoff`` record is
-never part of it: it is the contract's prose and the producer's provenance,
-held by pythontk's own tests, so a wording edit there is no sample drift. Write mode copies a fresh file in only when its
+``RECORDS`` names them, and every record a Unity import reads
+(:func:`described_records`), their JSON parsed; the take names and windows;
+each take's animated values; the node hierarchy; each mesh's counts; a digest
+of each embedded file's bytes) and compared. The note is never part of it: it
+is prose and the producer's provenance, read by no Unity tool and held by
+pythontk's own tests, so a wording edit there is no sample drift. Write mode copies a fresh file in only when its
 description changed, so a rerun on an unchanged recipe touches nothing. A
 file at the top of a sample folder no export wrote (and a ``.meta`` whose
 file is gone) is drift too, removed in write mode; the sample's own code
@@ -94,10 +94,6 @@ PRODUCERS = ("maya", "python")
 #: The exit code of a run that could not answer (no Maya): never green.
 CANNOT_RUN = 2
 SCRIPT = "sync_unity_samples.py"
-#: The records every sample is described by, whatever its feature reads: the
-#: ``rendering`` record, whose look unitytk's LooksImporter puts on every
-#: model's root (:func:`described_records`).
-EVERY_SAMPLE = ("rendering",)
 #: A ``.meta`` this script writes for a generated file Unity has not met yet;
 #: the importer's settings are Unity's defaults until a project writes them,
 #: given the importer's version (:data:`IMPORTER_META`).
@@ -117,8 +113,17 @@ IMPORTER_META = {".fbx": "ModelImporter:\n  serializedVersion: 24200\n"}
 # ------------------------------------------------------------------ recipes
 def described_records(recipe) -> tuple:
     """The records *recipe*'s sample is described by (:func:`describe`): its
-    ``RECORDS``, then :data:`EVERY_SAMPLE`'s."""
-    return tuple(dict.fromkeys((*recipe.RECORDS, *EVERY_SAMPLE)))
+    ``RECORDS``, then every record a Unity import reads, as the declarations
+    say (``RecordSpec.consumers``): each of unitytk's importers reads its
+    record off every delivery (the Looks importer the ``rendering`` record,
+    the Materials importer the ``materials`` record), so a change to any the
+    sample holds changes what it imports as."""
+    read = (
+        spec.key
+        for spec in records._records().deliverable()
+        if records.UNITY_READER in spec.consumers
+    )
+    return tuple(dict.fromkeys((*recipe.RECORDS, *read)))
 
 
 def recipes(folder: Path = RECIPES) -> list:
@@ -307,10 +312,10 @@ def describe_fbx(path: Path, records=()) -> dict:
     """What a sample's tests and its importers rely on in the FBX at *path*,
     with nothing its writer stamps per run (times, ids):
 
-    - ``records``: each of *records* (the keys its feature reads, a recipe's
-      ``RECORDS``) the ``data_export`` carrier holds, its JSON parsed --
-      no other: the ``handoff`` record's prose and provenance, and a record
-      no feature of the sample reads, change nothing the sample is for;
+    - ``records``: each of *records* (the keys its import reads,
+      :func:`described_records`) the ``data_export`` carrier holds, its JSON
+      parsed -- no other: the note's prose and provenance, and a record no
+      Unity import reads, change nothing the sample is for;
     - ``takes``: in file order, each take's name and declared window
       (``start``, ``end``, in seconds to four places);
     - ``animation``: per take, every key of each animated channel

@@ -1,6 +1,6 @@
 {
   "name": "m3trik",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The workspace's Claude Code machinery: the review and sweep agents, the backlog, prompts and report skills, the workspace hooks, and the operation catalog's MCP servers (ops: reads and plans; ops-apply: changes).",
   "author": {
     "name": "m3trik"

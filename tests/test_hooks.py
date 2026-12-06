@@ -775,11 +775,19 @@ class TestReportWords(unittest.TestCase):
     def test_a_close_is_its_own_line_however_it_is_marked(self):
         closes = (
             "## Still open", "**Still open**", "_Still open_", "### 3. Still open", "Still open:",
+            "## Still open - 2 items", "## Still open — one",
             "✅ **Nothing open.** The tests pass.", "__Nothing open.__", "Nothing open, as measured.",
         )
         for last in closes:
             with self.subTest(last=last):
                 self.assertIs(self.closes("Did it.\n\n" + last), True)
+
+    def test_a_close_above_the_report_closes_nothing(self):
+        # The block is the report's last part: one at the top, with the report under it, is no close.
+        report = "\n".join("Line %d of what was done." % n for n in range(30))
+        self.assertIs(self.closes("## Still open\n- one\n\n## What changed\n" + report), False)
+        self.assertIs(self.closes("## Still open\n- one\n\n" + report), False)
+        self.assertIs(self.closes(report + "\n\n## Still open\n- one\n- two"), True)
 
     def test_a_sentence_that_begins_with_the_words_closes_nothing(self):
         sentences = (
@@ -797,6 +805,8 @@ class TestReportWords(unittest.TestCase):
         self.assertEqual(self.parked("Needs you to confirm the name."), 1)
         self.assertEqual(self.parked(mark + "(a word): one\n" + mark.replace("1", "2") + "(a step: sign in): two"), 1)
         self.assertEqual(self.parked("Nothing here needs you."), 0, "the words inside a sentence are no line")
+        self.assertEqual(self.parked("🔴 **Needs you 1** (a look: a minute in Maya): the rig."), 0,
+                         "a number after the words")
 
     def test_a_long_run_of_lines_with_no_words_is_read_in_no_time(self):
         # Each line's search ran on through every line after it: 1,000 ruled lines took four seconds.

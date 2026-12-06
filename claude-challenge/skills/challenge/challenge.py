@@ -54,6 +54,8 @@ MODES = ("plan", "frame", "stub", "run")
 #: (``verdict: incomplete``): run the same command again once the window resets, or with that limit raised.
 #: 1 is a failed run (or one whose plan is past a firm limit), 2 argparse's refusal of the command line.
 INCOMPLETE = 3
+#: The exit code of a paid run that stopped at its frame check (``frame-findings``): nothing else ran.
+FRAME_STOP = 4
 #: The tools that read files. Each is permitted by a rule per folder opened to its agent, never by its
 #: name, which would permit it anywhere (``ClaudeCli.allowed``).
 READERS = ("Read", "Grep", "Glob")
@@ -71,7 +73,7 @@ PHASE = {
 }
 LIMITS = {
     # Percent a revision may grow over the last before a check says so: a subject that takes a paragraph
-    # per finding doubled in three revisions (2026-12-05), and nothing in the method weighed that.
+    # per finding grows with every revision, and nothing in the method weighed that.
     "growth": 15,
     "agents": 24, "output_tokens": 150000, "findings_per_seat": 5, "verify_batch": 12, "verify_agents": 2,
     "contest": 2, "adopt_scenarios": 0, "words": 320, "margin": 0.25, "verify_votes": 1, "judges": 1,
@@ -217,6 +219,9 @@ def load_args(subject, frame, previous=None, mode=None):
         args = dict(base, **frame)
         if base.get("limits") or frame.get("limits"):
             args["limits"] = dict(base.get("limits") or {}, **(frame.get("limits") or {}))
+        # A kind's standing lessons stay: a frame's own are added to them.
+        own = [lesson for lesson in frame.get("lessons") or [] if lesson not in (base.get("lessons") or [])]
+        args["lessons"] = list(base.get("lessons") or []) + own
     args["subject"] = {"title": frame.get("title") or Path(subject).stem, "text": plain_text(subject)}
     args.pop("title", None)
     # A rival given whole (a file) is read here, as the subject is.
@@ -290,6 +295,17 @@ def fid(s):
 def same_criterion(a, b):
     a, b = norm(a), norm(b)
     return a == b or bool(a and b and (b in a or a in b))
+
+
+def criterion_of(name, names):
+    """The one of *names* a judge's *name* scores: the one it names, else the one name it holds or is held in,
+    where only one does; ``None`` otherwise. An owner's goals in their own words often hold one another ("Plug
+    and play", "Plug and play for Unity"), so containment alone counted one score toward both."""
+    exact = [c for c in names if norm(c) == norm(name)]
+    if exact:
+        return exact[0]
+    loose = [c for c in names if same_criterion(c, name)]
+    return loose[0] if len(loose) == 1 else None
 
 
 def tokens(s):
@@ -513,6 +529,7 @@ class ClaudeCli:
         self.workdir = workdir or tempfile.mkdtemp(prefix="challenge_")
         self.timeout = timeout
         self.heads = None  # the folder of the system prompts it wrote (system_file), removed with it
+        self._heads_lock = threading.Lock()
 
     def command(self, spec):
         """The command line for one agent (*spec*: model, schema, tools, add_dirs, system, effort)."""
@@ -533,12 +550,16 @@ class ClaudeCli:
     def system_file(self, text):
         """The file holding one system prompt, named by its bytes: a shared context runs to tens of
         thousands of words, past what a command line holds, and every agent of a stage names the same file."""
-        if self.heads is None:
-            self.heads = tempfile.mkdtemp(prefix="challenge_heads_")
+        with self._heads_lock:  # agents of a stage start on threads of their own
+            if self.heads is None:
+                self.heads = tempfile.mkdtemp(prefix="challenge_heads_")
         path = Path(self.heads) / ("%s.txt" % hashlib.sha256(text.encode("utf-8")).hexdigest()[:24])
         if not path.is_file():
-            with open(path, "w", encoding="utf-8", newline="") as handle:
+            # Written apart and put in place in one step: another thread never reads half of it.
+            part = path.with_name("%s.%s.part" % (path.name, threading.get_ident()))
+            with open(part, "w", encoding="utf-8", newline="") as handle:
                 handle.write(text)
+            os.replace(part, path)
         return str(path)
 
     #: What a warm-up is asked: nothing. It exists so the context it shares is cached before a stage's
@@ -546,10 +567,11 @@ class ClaudeCli:
     WARM = "This call only prepares the shared context for the reviewers that follow. Give the shortest answer the form allows."
 
     def warm(self, spec):
-        """Send *spec*'s context once and wait, so the agents that follow read it from the cache; its usage.
-        Measured 2026-12-05: three sessions started together each paid to write the same context, and one
-        started after them read it at a twentieth of the price."""
-        return self(self.WARM, spec)[1]
+        """Send *spec*'s context once and wait, so the agents that follow read it from the cache; its usage
+        and its error (``None`` when it answered). Measured: sessions started together each paid to write the
+        same context, and one started after them read it for a small part of that."""
+        _answer, usage, error = self(self.WARM, spec)
+        return usage, error
 
     @staticmethod
     def allowed(spec):
@@ -628,7 +650,8 @@ class Challenge:
         self.rivals = A.get("rivals") or []
         self.scenarios = list(A.get("scenarios") or [])
         # The owner's goals, in their words and their order. They are the criteria unless the frame gives its
-        # own: weights fall with the order, so no later goal outweighs an earlier one by an author's choice.
+        # own: weights fall with the order (n, n-1, ... 1), so each weighs more than any one after it, never by
+        # an author's choice; later ones together can outweigh it, and a goal no design may fail is a gate.
         self.goals = [{"name": g, "means": "", "test": ""} if isinstance(g, str) else
                       {"name": g.get("name"), "means": g.get("means") or "", "test": g.get("test") or ""}
                       for g in A.get("goals") or []]
@@ -704,7 +727,7 @@ class Challenge:
         ])
         brief = "BRIEF\n%s" % A.get("brief")
         if self.goals:
-            brief += "\n\nGOALS (the owner's, in their order: a later one never outweighs an earlier one)\n%s" % "\n".join(
+            brief += "\n\nGOALS (the owner's, in their order: each weighs more than any one after it)\n%s" % "\n".join(
                 "%s. %s%s%s" % (i + 1, g["name"], ": %s" % g["means"] if g["means"] else "",
                                 " Test: %s" % g["test"] if g["test"] else "") for i, g in enumerate(self.goals))
         settled = "SETTLED (do not reopen without a concrete new failure)\n%s" % bullets(self.settled) if self.settled else ""
@@ -1010,7 +1033,7 @@ class Challenge:
 
     def count(self, usage):
         """Add one session's *usage* to the run's; what it wrote, what it read, and how much of that came
-        from the cache. Read from the cache and written to it are kept apart: they differ forty-fold in price."""
+        from the cache. Read from the cache and written to it are kept apart: they are priced far apart."""
         usage = usage or {}
         written = int(usage.get("output_tokens") or 0)
         fresh, made, got = (int(usage.get(k) or 0) for k in (
@@ -1043,15 +1066,25 @@ class Challenge:
         def one(job):
             try:
                 return prepare(job[4])
-            except Exception:  # a warm-up that fails costs its stage the saving, never the run
-                return {}
+            except Exception as error:  # a warm-up that fails costs its stage the saving, never the run
+                return {}, str(error) or type(error).__name__
 
-        with ThreadPoolExecutor(max_workers=max(1, int(self.L["workers"]))) as pool:
-            for job, usage in zip(first, pool.map(one, first)):
+        pool = ThreadPoolExecutor(max_workers=max(1, int(self.L["workers"])))
+        try:
+            for job, (usage, error) in zip(first, pool.map(one, first)):
+                sent = self.count(usage)[1]
+                agents = len(groups[next(m for m, jobs in groups.items() if jobs[0] is job)])
+                if error:
+                    self.log("[%s] warm-up failed (%s): its %s agents write the shared context themselves"
+                             % (PHASE[job[1]], error, agents))
+                    continue
                 self.warm_ups += 1
-                self.log("[%s] shared context prepared for %s agents (%s tokens)"
-                         % (PHASE[job[1]], len(groups[next(m for m, jobs in groups.items() if jobs[0] is job)]),
-                            self.count(usage)[1]))
+                self.log("[%s] shared context prepared for %s agents (%s tokens)" % (PHASE[job[1]], agents, sent))
+        except BaseException:
+            # Stopped: as a stage's agents, a warm-up still running is not waited for (``ask``).
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+        pool.shutdown()
 
     def need(self, prompt, opts=None):
         """What one agent will cost in tokens (``agent_tokens``), from its *prompt* and how it runs
@@ -1244,7 +1277,8 @@ class Challenge:
                     "dropped": self.dropped, "errors": self.errors, "cost": self.cost()}
         # A paid run stops here when the frame check found the test wanting: its findings used to arrive with
         # the result, after the spend. Its answer is kept, so the same command with --accept-frame goes on
-        # from it. Scenarios it adds are walked without asking (adopt_scenarios), so they stop nothing.
+        # from it. Scenarios it adds stop nothing: the first adopt_scenarios of them are walked (none by
+        # default), and the result's checks name the rest.
         found = [k for k in ("missing_criteria", "missing_rivals", "tilt") if (frame or {}).get(k)]
         if self.mode == "run" and found and not A.get("accept_frame"):
             return {"mode": self.mode, "verdict": "frame-findings",
@@ -1419,11 +1453,13 @@ class Challenge:
             # it and cannot win, however it scores elsewhere (a weighted sum alone let a design that guessed win
             # on readability).
             out = []
+            names = [c["name"] for c in self.criteria]
             for d in designs:
                 num = den = 0.0
                 fails = []
                 for c in self.criteria:
-                    mine = [x for x in ss if letter(x.get("design")) == d["label"] and same_criterion(x.get("criterion"), c["name"])]
+                    mine = [x for x in ss if letter(x.get("design")) == d["label"]
+                            and criterion_of(x.get("criterion"), names) == c["name"]]
                     if mine:
                         w = c.get("weight") or 1
                         mean = sum(x.get("score") or 0 for x in mine) / len(mine)
@@ -1605,6 +1641,12 @@ class Challenge:
         if untested:
             checks.append("the frame check named %s rival(s) this run did not test: %s (frame.missing_rivals)"
                           % (len(untested), "; ".join(untested)))
+        missing = [s for s in (frame or {}).get("missing_scenarios") or [] if str(s).strip()]
+        unwalked = len(missing) - (min(len(missing), self.L["adopt_scenarios"]) if self.compares else 0)
+        if unwalked:
+            checks.append("the frame check named %s scenario%s this run did not walk (frame.missing_scenarios): add "
+                          "them to the frame's scenarios, or raise limits.adopt_scenarios"
+                          % (unwalked, "" if unwalked == 1 else "s"))
         tilts = (frame or {}).get("tilt") or []
         if tilts:
             checks.append("the frame check found %s tilt(s) in this frame (frame.tilt): read them before the ranking" % len(tilts))
@@ -1671,7 +1713,8 @@ class Challenge:
 def main(argv=None):
     """The command: the result written to ``--out`` and a line said; returns the exit code, 0 for a
     finished run (or a plan), 1 for a failed one or one whose plan is past a firm limit (its error on
-    standard error), ``INCOMPLETE`` for one a usage limit or a firm limit stopped."""
+    standard error), ``INCOMPLETE`` for one a usage limit or a firm limit stopped, ``FRAME_STOP`` for one
+    that stopped at its frame check's findings."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--subject", required=True, help="the document under test (.html, .md, .txt)")
     parser.add_argument("--frame", required=True, help="JSON: brief, criteria, seats, rivals, scenarios, ...")
@@ -1717,6 +1760,11 @@ def main(argv=None):
               % (est["agents_planned"], est["agents_limit"], est["total_tokens_rough"], out))
         for warning in result.get("warnings") or []:
             print("warning: %s" % warning)
+    elif result.get("verdict") == "frame-findings":
+        found = [k for k, v in (result.get("frame") or {}).items() if v and k != "missing_scenarios"]
+        print("stopped at the frame check, which found %s: take them into the frame, or run the same command with "
+              "--accept-frame; nothing else ran; result: %s" % (", ".join(found) or "the test wanting", out))
+        return FRAME_STOP
     elif result.get("mode") == "frame":
         print("frame check: %s; %s agents, %s tokens written, $%s; result: %s"
               % ("stopped: %s" % result["halted"] if incomplete else "done", cost.get("agents"), cost.get("output_tokens"),

@@ -931,6 +931,18 @@ class TestJudgement(unittest.TestCase):
         frame["criteria"][1]["gate"] = False
         self.assertEqual(self._run(frame, {"scores": judge})["verdict"], "rival-wins:Rival one")
 
+    def test_goals_whose_names_hold_one_another_are_scored_apart(self):
+        # An owner's goals in their own words often hold one another: a score for "Plug and play" counted
+        # toward "Plug and play for Unity" too, and a design strong on the top goal tied one strong on the
+        # second. Letters (k = 1): A = Rival one, B = Rival two, C = the subject.
+        frame = dict(FRAME, audit=False, criteria=[{"name": "Plug and play", "weight": 2},
+                                                   {"name": "Plug and play for Unity", "weight": 1}])
+        judge = _judged({"A": {"Plug and play": 5, "Plug and play for Unity": 1},
+                         "B": {"Plug and play": 1, "Plug and play for Unity": 5},
+                         "C": {"Plug and play": 3, "Plug and play for Unity": 3}})
+        totals = {t["design"]: t["score"] for t in self._run(frame, {"scores": judge})["totals"]}
+        self.assertEqual((totals["Rival one"], totals["Rival two"], totals["T"]), (3.67, 2.33, 3.0))
+
     def test_a_subject_that_fails_a_must_have_says_so(self):
         frame = dict(FRAME, audit=False, criteria=[{"name": "Simple"}, {"name": "Safe", "gate": True}])
         judge = _judged({"A": {"Simple": 3, "Safe": 2}, "B": {"Simple": 3, "Safe": 2}, "C": {"Simple": 5, "Safe": 1}})
@@ -1031,7 +1043,9 @@ class TestJudgement(unittest.TestCase):
         self.assertTrue(any("the audit names 2 points" in c and "gaps" in c for c in checks), checks)
         self.assertTrue(any("Read both, write old" in c and "Land first" in c and "did not test" in c for c in checks), checks)
         self.assertTrue(any("tilt" in c for c in checks), checks)
-        quiet = challenge.Challenge(_args(dict(FRAME, audit=False), mode="run"), runner=FakeRunner(), log=lambda line: None).run()
+        # The stub's frame check adds one scenario: walked here, so nothing is left to say.
+        calm = dict(FRAME, audit=False, limits=dict(FRAME.get("limits") or {}, adopt_scenarios=1))
+        quiet = challenge.Challenge(_args(calm, mode="run"), runner=FakeRunner(), log=lambda line: None).run()
         self.assertFalse(any("audit" in c or "frame check" in c for c in quiet["checks"]), quiet["checks"])
 
     def test_the_audit_joins_findings_that_describe_one_defect(self):

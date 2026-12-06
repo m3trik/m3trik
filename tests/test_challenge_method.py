@@ -49,11 +49,19 @@ class Warming(FakeRunner):
     def warm(self, spec):
         self.warmed.append(spec)
         self.order.append(("warm", _props(spec)))
-        return {"cache_creation_input_tokens": 50, "output_tokens": 3, "usd": 0.001}
+        return {"cache_creation_input_tokens": 50, "output_tokens": 3, "usd": 0.001}, None
 
     def __call__(self, prompt, spec):
         self.order.append(("call", _props(spec)))
         return super().__call__(prompt, spec)
+
+
+class FailingWarm(Warming):
+    """A runner whose warm-up fails as the command fails: an error, and what it spent."""
+
+    def warm(self, spec):
+        super().warm(spec)
+        return {"output_tokens": 1}, "timed out after 900s"
 
 
 class TestSharedContext(unittest.TestCase):
@@ -102,6 +110,46 @@ class TestSharedContext(unittest.TestCase):
         self.assertEqual(cost["warm_ups"], len(runner.warmed))
         self.assertEqual(cost["agents"], len(runner.calls), "a warm-up is no agent")
 
+    def test_a_warm_up_that_fails_is_said_and_not_counted(self):
+        runner, lines = FailingWarm(), []
+        frame = dict(SEATS, brief=LONG, limits={"waves": 1})
+        result = challenge.Challenge(_args(frame, mode="run"), runner=runner, log=lines.append).run()
+        self.assertTrue(runner.warmed)
+        self.assertEqual(result["cost"]["warm_ups"], 0)
+        failed = [line for line in lines if "warm-up failed" in line]
+        self.assertTrue(failed and "timed out after 900s" in failed[0], lines)
+        self.assertFalse([line for line in lines if "shared context prepared" in line])
+
+    def test_a_warm_up_that_raises_is_said_too(self):
+        class Raising(Warming):
+            def warm(self, spec):
+                raise OSError("no such command")
+
+        lines = []
+        challenge.Challenge(_args(dict(SEATS, brief=LONG, limits={"waves": 1}), mode="run"), runner=Raising(),
+                            log=lines.append).run()
+        self.assertTrue([line for line in lines if "warm-up failed (no such command)" in line], lines)
+
+    def test_threads_that_write_system_prompts_at_once_share_one_folder(self):
+        cli = challenge.ClaudeCli(exe="claude", workdir=tempfile.gettempdir())
+        made = []
+        slow = challenge.tempfile.mkdtemp
+
+        def mkdtemp(*args, **kwargs):
+            made.append(slow(*args, **kwargs))
+            challenge.time.sleep(0.05)  # the window two threads met in
+            return made[-1]
+
+        try:
+            with mock.patch.object(challenge.tempfile, "mkdtemp", side_effect=mkdtemp):
+                with challenge.ThreadPoolExecutor(4) as pool:
+                    paths = list(pool.map(cli.system_file, ["one", "two", "three", "four"]))
+            self.assertEqual(len(made), 1, "one folder for every thread")
+            self.assertEqual({os.path.dirname(p) for p in paths}, {made[0]})
+        finally:
+            cli.close()
+        self.assertFalse([folder for folder in made if os.path.exists(folder)], "each folder goes with it")
+
     def test_the_system_prompt_goes_by_file_and_a_warm_up_uses_the_same_command(self):
         cli = challenge.ClaudeCli(exe="claude", workdir=tempfile.gettempdir())
         spec = {"schema": challenge.S_CASE, "model": "sonnet", "tools": "", "system": "rules\n" + LONG}
@@ -116,9 +164,9 @@ class TestSharedContext(unittest.TestCase):
                 '{"is_error": false, "structured_output": {"case": "", "take": []}, '
                 '"usage": {"cache_creation_input_tokens": 9}, "total_cost_usd": 0.01}'))
             with mock.patch.object(challenge.subprocess, "run", return_value=done) as ran:
-                usage = cli.warm(spec)
+                usage, error = cli.warm(spec)
             self.assertEqual(ran.call_args.args[0], cmd)
-            self.assertEqual(usage["cache_creation_input_tokens"], 9)
+            self.assertEqual((usage["cache_creation_input_tokens"], error), (9, None))
         finally:
             cli.close()
         self.assertFalse(os.path.exists(path), "the files it wrote go with it")
@@ -257,6 +305,11 @@ class TestTemplates(unittest.TestCase):
         self.assertEqual({k: v for k, v in own["limits"].items() if k != "settle"},
                          {k: v for k, v in args["limits"].items() if k != "settle"}, "the other limits stay the template's")
 
+    def test_a_frames_lessons_are_added_to_its_templates(self):
+        template = _args(dict(self.BARE, template="design"))["lessons"]
+        own = _args(dict(self.BARE, template="design", lessons=["A lesson of this frame's own."]))["lessons"]
+        self.assertEqual(own, template + ["A lesson of this frame's own."])
+
     def test_an_unknown_template_is_refused_with_the_names_there_are(self):
         with self.assertRaises(SystemExit) as refused:
             _args(dict(self.BARE, template="nonesuch"))
@@ -303,6 +356,26 @@ class TestFrameFindings(unittest.TestCase):
         only = dict(self.TILTED, tilt=[])
         result = _run(SEATS, Scripted({"halt": _always(only)}))
         self.assertNotEqual(result["verdict"], "frame-findings")
+        # Not walked (none is adopted by default, and a run with no rivals walks none): said where a reader
+        # looks first, where it came only in the frame's answer.
+        said = [check for check in result["checks"] if "frame.missing_scenarios" in check]
+        self.assertTrue(said and "1 scenario" in said[0], result["checks"])
+
+    def test_the_command_says_a_run_that_stopped_at_its_frame_check_and_exits_apart(self):
+        stopped = {"mode": "run", "verdict": "frame-findings", "checks": ["the frame check found tilt: ..."],
+                   "cost": {"agents": 1}}
+        with tempfile.TemporaryDirectory() as folder:
+            subject = _write(folder, "design.txt", "The subject.")
+            frame = _write(folder, "frame.json", '{"title": "T", "brief": "b", "mode": "plan"}')
+            out = os.path.join(folder, "out.json")
+            fake = mock.Mock(return_value=mock.Mock(run=mock.Mock(return_value=stopped)))
+            with mock.patch.object(challenge, "Challenge", fake), mock.patch("builtins.print") as said:
+                code = challenge.main(["--subject", subject, "--frame", frame, "--out", out])
+        self.assertEqual(code, challenge.FRAME_STOP)
+        self.assertNotEqual(code, 0, "a run that did not happen never reads as finished")
+        line = said.call_args.args[0]
+        self.assertIn("--accept-frame", line)
+        self.assertNotIn("verdict", line)
 
     def test_the_command_takes_the_acceptance(self):
         with tempfile.TemporaryDirectory() as folder:

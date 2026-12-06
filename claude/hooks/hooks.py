@@ -155,15 +155,22 @@ _LEAD = r"^(?:[^\w\n]|_)*(?:\d+(?:[^\w\n]|_)+)?"
 #: heading, or with ``Nothing open``, and goes on with nothing but punctuation. The words
 #: inside a sentence close nothing, nor does one that begins with them ("Still open source").
 REPORT_CLOSE = re.compile(
-    _LEAD + r"(?:still open|nothing open)(?=[^\S\n]*(?:[^\w\s-]|_|$))", re.IGNORECASE | re.MULTILINE
+    _LEAD + r"(?:still open|nothing open)(?=[^\S\n]*(?:[^\w\s-]|_|$)|[^\S\n]+-(?:[^\S\n]|$))",
+    re.IGNORECASE | re.MULTILINE,
 )
+#: How many of the last message's lines its close may sit in: the block is the report's last
+#: part, so one above the report, or with a section after it, closes nothing.
+CLOSE_LINES = 20
+#: A section heading of a report, which no close is followed by.
+SECTION = re.compile(r"^#{1,6}[^\S\n]", re.MULTILINE)
 #: The kinds a ``Needs you`` line may be: what an option dialog cannot carry (a look at a
 #: thing, a step only the user takes), or what one already asked and got no answer to.
 NEEDS_KIND = r"(?:a look|a step|asked)\b"
 #: A line of the report that puts something to the user: ``Needs you`` after its mark and
 #: number, and (group ``kind``) the brackets that follow the words, where they name a kind.
 NEEDS = re.compile(
-    _LEAD + r"needs you\b(?P<kind>(?:[^\w\n]|_)*\(" + NEEDS_KIND + r")?", re.IGNORECASE | re.MULTILINE
+    _LEAD + r"needs you\b(?P<kind>(?:[^\w\n]|_)*(?:\d+(?:[^\w\n]|_)*)?\(" + NEEDS_KIND + r")?",
+    re.IGNORECASE | re.MULTILINE,
 )
 #: The agent's own memory notes: a turn that saved only these answered, it did no work.
 MEMORY = re.compile(r"[\\/]\.claude[\\/]projects[\\/][^\\/]+[\\/]memory[\\/]", re.IGNORECASE)
@@ -656,7 +663,13 @@ def _reported(data: dict):
     """Whether the turn's last message closes as a report does (``REPORT_CLOSE``);
     ``None`` where there is none to read, so nothing is asked on a guess."""
     last = _last(data)
-    return None if last is None else bool(REPORT_CLOSE.search(last))
+    if last is None:
+        return None
+    tail = "\n".join(last.rstrip().splitlines()[-CLOSE_LINES:])
+    close = None
+    for close in REPORT_CLOSE.finditer(tail):
+        pass
+    return close is not None and not SECTION.search(tail, close.end())
 
 
 def _parked(data: dict):

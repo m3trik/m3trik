@@ -113,7 +113,6 @@
   "light_utils/lightmap_baker/lightmap_records.py -> blendertk.env_utils._env_utils",
   "light_utils/lightmap_baker/lightmap_records.py -> blendertk.env_utils.fbx_utils",
   "mat_utils/_mat_utils.py -> blendertk.env_utils._env_utils",
-  "mat_utils/emissive_groups.py -> blendertk.env_utils.fbx_utils",
   "mat_utils/marmoset_bridge/_marmoset_bridge.py -> blendertk.env_utils.fbx_utils",
   "mat_utils/marmoset_bridge/_marmoset_bridge.py -> blendertk.env_utils.handoff_export",
   "mat_utils/marmoset_bridge/_marmoset_bridge.py -> blendertk.env_utils.usd",

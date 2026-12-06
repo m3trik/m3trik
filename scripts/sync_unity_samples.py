@@ -26,7 +26,8 @@ Maya a person opened), each in a new scene, exporting into a temp folder
 stamps its time), so staleness is semantic: each generated file's committed
 copy and its fresh export are described alike by what the sample is FOR
 (:func:`describe`: the records its feature reads, as the recipe's
-``RECORDS`` names them, their JSON parsed; the take names and windows; each
+``RECORDS`` names them, and those every model's import reads
+(:data:`EVERY_SAMPLE`), their JSON parsed; the take names and windows; each
 take's animated values; the node hierarchy; each mesh's counts; a digest of
 each embedded file's bytes) and compared. The ``handoff`` record is
 never part of it: it is the contract's prose and the producer's provenance,
@@ -93,6 +94,10 @@ PRODUCERS = ("maya", "python")
 #: The exit code of a run that could not answer (no Maya): never green.
 CANNOT_RUN = 2
 SCRIPT = "sync_unity_samples.py"
+#: The records every sample is described by, whatever its feature reads: the
+#: ``rendering`` record, whose look unitytk's LooksImporter puts on every
+#: model's root (:func:`described_records`).
+EVERY_SAMPLE = ("rendering",)
 #: A ``.meta`` this script writes for a generated file Unity has not met yet;
 #: the importer's settings are Unity's defaults until a project writes them,
 #: given the importer's version (:data:`IMPORTER_META`).
@@ -110,6 +115,12 @@ IMPORTER_META = {".fbx": "ModelImporter:\n  serializedVersion: 24200\n"}
 
 
 # ------------------------------------------------------------------ recipes
+def described_records(recipe) -> tuple:
+    """The records *recipe*'s sample is described by (:func:`describe`): its
+    ``RECORDS``, then :data:`EVERY_SAMPLE`'s."""
+    return tuple(dict.fromkeys((*recipe.RECORDS, *EVERY_SAMPLE)))
+
+
 def recipes(folder: Path = RECIPES) -> list:
     """Every recipe module under *folder*, by ``NAME``.
 
@@ -526,7 +537,7 @@ def sync_sample(recipe, produced: dict, fresh_dir: Path, sample_dir: Path, check
     records its ``RECORDS`` names), and the folder to those files alone
     (:func:`extras`). Returns whether anything drifted; copies the fresh file
     in, and removes an extra one, unless *check*."""
-    name, records = recipe.NAME, tuple(recipe.RECORDS)
+    name, records = recipe.NAME, described_records(recipe)
     failed = False
     for path in extras(sample_dir, produced[name]) if name in produced else ():
         rel = _rel(path)
@@ -578,7 +589,7 @@ def main(argv=None) -> int:
         for recipe in found:
             folder = samples_dir / recipe.NAME
             for path in sorted(folder.glob("*.fbx")):
-                print(json.dumps({_rel(path): describe(path, recipe.RECORDS)}, indent=2))
+                print(json.dumps({_rel(path): describe(path, described_records(recipe))}, indent=2))
         return 0
 
     manifest = package / "package.json"

@@ -172,20 +172,39 @@ class TestWhatASampleIsFor(unittest.TestCase):
         self.assertTrue(ptk.FbxMedia.set_record(str(self.copy), key, payload)["replaced"])
 
     def _differences(self):
-        records = self.shots.RECORDS
+        records = s.described_records(self.shots)
         return s.differences(s.describe(self.committed, records), s.describe(self.copy, records))
 
     def test_the_shots_sample_reads_the_animation_record(self):
         self.assertEqual(tuple(self.shots.RECORDS), ("animation",))
         self.assertEqual(list(s.describe(self.committed, self.shots.RECORDS)["records"]), ["animation"])
 
-    def test_a_reworded_handoff_is_no_drift(self):
-        def reword(handoff):
-            handoff["instructions"] = "Reworded."
-            for row in handoff["assembly"]:
-                row["spec"] = "Reworded."
+    def test_every_sample_is_described_by_its_rendering_record_too(self):
+        """Every model's import reads its ``rendering`` record (unitytk's
+        LooksImporter puts the look it states on the model's root), so a
+        sample's description holds it whatever its recipe names, and a
+        changed look is drift. Added: 2026-12-06"""
+        records = s.described_records(self.shots)
+        self.assertEqual(records, ("animation", "rendering"))
+        self.assertEqual(sorted(s.describe(self.committed, records)["records"]), list(records))
 
-        self._edit("handoff", reword)
+        def brighten(rendering):
+            rendering["renderer"]["toneMappingExposure"] = 2.0
+
+        self._edit("rendering", brighten)
+        self.assertEqual(
+            self._differences(), ["records.rendering.renderer.toneMappingExposure: 1.0 -> 2.0"]
+        )
+
+    def test_a_reworded_note_is_no_drift(self):
+        import pythontk as ptk
+
+        note = ptk.FbxMedia.note(str(self.copy))
+        note["instructions"] = "Reworded."
+        for row in note["assembly"]:
+            row["spec"] = "Reworded."
+        ptk.FbxMedia.set_note(str(self.copy), note)
+        self.assertEqual(ptk.FbxMedia.note(str(self.copy))["instructions"], "Reworded.")
         self.assertEqual(self._differences(), [])
 
     def test_a_renamed_shot_is_drift(self):

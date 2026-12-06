@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-12-06 -- The generated files name the lighting's own record (`scripts/sync_scene_records.py`), and every Unity sample is described by it (`scripts/sync_unity_samples.py` new `EVERY_SAMPLE`, `described_records`).** `records.js` holds every record a GLB carries in `RECORDS` (its `HANDOFF` and `BLOCKS` are gone) and `RELEASED_LIGHTING`, the note version a GLB written before states its lighting in; unitytk's C# policy file is `RenderingPolicy.g.cs`, beside the `rendering` record's reader. A sample's description holds its `rendering` record whatever its recipe names, since every model's import in Unity reads it (the Looks importer), so a changed look is drift; the seven Maya samples were exported again.
+  - Tests: `tests/test_sync_unity_samples.py` `test_every_sample_is_described_by_its_rendering_record_too`, `test_a_reworded_note_is_no_drift` (failed first; two committed-sample tests failed on the version 3 note until the re-export); `tests/test_sync_scene_records.py`.
+
 - **2026-12-05 -- The generated `records.js` states the node a GLB's records ride and the records it holds (`scripts/sync_scene_records.py` `CARRIER`, `RECORDS`); the container rows name `data_export.<key>` for a GLB.**
   - Tests: `tests/test_sync_scene_records.py`; `sync_scene_records.py --check` in sync.
 

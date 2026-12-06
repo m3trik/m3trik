@@ -1389,9 +1389,10 @@ def render_format_md(records=None) -> str:
         "a JSON string user property on a node named `data_export`; the GLB "
         "holds the record itself -- the same version and shape, its names "
         "resolved in the GLB's own scene -- as an object in the root "
-        "`extras`, under the same key; a USD delivery holds the FBX's JSON "
-        "string as the attribute `userProperties:<key>` of the prim "
-        "`data_export`.",
+        "`extras`, under the same key; a USD delivery holds the same JSON "
+        "text as the attribute `userProperties:<key>` of the prim "
+        "`data_export`, the `animation` record adding each shot's range "
+        "(a USD holds no takes).",
         f"- **One transport.** {records.TRANSPORT.text}.",
         f"- **One media transport.** {records.GLB_MEDIA.text}.",
         "- **Extensions name their readers.** A field only some readers use "

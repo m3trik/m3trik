@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-12-05 -- The generated `records.js` states the node a GLB's records ride and the records it holds (`scripts/sync_scene_records.py` `CARRIER`, `RECORDS`); the container rows name `data_export.<key>` for a GLB.**
+  - Tests: `tests/test_sync_scene_records.py`; `sync_scene_records.py --check` in sync.
+
 - **2026-12-05 -- The scene records' generator states each record's USD door as the format document does (`scripts/sync_scene_records.py`); the Maya-through-USD twin delivers one `.usdz` (`tests/unity_e2e/twins/maya_usd_materials.py`).** A record whose `usd` is empty declares no `x-usd`.
   - Tests: `tests/test_sync_scene_records.py` (red first); `tests/unity_e2e` 41 passed, the twin among them, after pythontk's USD to GLB fix.
 - **2026-12-05 -- The generated `GLB_MEDIA` constant states its type from its fields (`scripts/sync_scene_records.py` `render_media_js`); the Lightmaps recipe names the OpenEXR probe (`scripts/unity_samples/lightmaps.py`).** The JavaScript constant's JSDoc type was typed by hand beside the fields it describes, so a field added to pythontk's `GlbMedia` (`exr`, for a delivery's probe, OpenEXR now) left the type stale; each field now writes its own member (`string`, or `ReadonlyArray<string>` for a tuple). The Lightmaps sample is exported again with its probe files as `.exr`.

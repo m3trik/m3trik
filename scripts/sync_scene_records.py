@@ -130,6 +130,15 @@ def _records():
     return SceneRecords
 
 
+def _carrier_name() -> str:
+    """The deliverable carrier's name, as the store names it."""
+    _records()  # puts the checkout on sys.path
+    from pythontk.core_utils.engines.scene_export.scene_records import Scope
+    from pythontk.core_utils.engines.scene_export.scene_store import SceneStoreBase
+
+    return SceneStoreBase.name(Scope.DELIVERABLE)
+
+
 def _handoff():
     """``HandoffRecord`` from the same checkout as :func:`_records`."""
     _records()  # puts the checkout on sys.path
@@ -468,16 +477,17 @@ def render_records_js(records=None) -> str:
     lines += [f"  {line}" for line in _wrap(GENERATED, 72)[1:]]
     lines += [
         "",
-        "  The records a deliverable GLB carries in its root extras -- each one",
-        "  as it stands, a block in this page's word (readBlock) -- with its key,",
+        "  The records a deliverable GLB carries on its data_export node (CARRIER;",
+        "  extras.js recordsOf reads them) -- each one as it stands, a block in",
+        "  this page's word (readBlock) -- with its key,",
         "  the schema version this page reads, and, where it is declared, its",
         "  shape. A feature reads a block by these, never by a spelling of its own.",
         "*/",
         "",
         "/**",
-        " * A record a GLB carries in its root extras, as it stands.",
+        " * A record a GLB carries, as it stands.",
         " * @typedef {object} GlbRecord",
-        " * @property {string} key Its key in the root extras: its record's own.",
+        " * @property {string} key Its key: its record's own.",
         " * @property {number} version Its schema version: the one this page reads.",
         " * @property {string} since The release whose writer writes that version"
         " (\"<package> <version>\"), named to a file of a past one; empty where"
@@ -496,12 +506,21 @@ def render_records_js(records=None) -> str:
             f"export const {name} = Object.freeze({{ key: '{key}', version: {version}, since: '{since}' }});",
         ]
     lines += [
+        "/** Every record a GLB carries on its data_export node (CARRIER), the",
+        " * handoff aside. @type {ReadonlyArray<Readonly<GlbRecord>>} */",
+        f"export const RECORDS = Object.freeze([{', '.join(block[0] for block in blocks[:-1])}]);",
         "/** Every record above, for a pass over all of them. @type {ReadonlyArray<Readonly<GlbRecord>>} */",
         f"export const BLOCKS = Object.freeze([{', '.join(block[0] for block in blocks)}]);",
         "/** Root-extras keys of blocks a GLB written before these carries, which",
         " * nothing reads (SceneRecords.RETIRED_BLOCKS): a file holding one is",
         " * re-exported. @type {ReadonlyArray<string>} */",
         f"export const RETIRED_BLOCK_KEYS = Object.freeze([{', '.join(repr(key) for key in records.RETIRED_BLOCKS)}]);",
+        "/** The node a GLB's records ride, each as JSON text in its extras: the",
+        " * one named `name` at the root of the file's hierarchy, a converter's",
+        " * root (`converterRoot`) standing for its children",
+        " * (SceneRecords.glb_carrier). A file written before holds them in its",
+        " * root extras. @type {Readonly<{name: string, converterRoot: string}>} */",
+        f"export const CARRIER = Object.freeze({{ name: '{_carrier_name()}', converterRoot: '{records.GLB_CONVERTER_ROOT}' }});",
     ]
     lines += render_media_js(records)
     shapes = [records.shape(spec) for spec in records.glb_records()]
@@ -1305,7 +1324,7 @@ def container_rows(records=None) -> list:
             "every other record",
             "the record, in the frame from its next version",
             "a `data_export` user property",
-            "a root `extras` key",
+            "a JSON string in the extras of the node `data_export`",
             "a `userProperties:` attribute of the prim `data_export`",
         ),
     ]
@@ -1351,7 +1370,7 @@ def render_format_md(records=None) -> str:
         "statement where that form is the statement's own standard (UsdLux in "
         "a USD, glTF materials in a GLB), by the host's own exporter where it "
         "is another (an FBX light). Records of ours ride the FBX's user "
-        "properties (the node `data_export`), the GLB's root `extras` and a "
+        "properties and the GLB's node extras (the node `data_export` in each) and a "
         "USD delivery's `data_export` prim, defined in the root layer of its "
         "one `.usdz` package over the host's layer; a bare USD layer carries "
         "none.",
@@ -1388,8 +1407,8 @@ def render_format_md(records=None) -> str:
         "- **One key per record, in every file.** The FBX holds a record as "
         "a JSON string user property on a node named `data_export`; the GLB "
         "holds the record itself -- the same version and shape, its names "
-        "resolved in the GLB's own scene -- as an object in the root "
-        "`extras`, under the same key; a USD delivery holds the same JSON "
+        "resolved in the GLB's own scene -- as the same JSON string in the "
+        "extras of its node `data_export`, under the same key; a USD delivery holds the same JSON "
         "text as the attribute `userProperties:<key>` of the prim "
         "`data_export`, the `animation` record adding each shot's range "
         "(a USD holds no takes).",
@@ -1409,7 +1428,7 @@ def render_format_md(records=None) -> str:
     def in_glb(spec) -> str:
         if spec is records.HANDOFF:
             return f"`extras.{spec.key}` v{spec.version}"
-        return f"`extras.{spec.key}` v{spec.version}" if spec.glb_verbatim else "--"
+        return f"`data_export.{spec.key}` v{spec.version}" if spec.glb_verbatim else "--"
 
     def in_usd(spec) -> str:
         held = f"`data_export.userProperties:{spec.key}` v{spec.version}"
@@ -1444,15 +1463,17 @@ def render_format_md(records=None) -> str:
                 "",
                 f"### In the GLB: `extras.{spec.key}`, version {spec.version}",
                 "",
-                "The same shape, its addresses the GLB's (`extras.<key>`).",
+                "The same shape, and the same addresses: a record's "
+                "`data_export.<key>`, in the extras of the GLB's node `data_export`.",
             ]
         elif spec.glb_verbatim:
             lines += [
                 "",
-                f"### In the GLB: `extras.{spec.key}`, version {spec.version}",
+                f"### In the GLB: `data_export.{spec.key}`, version {spec.version}",
                 "",
                 "The record itself, as the FBX carries it: the same version and "
-                "shape, its names resolved in the GLB's own scene.",
+                "shape, its names resolved in the GLB's own scene, its JSON text "
+                "in the extras of the node `data_export`.",
             ]
     return "\n".join(lines) + "\n"
 

@@ -488,7 +488,9 @@ class TestGeneratedTypes(unittest.TestCase):
                 self.assertIn(f"\n## {spec.key}\n", text)
                 self.assertIn(f"`data_export.{spec.key}` v{spec.version}", text)
                 if spec.glb_verbatim:
-                    self.assertIn(f"`extras.{spec.key}` v{spec.version}", text)
+                    self.assertIn(
+                        f"### In the GLB: `data_export.{spec.key}`, version {spec.version}", text
+                    )
         self.assertEqual(
             _text(s.FORMAT_MD),
             text,

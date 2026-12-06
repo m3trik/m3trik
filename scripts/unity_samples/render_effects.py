@@ -16,13 +16,14 @@ shots, one take each:
   material, whose emission the group's weight keys (a material ``emission``
   channel).
 
-Every channel the ``render_effects`` record holds rides it, each curve on its
-proxy in each take. unitytk's RenderEffectsImporter gives the box a Fade and
-the sphere a Highlight, binds the lamp copy's weight to an Emission Track,
-the blink to the panel's active state, and makes the twins into the model; its
-Edit Mode tests (``Features/RenderEffects/Tests/RenderEffectsSampleTests.cs``)
-state the same. The emission map is written here with the standard library
-alone (the Materials recipe's writer).
+The ``render_effects`` record states each effect's curve in each take, in
+seconds from the take's start. unitytk's RenderEffectsImporter gives the model
+a Render Effects Player holding them, the box a Fade, the sphere a Highlight
+and the lamp copy an Emission Track, and makes the twins they wear into the
+model; the player drives them from the take that plays. Its Edit Mode tests
+(``Features/RenderEffects/Tests/RenderEffectsSampleTests.cs``) state the same.
+The emission map is written here with the standard library alone (the
+Materials recipe's writer).
 """
 
 from unity_samples._images import write_png
@@ -32,9 +33,9 @@ NAME = "RenderEffects"
 DESCRIPTION = (
     "Render effects over two shots: a box that fades out and back (Fade), a sphere "
     "that pulses a highlight over its mapped emission (Highlight), and a two-material "
-    "panel that blinks off for a moment and whose lamp group switches on (its active "
-    "state, and an Emission Track on the group's material); the twins they wear are "
-    "made into the model. The demo scene plays the two shots in order."
+    "panel that blinks off for a moment and whose lamp group switches on (an Emission "
+    "Track on the group's material). The model's Render Effects Player draws them from "
+    "the clip that plays; the demo scene plays the two shots in order."
 )
 #: The exported file's stem (``RenderEffects.fbx``).
 MODEL = "RenderEffects"

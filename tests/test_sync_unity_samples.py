@@ -360,15 +360,15 @@ class TestTheCommittedMaterialsSample(unittest.TestCase):
 
 class TestTheCommittedRenderEffectsSample(unittest.TestCase):
     """The committed RenderEffects FBX, read as --check reads it (no Maya): every
-    channel the render_effects record holds, each on its curve proxy in both
-    takes, over the mapped emission and the group copy its materials record
-    states. Added: 2026-11-07"""
+    effect's curve in both takes, as the render_effects record states it, over
+    the mapped emission and the group copy its materials record states.
+    Added: 2026-11-07; v3: 2026-12-06"""
 
     def setUp(self):
         self.fbx = s.records.unity_package() / s.SAMPLES / "RenderEffects" / "RenderEffects.fbx"
         (self.recipe,) = [r for r in s.recipes() if r.NAME == "RenderEffects"]
 
-    def test_it_carries_every_channel_of_the_record_on_its_proxy_in_each_take(self):
+    def test_its_record_states_every_effects_curve_in_each_take(self):
         import pythontk as ptk
 
         described = s.describe(self.fbx, s.described_records())
@@ -376,25 +376,21 @@ class TestTheCommittedRenderEffectsSample(unittest.TestCase):
             [t["take"] for t in described["takes"]], ["FadeOut", "FadeIn"], "one take per shot, in shot order"
         )
         record = described["records"]["render_effects"]
+        self.assertEqual(record["tracks"], [{"node": "Sphere", "highlight_color": [0.2, 0.6, 1.0], "highlight_color_dim": [0.0, 0.0, 0.0]}])
         self.assertEqual(
-            {t["node"]: t["channels"] for t in record["tracks"]},
-            {"Box": ["opacity"], "Panel": ["visibility"], "Sphere": ["highlight"]},
+            record["materials"], [{"material": "Lamp_MAT_Signal", "emission_color": [1.0, 0.8, 0.3], "emission_strength": 1.0}]
         )
-        (sphere,) = [t for t in record["tracks"] if t["node"] == "Sphere"]
-        self.assertEqual((sphere["highlight_color"], sphere["highlight_color_dim"]), ([0.2, 0.6, 1.0], [0.0, 0.0, 0.0]))
+        curves = {(c["clip"], c["target"], c["channel"]): c["keys"] for c in record["curves"]}
+        effects = {("Box", "opacity"), ("Sphere", "highlight"), ("Panel", "visibility"), ("Lamp_MAT_Signal", "emission")}
+        self.assertEqual(set(curves), {(take, *effect) for take in ("FadeOut", "FadeIn") for effect in effects})
+        fps, (_, first, last) = 24.0, self.recipe.SHOTS[0]
+        (start, end, _), _ = self.recipe.FADES
         self.assertEqual(
-            record["materials"],
-            [{"material": "Lamp_MAT_Signal", "channels": ["emission"], "emission_color": [1.0, 0.8, 0.3], "emission_strength": 1.0}],
+            curves["FadeOut", "Box", "opacity"],
+            [[round((frame - first) / fps, 6), value, "linear"] for frame, value in ((first, 1.0), (start, 1.0), (end, 0.0), (last, 0.0))],
+            "the recipe's fade out, in seconds from its take's start",
         )
-        self.assertEqual(
-            {n for n in described["nodes"] if "__" in n},
-            {"Box/Box__opacity", "Panel/Panel__visibility", "Sphere/Sphere__highlight", "data_export/Lamp_MAT_Signal__emission"},
-            "one proxy per channel: under its node, or under the carrier for a material",
-        )
-        curves = ptk.MeshConvert.render_effect_curves(ptk.FbxFile.load(str(self.fbx), decode_arrays=ptk.FbxFile.CURVE_ARRAYS))
-        channels = {("Box", "opacity"), ("Panel", "visibility"), ("Sphere", "highlight"), ("Lamp_MAT_Signal", "emission")}
-        for take in ("FadeOut", "FadeIn"):
-            self.assertEqual(set(curves[take]), channels, take)
+        self.assertEqual(described["nodes"], ["Box", "Panel", "Sphere", "data_export"], "the scene's objects and no helper")
         verdict = ptk.ExportVerifier(fbx=str(self.fbx), sidecar=None).run(["check_fbx_render_effects", "check_fbx_records"])
         self.assertTrue(verdict.ok, verdict.summary())
 
@@ -419,20 +415,10 @@ class TestTheCommittedRenderEffectsSample(unittest.TestCase):
         stale FBX passed --check. Added: 2026-11-07"""
         described = s.describe(self.fbx, s.described_records())
         self.assertEqual(list(described["animation"]), ["FadeOut", "FadeIn"])
-        for take in ("FadeOut", "FadeIn"):
-            self.assertLessEqual(
-                {"Box/Box__opacity:Lcl Scaling.X", "Sphere/Sphere__highlight:Lcl Scaling.X",
-                 "Panel/Panel__visibility:Lcl Scaling.X", "data_export/Lamp_MAT_Signal__emission:Lcl Scaling.X"},
-                set(described["animation"][take]),
-                f"{take}: every proxy's curve",
-            )
         fps = 24.0
-        opacity = {t: v for t, v, _ in described["animation"]["FadeOut"]["Box/Box__opacity:Lcl Scaling.X"]}
-        (start, end, _), _ = self.recipe.FADES
+        blink = {t: v for t, v, _ in described["animation"]["FadeOut"]["Panel:Visibility.Visibility"]}
         self.assertEqual(
-            (opacity[round(start / fps, 4)], opacity[round((start + end) / 2 / fps, 4)], opacity[round(end / fps, 4)]),
-            (1.0, 0.5, 0.0),
-            "the recipe's fade out, frame by frame in seconds",
+            {frame: blink[round(frame / fps, 4)] for frame, _ in self.recipe.BLINK}, dict(self.recipe.BLINK), "the recipe's blink, as FBX keys it"
         )
         with tempfile.TemporaryDirectory() as tmp:
             png = Path(self.recipe.write_emission_map(str(Path(tmp, "map.png")))).read_bytes()
@@ -444,6 +430,33 @@ class TestTheCommittedRenderEffectsSample(unittest.TestCase):
             b = Path(self.recipe.write_emission_map(str(Path(tmp, "b.png")))).read_bytes()
         self.assertEqual(a, b, "the same bytes on every run")
         self.assertTrue(a.startswith(b"\x89PNG\r\n\x1a\n"))
+
+
+class TestTheCommittedAnimationAudioSample(unittest.TestCase):
+    """The committed AnimationAudio FBX, read as --check reads it (no Maya): one
+    sound, inside the file in FBX's own audio objects, cued in each of the two
+    takes it crosses. Added: 2026-12-06"""
+
+    def test_its_sound_rides_fbx_s_own_audio_objects_and_is_cued_in_both_takes(self):
+        import pythontk as ptk
+
+        fbx = s.records.unity_package() / s.SAMPLES / "AnimationAudio" / "AnimationAudio.fbx"
+        (recipe,) = [r for r in s.recipes() if r.NAME == "AnimationAudio"]
+        described = s.describe(fbx, s.described_records())
+        sound, start, seconds = recipe.SOUND
+        record = described["records"]["audio"]
+        self.assertEqual(described["sounds"], [sound] * 2, "one audio object per take it is heard in: what --check held to no slot")
+        self.assertEqual(described["media"], {f"{sound}.wav": "bytes:" + record["media"][f"{sound}.wav"]}, "its bytes, once")
+        fps, (_, first, last) = 24.0, recipe.SHOTS[0]
+        (before, after) = record["cues"]
+        self.assertEqual((before["clip"], after["clip"]), tuple(name for name, _, _ in recipe.SHOTS))
+        self.assertAlmostEqual(before["time"], (start - first) / fps, places=5)
+        self.assertAlmostEqual(before["stop"], (last - first) / fps, places=5, msg="cut where its take ends")
+        self.assertEqual(after["time"], 0.0)
+        self.assertAlmostEqual(after["offset"], (recipe.SHOTS[1][1] - start) / fps, places=5, msg="on from where it had reached")
+        self.assertAlmostEqual(after["offset"] + after["stop"], seconds, places=5, msg="to its own end")
+        verdict = ptk.ExportVerifier(fbx=str(fbx), sidecar=None).run(["check_fbx_records", "check_fbx_dependencies"])
+        self.assertTrue(verdict.ok, verdict.summary())
 
 
 class TestTheCommittedLightmapsSample(unittest.TestCase):

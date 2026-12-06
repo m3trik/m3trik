@@ -55,7 +55,6 @@ import argparse
 import hashlib
 import importlib.util
 import json
-import re
 import shutil
 import sys
 import uuid
@@ -300,8 +299,8 @@ def _digest(content: bytes) -> str:
 
 
 #: The node channels whose keys a sample's description holds, beside every
-#: animated user property: a transform's (a curve proxy's ``scale.x`` is the
-#: animated-value transport's FBX carrier) and the node's own visibility.
+#: animated user property: a transform's and the node's own visibility. (An
+#: effect's curves are the ``render_effects`` record's, described with it.)
 ANIMATED = ("Lcl Translation", "Lcl Rotation", "Lcl Scaling", "Visibility")
 
 
@@ -317,13 +316,15 @@ def describe_fbx(path: Path, records=()) -> dict:
       (``start``, ``end``, in seconds to four places);
     - ``animation``: per take, every key of each animated channel
       (:data:`ANIMATED` and the user properties), by ``<node path>:<property>.<component>``
-      (``Box/Box__opacity:Lcl Scaling.X``), each ``[seconds, value,
+      (``Panel/Lamp:Lcl Rotation.Y``), each ``[seconds, value,
       interpolation]``, times and values to four places;
     - ``nodes``: every model's path from the root (``Box``, ``data_export``),
       sorted;
     - ``meshes``: per mesh, its vertex and polygon-vertex counts;
     - ``media``: per embedded file, by its file name, a digest of what it
       holds (:func:`_digest`: an image's texels, another file's bytes);
+    - ``sounds``: the FBX's own audio objects, by name, a sound that rides
+      another slot being one no application plays from the file;
     - ``machine_paths``: how many folders of the machine that wrote it the
       file names (``check_public_hygiene.MACHINE_PATH``: a user's home, a
       drive-letter folder) -- none in a delivery, so a committed sample that
@@ -410,15 +411,10 @@ def describe_fbx(path: Path, records=()) -> dict:
             ]
         animation[take] = dict(sorted(channels.items()))
 
-    media = {}
-    for record in fbx.iter_objects():
-        if record["name"] != "Video":
-            continue
-        fields = {child["name"]: child["props"] for child in record["children"]}
-        content = (fields.get("Content") or [None])[0]
-        filename = _text((fields.get("Filename") or fields.get("RelativeFilename") or [""])[0])
-        if isinstance(content, (bytes, bytearray)) and content and isinstance(filename, str):
-            media[re.split(r"[\\/]", filename)[-1]] = _digest(bytes(content))
+    embedded = [entry["name"] for entry in ptk.FbxMedia.embedded(str(path))]
+    with ptk.TempArtifacts("unity_samples", policy="scoped") as scratch:
+        extracted = ptk.FbxMedia.extract(str(path), scratch.dir_path(), embedded)
+        media = {name: _digest(Path(file).read_bytes()) for name, file in extracted.items()}
     return {
         "records": carried,
         "takes": takes,
@@ -426,6 +422,7 @@ def describe_fbx(path: Path, records=()) -> dict:
         "nodes": sorted(path_of(uid) for uid in parent),
         "meshes": meshes,
         "media": dict(sorted(media.items())),
+        "sounds": sorted(fbx.object_name(record) for record in fbx.iter_objects() if record["name"] == "Audio"),
         "machine_paths": len(hygiene.MACHINE_PATH.findall(path.read_bytes())),
     }
 

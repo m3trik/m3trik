@@ -1269,7 +1269,8 @@ def _light_pass():
 def container_rows(records=None) -> list:
     """The end state, fact by container: ``(fact, our statement, FBX, GLB,
     USD)`` per fact a container states in its own native form, then the
-    records, whose USD cells are each record's own (``RecordSpec.usd``)."""
+    records, each of which a USD delivery holds on its ``data_export`` prim
+    beside what states it in USD's own terms (``RecordSpec.usd``)."""
     records = records or _records()
     return [
         (
@@ -1305,7 +1306,7 @@ def container_rows(records=None) -> list:
             "the record, in the frame from its next version",
             "a `data_export` user property",
             "a root `extras` key",
-            "its *In the USD* cell below",
+            "a `userProperties:` attribute of the prim `data_export`",
         ),
     ]
 
@@ -1331,9 +1332,10 @@ def render_format_md(records=None) -> str:
         f"<!-- {GENERATED} -->",
         "",
         "Every FBX, GLB and USD a scene exports states each fact once, in the "
-        "terms of the open standard that states it whole; an FBX and a GLB "
-        "carry the scene's records too, and the file's `handoff` says how to "
-        "read them. Everything below is generated from the declarations every "
+        "terms of the open standard that states it whole; each carries the "
+        "scene's records too (a USD delivery as one `.usdz` package), and the "
+        "file's `handoff` says how to read them. Everything below is "
+        "generated from the declarations every "
         "writer and reader is held to -- `pythontk.SceneRecords`, "
         "`HandoffRecord` and each record's declared shape -- so it cannot "
         "drift from what the readers enforce.",
@@ -1349,7 +1351,10 @@ def render_format_md(records=None) -> str:
         "statement where that form is the statement's own standard (UsdLux in "
         "a USD, glTF materials in a GLB), by the host's own exporter where it "
         "is another (an FBX light). Records of ours ride the FBX's user "
-        "properties and the GLB's root `extras`; a USD carries none.",
+        "properties (the node `data_export`), the GLB's root `extras` and a "
+        "USD delivery's `data_export` prim, defined in the root layer of its "
+        "one `.usdz` package over the host's layer; a bare USD layer carries "
+        "none.",
         f"- **One frame.** A record whose version is in the frame (`x-in-frame` "
         f"in the schema) states its values in {records.FRAME.text}. Any other "
         "states its units in its assembly and what departs in its *Frame* "
@@ -1372,7 +1377,7 @@ def render_format_md(records=None) -> str:
         "",
         "The table is the end state; until each host's exports are built to "
         "it, a host's GLB may write its own lights, and a host's USD its "
-        "lights at its own conversion and a `data_export` prim nothing reads.",
+        "lights at its own conversion.",
         "",
         f"**A light in a USD.** {_light_pass().STAGE_UNITS}",
         "",
@@ -1384,7 +1389,9 @@ def render_format_md(records=None) -> str:
         "a JSON string user property on a node named `data_export`; the GLB "
         "holds the record itself -- the same version and shape, its names "
         "resolved in the GLB's own scene -- as an object in the root "
-        "`extras`, under the same key.",
+        "`extras`, under the same key; a USD delivery holds the FBX's JSON "
+        "string as the attribute `userProperties:<key>` of the prim "
+        "`data_export`.",
         f"- **One transport.** {records.TRANSPORT.text}.",
         f"- **One media transport.** {records.GLB_MEDIA.text}.",
         "- **Extensions name their readers.** A field only some readers use "
@@ -1403,12 +1410,16 @@ def render_format_md(records=None) -> str:
             return f"`extras.{spec.key}` v{spec.version}"
         return f"`extras.{spec.key}` v{spec.version}" if spec.glb_verbatim else "--"
 
+    def in_usd(spec) -> str:
+        held = f"`data_export.userProperties:{spec.key}` v{spec.version}"
+        return f"{held}; {spec.usd}" if spec.usd else held
+
     deliverable = list(records.deliverable())
     for spec in deliverable:
         lines.append(
             f"| [`{spec.key}`](#{spec.key}) "
             f"| `data_export.{spec.key}` v{spec.version} | {in_glb(spec)} "
-            f"| {spec.usd} | {frame_cell(spec)} "
+            f"| {in_usd(spec)} | {frame_cell(spec)} "
             f"| {', '.join(spec.consumers) or '--'} "
             f"| {spec.description.replace('|', '/')} |"
         )

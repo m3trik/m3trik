@@ -606,15 +606,19 @@ class TestPublishedContract(unittest.TestCase):
         self.assertIn("light_readers.json", text)  # the readers measured, by name
 
     def test_each_records_row_says_what_a_usd_carries_and_whether_it_is_in_the_frame(self):
-        """Every deliverable's row has its USD cell (``RecordSpec.usd``) and its
-        frame cell (``in_frame``; what departs, ``outside_frame``, until its
-        next version). Added: 2026-12-05"""
+        """Every deliverable's row has its USD cell -- the record's attribute
+        on the prim ``data_export``, then what states the fact in USD's own
+        terms (``RecordSpec.usd``) -- and its frame cell (``in_frame``; what
+        departs, ``outside_frame``, until its next version). Added: 2026-12-05"""
         text = s.render_format_md()
         self.assertIn("| Record | In the FBX | In the GLB | In the USD | Frame | Read by | Holds |", text)
+        self.assertNotIn("a USD carries none", text)
+        self.assertNotIn("not carried", text)
         for spec in s._records().deliverable():
             with self.subTest(record=spec.key):
                 row = next(line for line in text.splitlines() if line.startswith(f"| [`{spec.key}`]"))
-                self.assertIn(f"| {spec.usd} |", row)
+                held = f"`data_export.userProperties:{spec.key}` v{spec.version}"
+                self.assertIn(f"| {held}; {spec.usd} |" if spec.usd else f"| {held} |", row)
                 if spec.outside_frame:
                     self.assertIn(spec.outside_frame, row)
                     self.assertIn(f"v{spec.version + 1}", row)

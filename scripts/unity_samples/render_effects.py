@@ -36,10 +36,6 @@ DESCRIPTION = (
     "state, and an Emission Track on the group's material); the twins they wear are "
     "made into the model. The demo scene plays the two shots in order."
 )
-#: The records the sample is held to: ``render_effects``, which the Render
-#: Effects feature reads, and ``materials``, which gives the sphere its mapped
-#: emission and the lamp group its copy -- what the effects are drawn over.
-RECORDS = ("render_effects", "materials")
 #: The exported file's stem (``RenderEffects.fbx``).
 MODEL = "RenderEffects"
 #: The scene's rate: Maya's ``film`` (24 fps).

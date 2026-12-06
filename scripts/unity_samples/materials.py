@@ -25,9 +25,6 @@ DESCRIPTION = (
     "four times its colour; an unlit colour; and a tiled, offset colour map. The demo "
     "scene lines them up under a light."
 )
-#: The records the Materials feature reads (its MaterialsImporter): the sample
-#: is described, and held to its recipe, by these and the delivery's structure.
-RECORDS = ("materials",)
 #: The exported file's stem (``Materials.fbx``).
 MODEL = "Materials"
 #: The spheres' radius and spacing (centimeters).

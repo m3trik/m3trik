@@ -7,11 +7,6 @@ producer's public API and exports it as a user does. It declares:
 
 - ``NAME``: the sample's folder under ``Samples~/`` and its display name.
 - ``DESCRIPTION``: one sentence, the Package Manager's Samples tab.
-- ``RECORDS``: the scene records the feature reads (``("animation",)``): the
-  sample is held to its recipe by these, every record a Unity import reads
-  (``sync_unity_samples.described_records``) and the delivery's structure
-  (takes, nodes, meshes), never by a record no Unity import reads or the
-  note's prose.
 - ``build(out_dir) -> list``: run in a new, empty Maya scene; exports into
   *out_dir* and returns the names of the files it wrote. Imports Maya and
   mayatk inside, so the module imports anywhere.

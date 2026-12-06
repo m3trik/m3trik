@@ -39,9 +39,6 @@ DESCRIPTION = (
     "through Unity's native lightmap fields; and the bake's reflection probe, a box-projected Reflection "
     "Probe whose panorama holds the bake's light. The demo scene shows them lit by the set alone."
 )
-#: The record the Lightmaps feature reads (its LightmapsImporter): the sample
-#: is described, and held to its recipe, by it and the delivery's structure.
-RECORDS = ("lightmaps",)
 #: The exported file's stem (``Lightmaps.fbx``); the probe is named after the
 #: scene, as the baker names it (``<scene>_Probe.exr``).
 MODEL = "Lightmaps"

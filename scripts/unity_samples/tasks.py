@@ -40,9 +40,6 @@ DESCRIPTION = (
     "in it, a camera that looks about with the right mouse button and clicks to select, "
     "and plays it."
 )
-#: No scene record: the kit reads the sheet and the plan, and the delivery's
-#: takes and nodes, which every sample's description holds anyway.
-RECORDS = ()
 #: Written in this interpreter, not a DCC's (``sync_unity_samples.py``).
 PRODUCER = "python"
 

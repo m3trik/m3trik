@@ -67,8 +67,9 @@ python <this skill's folder>/challenge.py --subject <file> --frame <frame.json> 
   one line per agent; the result is the `--out` file. It stops after its frame check when
   that finds a missing criterion, a missing rival or a tilt (`verdict: frame-findings`):
   take them into the frame, or run the same command with `--accept-frame`; the frame
-  check's answer is kept and not paid for again. Scenarios it adds stop nothing: the first
-  `limits.adopt_scenarios` are walked (none by default), and `checks` names the rest.
+  check's answer is kept and not paid for again. Scenarios it adds stop nothing: in a
+  comparison the first `limits.adopt_scenarios` are walked (none by default), and `checks`
+  names the rest.
 
 `--previous <file>` hands reviewers the last revision so they concentrate on what changed, and puts it in the comparison as one more design, blind like the rest: the result's `revision` says whether the new one scored higher, how the two fared scenario by scenario (`walk`: better, worse, same, and each change), and how much it grew (`words`); a regression reads as `rival-wins:Previous revision`. Keep the scenarios of the run before, word for word, and add new ones after them: a score from another run compares nothing.
 `--claude <path>` names the `claude` command when it is not on PATH. Paths in the frame's `evidence` and `roots` are read from the folder the command runs in, and each agent is handed them whole.

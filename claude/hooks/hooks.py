@@ -160,9 +160,11 @@ REPORT_CLOSE = re.compile(
 )
 #: How many of the last message's lines its close may sit in: the block is the report's last
 #: part, so one above the report, or with a section after it, closes nothing.
-CLOSE_LINES = 20
+CLOSE_LINES = 40
 #: A section heading of a report, which no close is followed by.
 SECTION = re.compile(r"^#{1,6}[^\S\n]", re.MULTILINE)
+#: A fenced block, whose lines are a command's or a file's, never the report's.
+FENCE = re.compile(r"^[^\S\n]*(`{3,}|~{3,}).*?^[^\S\n]*\1", re.MULTILINE | re.DOTALL)
 #: The kinds a ``Needs you`` line may be: what an option dialog cannot carry (a look at a
 #: thing, a step only the user takes), or what one already asked and got no answer to.
 NEEDS_KIND = r"(?:a look|a step|asked)\b"
@@ -669,7 +671,7 @@ def _reported(data: dict):
     close = None
     for close in REPORT_CLOSE.finditer(tail):
         pass
-    return close is not None and not SECTION.search(tail, close.end())
+    return close is not None and not SECTION.search(FENCE.sub("", tail[close.end():]))
 
 
 def _parked(data: dict):

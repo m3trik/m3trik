@@ -15,9 +15,6 @@ DESCRIPTION = (
     "ShotList that gives each clip its description and section; the demo scene "
     "plays the shots in order and shows the playing shot's description."
 )
-#: The records the Shots feature reads (its ShotsImporter): the sample is
-#: described, and held to its recipe, by these and the delivery's structure.
-RECORDS = ("animation",)
 #: The exported file's stem (``Shots.fbx``).
 MODEL = "Shots"
 #: The scene's rate: Maya's ``film``.

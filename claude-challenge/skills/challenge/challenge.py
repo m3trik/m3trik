@@ -1277,8 +1277,8 @@ class Challenge:
                     "dropped": self.dropped, "errors": self.errors, "cost": self.cost()}
         # A paid run stops here when the frame check found the test wanting: its findings used to arrive with
         # the result, after the spend. Its answer is kept, so the same command with --accept-frame goes on
-        # from it. Scenarios it adds stop nothing: the first adopt_scenarios of them are walked (none by
-        # default), and the result's checks name the rest.
+        # from it. Scenarios it adds stop nothing: in a comparison the first adopt_scenarios of them are
+        # walked (none by default), and the result's checks name the rest.
         found = [k for k in ("missing_criteria", "missing_rivals", "tilt") if (frame or {}).get(k)]
         if self.mode == "run" and found and not A.get("accept_frame"):
             return {"mode": self.mode, "verdict": "frame-findings",
@@ -1641,8 +1641,9 @@ class Challenge:
         if untested:
             checks.append("the frame check named %s rival(s) this run did not test: %s (frame.missing_rivals)"
                           % (len(untested), "; ".join(untested)))
-        missing = [s for s in (frame or {}).get("missing_scenarios") or [] if str(s).strip()]
-        unwalked = len(missing) - (min(len(missing), self.L["adopt_scenarios"]) if self.compares else 0)
+        # Only a comparison walks scenarios: a run without one has none to add to.
+        missing = [s for s in (frame or {}).get("missing_scenarios") or [] if str(s).strip()] if self.compares else []
+        unwalked = len(missing) - min(len(missing), self.L["adopt_scenarios"])
         if unwalked:
             checks.append("the frame check named %s scenario%s this run did not walk (frame.missing_scenarios): add "
                           "them to the frame's scenarios, or raise limits.adopt_scenarios"

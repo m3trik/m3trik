@@ -784,10 +784,16 @@ class TestReportWords(unittest.TestCase):
 
     def test_a_close_above_the_report_closes_nothing(self):
         # The block is the report's last part: one at the top, with the report under it, is no close.
-        report = "\n".join("Line %d of what was done." % n for n in range(30))
+        report = "\n".join("Line %d of what was done." % n for n in range(60))
         self.assertIs(self.closes("## Still open\n- one\n\n## What changed\n" + report), False)
         self.assertIs(self.closes("## Still open\n- one\n\n" + report), False)
         self.assertIs(self.closes(report + "\n\n## Still open\n- one\n- two"), True)
+        fenced = "\n```bash\n# run it again\npython run.py\n```\n"
+        self.assertIs(self.closes(report + "\n\n## Still open\n- one, by:" + fenced + "- two"), True,
+                      "a comment inside a fence is no section")
+        block = "\n".join("- item %d" % n for n in range(30))
+        self.assertIs(self.closes(report + "\n\n## Still open\n" + block), True, "a long block is still last")
+        self.assertIs(self.closes(report + "\n\n## Still open\n- one\n\n# Appendix\nmore"), False)
 
     def test_a_sentence_that_begins_with_the_words_closes_nothing(self):
         sentences = (

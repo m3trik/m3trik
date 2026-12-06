@@ -32,7 +32,7 @@ PACKAGE = '{\n  "name": "com.example.pkg",\n  "version": "1.0.0",\n  "author": {
 
 
 def _recipe(name, description="what it shows"):
-    return SimpleNamespace(NAME=name, DESCRIPTION=description, RECORDS=("animation",), build=lambda out: [])
+    return SimpleNamespace(NAME=name, DESCRIPTION=description, build=lambda out: [])
 
 
 def _run(argv):
@@ -83,8 +83,8 @@ class TestRecipes(unittest.TestCase):
         (self.folder / f"{stem}.py").write_text(body, encoding="utf-8")
 
     def test_each_module_is_a_recipe_by_its_name_and_private_modules_are_not(self):
-        self._write("b", 'NAME = "Beta"\nDESCRIPTION = "b"\nRECORDS = ()\ndef build(out):\n    return []\n')
-        self._write("a", 'NAME = "Zed"\nDESCRIPTION = "z"\nRECORDS = ()\ndef build(out):\n    return []\n')
+        self._write("b", 'NAME = "Beta"\nDESCRIPTION = "b"\ndef build(out):\n    return []\n')
+        self._write("a", 'NAME = "Zed"\nDESCRIPTION = "z"\ndef build(out):\n    return []\n')
         self._write("_helpers", "X = 1\n")
         found = s.recipes(self.folder)
         self.assertEqual([r.NAME for r in found], ["Beta", "Zed"])
@@ -92,18 +92,18 @@ class TestRecipes(unittest.TestCase):
 
     def test_a_recipe_missing_a_declaration_or_sharing_a_name_is_refused(self):
         self._write("a", 'NAME = "A"\ndef build(out):\n    return []\n')
-        with self.assertRaisesRegex(ValueError, "declares no DESCRIPTION, RECORDS"):
+        with self.assertRaisesRegex(ValueError, "declares no DESCRIPTION: see"):
             s.recipes(self.folder)
-        self._write("a", 'NAME = "A"\nDESCRIPTION = "a"\nRECORDS = ()\ndef build(out):\n    return []\n')
-        self._write("b", 'NAME = "A"\nDESCRIPTION = "b"\nRECORDS = ()\ndef build(out):\n    return []\n')
+        self._write("a", 'NAME = "A"\nDESCRIPTION = "a"\ndef build(out):\n    return []\n')
+        self._write("b", 'NAME = "A"\nDESCRIPTION = "b"\ndef build(out):\n    return []\n')
         with self.assertRaisesRegex(ValueError, "two recipes are named 'A'"):
             s.recipes(self.folder)
 
     def test_a_recipe_runs_in_maya_unless_it_names_another_producer(self):
-        self._write("a", 'NAME = "A"\nDESCRIPTION = "a"\nRECORDS = ()\ndef build(out):\n    return []\n')
-        self._write("b", 'NAME = "B"\nDESCRIPTION = "b"\nRECORDS = ()\nPRODUCER = "python"\ndef build(out):\n    return []\n')
+        self._write("a", 'NAME = "A"\nDESCRIPTION = "a"\ndef build(out):\n    return []\n')
+        self._write("b", 'NAME = "B"\nDESCRIPTION = "b"\nPRODUCER = "python"\ndef build(out):\n    return []\n')
         self.assertEqual([s.producer(r) for r in s.recipes(self.folder)], ["maya", "python"])
-        self._write("b", 'NAME = "B"\nDESCRIPTION = "b"\nRECORDS = ()\nPRODUCER = "houdini"\ndef build(out):\n    return []\n')
+        self._write("b", 'NAME = "B"\nDESCRIPTION = "b"\nPRODUCER = "houdini"\ndef build(out):\n    return []\n')
         with self.assertRaisesRegex(ValueError, "b.py names producer 'houdini'"):
             s.recipes(self.folder)
 
@@ -147,9 +147,8 @@ class TestComparison(unittest.TestCase):
 
 
 class TestWhatASampleIsFor(unittest.TestCase):
-    """A sample is described by what its import reads -- the records its
-    recipe names (``RECORDS``) and every record a Unity import reads -- and
-    the delivery's structure, never by the note's prose: a wording edit to a
+    """A sample is described by what its import reads -- every record a
+    Unity import reads -- and the delivery's structure, never by the note's prose: a wording edit to a
     record's description changed the committed sample's note and failed
     ``--check`` (and push.ps1's Test-UnitySamples gate) until a Maya
     re-export was committed. Added: 2026-11-05"""
@@ -172,19 +171,18 @@ class TestWhatASampleIsFor(unittest.TestCase):
         self.assertTrue(ptk.FbxMedia.set_record(str(self.copy), key, payload)["replaced"])
 
     def _differences(self):
-        records = s.described_records(self.shots)
+        records = s.described_records()
         return s.differences(s.describe(self.committed, records), s.describe(self.copy, records))
 
     def test_the_shots_sample_reads_the_animation_record(self):
-        self.assertEqual(tuple(self.shots.RECORDS), ("animation",))
-        self.assertEqual(list(s.describe(self.committed, self.shots.RECORDS)["records"]), ["animation"])
+        self.assertIn("animation", s.describe(self.committed, s.described_records())["records"])
 
     def test_every_sample_is_described_by_every_record_a_unity_import_reads(self):
         """Each of unitytk's importers reads its record off every delivery
         (the Looks importer the ``rendering`` record onto the model's root,
         the Materials importer the ``materials`` record onto its materials),
-        so a sample's description holds each the sample holds, whatever its
-        recipe names, and a changed look or material is drift; the note,
+        so a sample's description holds each the sample holds, and a changed
+        look or material is drift; the note,
         which no Unity tool reads, is none of it. Derived from the
         declarations (``RecordSpec.consumers``). Added: 2026-12-06"""
         read = [
@@ -192,10 +190,11 @@ class TestWhatASampleIsFor(unittest.TestCase):
             for spec in s.records._records().deliverable()
             if s.records.UNITY_READER in spec.consumers
         ]
-        records = s.described_records(self.shots)
-        self.assertEqual(records[0], "animation")
-        self.assertEqual(sorted(records), sorted(set(read) | {"animation"}))
-        self.assertIn("materials", records)
+        records = s.described_records()
+        self.assertEqual(records, tuple(read))
+        # Each sample's own feature is among them (what its recipe once named apart).
+        for key in ("animation", "audio", "articulation", "lightmaps", "materials", "render_effects", "shadows"):
+            self.assertIn(key, records)
         self.assertNotIn("handoff", records)
         held = s.describe(self.committed, records)["records"]
         self.assertTrue({"animation", "rendering", "materials"} <= set(held), sorted(held))
@@ -309,7 +308,7 @@ class TestTheCommittedShotsSample(unittest.TestCase):
         self.assertEqual(described["records"]["animation"]["fps"], 24.0)
         self.assertNotIn(
             "handoff",
-            s.describe(fbx, s.described_records(_committed_recipe("Shots")))["records"],
+            s.describe(fbx, s.described_records())["records"],
             "no producer provenance, no prose",
         )
         self.assertEqual(described["nodes"], ["Box", "data_export"])
@@ -372,7 +371,7 @@ class TestTheCommittedRenderEffectsSample(unittest.TestCase):
     def test_it_carries_every_channel_of_the_record_on_its_proxy_in_each_take(self):
         import pythontk as ptk
 
-        described = s.describe(self.fbx, self.recipe.RECORDS)
+        described = s.describe(self.fbx, s.described_records())
         self.assertEqual(
             [t["take"] for t in described["takes"]], ["FadeOut", "FadeIn"], "one take per shot, in shot order"
         )
@@ -402,7 +401,7 @@ class TestTheCommittedRenderEffectsSample(unittest.TestCase):
     def test_its_effects_are_drawn_over_a_mapped_emission_and_the_groups_copy(self):
         import pythontk as ptk
 
-        record = s.describe(self.fbx, self.recipe.RECORDS)["records"]["materials"]
+        record = s.describe(self.fbx, s.described_records())["records"]["materials"]
         by_name = {m["name"]: m for m in record["materials"]}
         self.assertEqual(sorted(by_name), ["Box_MAT", "Lamp_MAT_Signal", "Panel_MAT", "Sphere_MAT"])
         glow = by_name["Sphere_MAT"]
@@ -418,7 +417,7 @@ class TestTheCommittedRenderEffectsSample(unittest.TestCase):
         """So a recipe edit to a key or to the map's texels is drift: the
         description held records, windows, nodes and mesh counts alone, and a
         stale FBX passed --check. Added: 2026-11-07"""
-        described = s.describe(self.fbx, self.recipe.RECORDS)
+        described = s.describe(self.fbx, s.described_records())
         self.assertEqual(list(described["animation"]), ["FadeOut", "FadeIn"])
         for take in ("FadeOut", "FadeIn"):
             self.assertLessEqual(
@@ -463,7 +462,7 @@ class TestTheCommittedLightmapsSample(unittest.TestCase):
     def test_it_holds_each_objects_map_and_rect_and_the_probe_its_recipe_committed(self):
         import pythontk as ptk
 
-        record = s.describe(self.fbx, self.recipe.RECORDS)["records"]["lightmaps"]
+        record = s.describe(self.fbx, s.described_records())["records"]["lightmaps"]
         self.assertEqual(record["version"], 4)
         self.assertNotIn("unit_scale", record, "v4 states meters")
         self.assertNotIn("lights", record, "v4 states no light: the export hands its lights to the highlight pass")
@@ -526,7 +525,7 @@ class TestTheCommittedShadowPlaneSample(unittest.TestCase):
     def setUp(self):
         self.fbx = s.records.unity_package() / s.SAMPLES / "ShadowPlane" / "ShadowPlane.fbx"
         (self.recipe,) = [r for r in s.recipes() if r.NAME == "ShadowPlane"]
-        self.described = s.describe(self.fbx, self.recipe.RECORDS)
+        self.described = s.describe(self.fbx, s.described_records())
 
     def test_it_holds_one_plane_per_rig_each_with_its_horizon_map(self):
         import pythontk as ptk
@@ -606,7 +605,7 @@ class TestTheCommittedArticulatedRigSample(unittest.TestCase):
     def setUp(self):
         self.fbx = s.records.unity_package() / s.SAMPLES / "ArticulatedRig" / "ArticulatedRig.fbx"
         (self.recipe,) = [r for r in s.recipes() if r.NAME == "ArticulatedRig"]
-        self.described = s.describe(self.fbx, self.recipe.RECORDS)
+        self.described = s.describe(self.fbx, s.described_records())
 
     def test_it_holds_the_rig_its_recipe_built_with_the_limits_taken_from_its_poses(self):
         record = self.described["records"]["articulation"]
@@ -929,7 +928,7 @@ class TestTheCommittedTasksSample(unittest.TestCase):
         self.assertFalse(verdict.errors, f"the reader refuses a record its shape refuses: {verdict.errors}")
 
     def test_its_delivery_is_life_size_with_one_take_per_clip(self):
-        described = s.describe(self.folder / "cabinet.fbx", self.recipe.RECORDS)
+        described = s.describe(self.folder / "cabinet.fbx", s.described_records())
         self.assertEqual([t["take"] for t in described["takes"]], [t[0] for t in self.recipe.TAKES])
         self.assertEqual(self.recipe.SIZES["CABINET"], (60, 100, 40), "a cabinet a person stands at, in cm")
         self.assertTrue(all(n in self.recipe.SIZES for n, kind, _ in self.recipe.NODES if kind == "Mesh"), "every box sized")
@@ -977,7 +976,7 @@ class TestMain(unittest.TestCase):
             Path(out, "a.json").write_text("{}", encoding="utf-8")
             return ["a.json"]
 
-        recipe = SimpleNamespace(NAME="Here", DESCRIPTION="d", RECORDS=(), PRODUCER="python", build=build)
+        recipe = SimpleNamespace(NAME="Here", DESCRIPTION="d", PRODUCER="python", build=build)
         with tempfile.TemporaryDirectory() as tmp:
             produced = s.build_here([recipe], Path(tmp))
             self.assertEqual(produced, {"Here": ["a.json"]})

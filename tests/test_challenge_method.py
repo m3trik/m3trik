@@ -356,10 +356,13 @@ class TestFrameFindings(unittest.TestCase):
         only = dict(self.TILTED, tilt=[])
         result = _run(SEATS, Scripted({"halt": _always(only)}))
         self.assertNotEqual(result["verdict"], "frame-findings")
-        # Not walked (none is adopted by default, and a run with no rivals walks none): said where a reader
-        # looks first, where it came only in the frame's answer.
-        said = [check for check in result["checks"] if "frame.missing_scenarios" in check]
-        self.assertTrue(said and "1 scenario" in said[0], result["checks"])
+        # A run with no comparison walks no scenario at all: nothing to say of one more.
+        self.assertFalse([check for check in result["checks"] if "frame.missing_scenarios" in check])
+        # In a comparison, one not walked (none is adopted by default) is said where a reader looks first,
+        # where it came only in the frame's answer.
+        compared = _run(dict(FRAME, audit=False), Scripted({"halt": _always(only)}))
+        said = [check for check in compared["checks"] if "frame.missing_scenarios" in check]
+        self.assertTrue(said and "1 scenario" in said[0], compared["checks"])
 
     def test_the_command_says_a_run_that_stopped_at_its_frame_check_and_exits_apart(self):
         stopped = {"mode": "run", "verdict": "frame-findings", "checks": ["the frame check found tilt: ..."],

@@ -25,8 +25,7 @@ Maya a person opened), each in a new scene, exporting into a temp folder
 (``ptk.TempArtifacts``). An FBX's bytes are not reproducible (the writer
 stamps its time), so staleness is semantic: each generated file's committed
 copy and its fresh export are described alike by what the sample is FOR
-(:func:`describe`: the records its feature reads, as the recipe's
-``RECORDS`` names them, and every record a Unity import reads
+(:func:`describe`: every record a Unity import reads
 (:func:`described_records`), their JSON parsed; the take names and windows;
 each take's animated values; the node hierarchy; each mesh's counts; a digest
 of each embedded file's bytes) and compared. The note is never part of it: it
@@ -111,27 +110,25 @@ IMPORTER_META = {".fbx": "ModelImporter:\n  serializedVersion: 24200\n"}
 
 
 # ------------------------------------------------------------------ recipes
-def described_records(recipe) -> tuple:
-    """The records *recipe*'s sample is described by (:func:`describe`): its
-    ``RECORDS``, then every record a Unity import reads, as the declarations
-    say (``RecordSpec.consumers``): each of unitytk's importers reads its
-    record off every delivery (the Looks importer the ``rendering`` record,
-    the Materials importer the ``materials`` record), so a change to any the
-    sample holds changes what it imports as."""
-    read = (
+def described_records() -> tuple:
+    """The records every sample is described by (:func:`describe`): each a
+    Unity import reads, as the declarations say (``RecordSpec.consumers``).
+    Each of unitytk's importers reads its record off every delivery (the
+    Looks importer the ``rendering`` record, the Materials importer the
+    ``materials`` record), so a change to any the sample holds changes what
+    it imports as, whichever feature the sample is for."""
+    return tuple(
         spec.key
         for spec in records._records().deliverable()
         if records.UNITY_READER in spec.consumers
     )
-    return tuple(dict.fromkeys((*recipe.RECORDS, *read)))
 
 
 def recipes(folder: Path = RECIPES) -> list:
     """Every recipe module under *folder*, by ``NAME``.
 
     Raises:
-        ValueError: A recipe lacks ``NAME``, ``DESCRIPTION``, ``RECORDS`` or
-            ``build``, names a producer not in :data:`PRODUCERS`, or two share a
+        ValueError: A recipe lacks ``NAME``, ``DESCRIPTION`` or ``build``, names a producer not in :data:`PRODUCERS`, or two share a
             name.
     """
     found, names = [], set()
@@ -141,7 +138,7 @@ def recipes(folder: Path = RECIPES) -> list:
         spec = importlib.util.spec_from_file_location(f"unity_sample_{path.stem}", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        missing = [a for a in ("NAME", "DESCRIPTION", "RECORDS", "build") if not hasattr(module, a)]
+        missing = [a for a in ("NAME", "DESCRIPTION", "build") if not hasattr(module, a)]
         if missing:
             raise ValueError(f"{path.name} declares no {', '.join(missing)}: see unity_samples/__init__.py")
         if producer(module) not in PRODUCERS:
@@ -538,11 +535,11 @@ def extras(sample_dir: Path, produced) -> list:
 
 def sync_sample(recipe, produced: dict, fresh_dir: Path, sample_dir: Path, check: bool) -> bool:
     """Hold each file *recipe* produced (``produced[recipe.NAME]``) in
-    *sample_dir* to its fresh export in *fresh_dir*, by description (the
-    records its ``RECORDS`` names), and the folder to those files alone
+    *sample_dir* to its fresh export in *fresh_dir*, by description (every
+    record a Unity import reads), and the folder to those files alone
     (:func:`extras`). Returns whether anything drifted; copies the fresh file
     in, and removes an extra one, unless *check*."""
-    name, records = recipe.NAME, described_records(recipe)
+    name, records = recipe.NAME, described_records()
     failed = False
     for path in extras(sample_dir, produced[name]) if name in produced else ():
         rel = _rel(path)
@@ -594,7 +591,7 @@ def main(argv=None) -> int:
         for recipe in found:
             folder = samples_dir / recipe.NAME
             for path in sorted(folder.glob("*.fbx")):
-                print(json.dumps({_rel(path): describe(path, described_records(recipe))}, indent=2))
+                print(json.dumps({_rel(path): describe(path, described_records())}, indent=2))
         return 0
 
     manifest = package / "package.json"

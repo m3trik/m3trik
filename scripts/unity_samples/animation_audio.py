@@ -20,10 +20,6 @@ DESCRIPTION = (
     "and the second playing it on from where it had reached, and the model's "
     "Animation Audio Player plays them; the demo scene plays the two clips in order."
 )
-#: The records the Animation Audio feature reads (its AnimationAudioImporter):
-#: the sample is described, and held to its recipe, by these and the delivery's
-#: structure (its takes among them).
-RECORDS = ("audio",)
 #: The exported file's stem (``AnimationAudio.fbx``).
 MODEL = "AnimationAudio"
 #: The scene's rate: Maya's ``film`` (24 fps).

@@ -58,10 +58,6 @@ DESCRIPTION = (
     "each joint an Articulated Joint bound by reference with its limits, and the parts grabbable. The "
     "demo scene plays the take and lets the mouse grab any part, the shade's drag solving the chain."
 )
-#: The record the ArticulatedRig feature reads (its ArticulatedRigImporter):
-#: the sample is described, and held to its recipe, by it and the delivery's
-#: structure (the take among it).
-RECORDS = ("articulation",)
 #: The exported file's stem (``ArticulatedRig.fbx``).
 MODEL = "ArticulatedRig"
 #: The scene's rate: Maya's ``film`` (24 fps).

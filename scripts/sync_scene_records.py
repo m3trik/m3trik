@@ -28,11 +28,13 @@ records when measured 2026-09-18):
    AST, so neither DCC needs to be importable here).
 4. **The WebXR runtime's records module.**  ``kernel/records.js`` in
    pythontk's preview (:data:`WEB_RECORDS`) is generated whole: every record
-   a GLB carries as it stands (``RecordSpec.glb_verbatim``, and the handoff)
-   with its key and version, the keys of the blocks retired before them
-   (``SceneRecords.RETIRED_BLOCKS``), and a JSDoc typedef for each declared
-   record shape (``RecordSpec.shape``), so the page's features read a block
-   by the declaration and ``tsc --checkJs`` holds them to its fields.
+   a GLB carries as it stands (``RecordSpec.glb_verbatim``) with its key and
+   version, the note version a file written before states its lighting in
+   (``HandoffRecord.RELEASED_LIGHTING``), the keys of the blocks retired
+   before them (``SceneRecords.RETIRED_BLOCKS``), and a JSDoc typedef for
+   each declared record shape (``RecordSpec.shape``), so the page's features
+   read a block by the declaration and ``tsc --checkJs`` holds them to its
+   fields.
 
 5. **The deliverable format reference.**  ``DELIVERABLE_FORMAT.md`` beside
    the declarations (:data:`FORMAT_MD`) is generated whole: the rule, each
@@ -128,6 +130,15 @@ def _records():
     from pythontk import SceneRecords
 
     return SceneRecords
+
+
+def _carrier_name() -> str:
+    """The deliverable carrier's name, as the store names it."""
+    _records()  # puts the checkout on sys.path
+    from pythontk.core_utils.engines.scene_export.scene_records import Scope
+    from pythontk.core_utils.engines.scene_export.scene_store import SceneStoreBase
+
+    return SceneStoreBase.name(Scope.DELIVERABLE)
 
 
 def _handoff():
@@ -431,19 +442,20 @@ def render_media_js(records) -> list:
     UV set a lightmap is read through (``LightmapRecord.UV_SET``)."""
     from dataclasses import asdict
 
-    fields = []
+    fields, types = [], []
     for name, value in asdict(records.GLB_MEDIA).items():
         if isinstance(value, (list, tuple)):
             value = f"Object.freeze([{', '.join(repr(v) for v in value)}])"
+            types.append(f"{_camel(name)}: ReadonlyArray<string>")
         else:
             value = repr(value)
+            types.append(f"{_camel(name)}: string")
         fields.append(f"{_camel(name)}: {value}")
     lines = ["/**"]
     lines += [f" * {line}" for line in _wrap(_plain(records.GLB_MEDIA.text) + ".")]
     lines += [
         " * The fields are SceneRecords.GLB_MEDIA's, camel-cased.",
-        " * @type {Readonly<{name: string, mimeType: string, scale: string, "
-        "hdrWeb: ReadonlyArray<string>, radiance: string}>}",
+        f" * @type {{Readonly<{{{', '.join(types)}}}>}}",
         " */",
         f"export const GLB_MEDIA = Object.freeze({{ {', '.join(fields)} }});",
     ]
@@ -458,25 +470,28 @@ def render_media_js(records) -> list:
 
 
 def render_records_js(records=None) -> str:
-    """``kernel/records.js``: every block a GLB carries -- each record it
-    carries as it stands (``RecordSpec.glb_verbatim``) and the handoff -- and
-    the JSDoc typedefs of each declared shape (:data:`WEB_RECORDS`)."""
+    """``kernel/records.js``: every record a GLB carries as it stands
+    (``RecordSpec.glb_verbatim``), the note version a file written before
+    states its lighting in, and the JSDoc typedefs of each declared shape
+    (:data:`WEB_RECORDS`). The note describes and the page acts on none of
+    it, so it is not here."""
     records = records or _records()
     names = _spec_names(records)
     lines = ["/*", f"  {_wrap(GENERATED, 72)[0]}"]
     lines += [f"  {line}" for line in _wrap(GENERATED, 72)[1:]]
     lines += [
         "",
-        "  The records a deliverable GLB carries in its root extras -- each one",
-        "  as it stands, a block in this page's word (readBlock) -- with its key,",
+        "  The records a deliverable GLB carries on its data_export node (CARRIER;",
+        "  extras.js recordsOf reads them) -- each one as it stands, a block in",
+        "  this page's word (readBlock) -- with its key,",
         "  the schema version this page reads, and, where it is declared, its",
         "  shape. A feature reads a block by these, never by a spelling of its own.",
         "*/",
         "",
         "/**",
-        " * A record a GLB carries in its root extras, as it stands.",
+        " * A record a GLB carries, as it stands.",
         " * @typedef {object} GlbRecord",
-        " * @property {string} key Its key in the root extras: its record's own.",
+        " * @property {string} key Its key: its record's own.",
         " * @property {number} version Its schema version: the one this page reads.",
         " * @property {string} since The release whose writer writes that version"
         " (\"<package> <version>\"), named to a file of a past one; empty where"
@@ -488,23 +503,34 @@ def render_records_js(records=None) -> str:
         (names[id(spec)], spec.key, spec.version, spec.since)
         for spec in records.glb_records()
     ]
-    blocks.append(("HANDOFF", _handoff().KEY, _handoff().VERSION, ""))
     for name, key, version, since in blocks:
         lines += [
             f"/** The `{key}` record. @type {{Readonly<GlbRecord>}} */",
             f"export const {name} = Object.freeze({{ key: '{key}', version: {version}, since: '{since}' }});",
         ]
     lines += [
-        "/** Every record above, for a pass over all of them. @type {ReadonlyArray<Readonly<GlbRecord>>} */",
-        f"export const BLOCKS = Object.freeze([{', '.join(block[0] for block in blocks)}]);",
+        "/** Every record a GLB carries on its data_export node (CARRIER).",
+        " * @type {ReadonlyArray<Readonly<GlbRecord>>} */",
+        f"export const RECORDS = Object.freeze([{', '.join(block[0] for block in blocks)}]);",
+        "/** The note of a GLB written before the lighting became a record",
+        " * (RENDERING), at its root extras: it states the lighting under",
+        " * `rendering` at this version (HandoffRecord.RELEASED_LIGHTING).",
+        " * @type {Readonly<GlbRecord>} */",
+        f"export const RELEASED_LIGHTING = Object.freeze({{ key: '{_handoff().KEY}', "
+        f"version: {_handoff().RELEASED_LIGHTING}, since: '' }});",
         "/** Root-extras keys of blocks a GLB written before these carries, which",
         " * nothing reads (SceneRecords.RETIRED_BLOCKS): a file holding one is",
         " * re-exported. @type {ReadonlyArray<string>} */",
         f"export const RETIRED_BLOCK_KEYS = Object.freeze([{', '.join(repr(key) for key in records.RETIRED_BLOCKS)}]);",
+        "/** The node a GLB's records ride, each as JSON text in its extras: the",
+        " * one named `name` at the root of the file's hierarchy, a converter's",
+        " * root (`converterRoot`) standing for its children",
+        " * (SceneRecords.glb_carrier). A file written before holds them in its",
+        " * root extras. @type {Readonly<{name: string, converterRoot: string}>} */",
+        f"export const CARRIER = Object.freeze({{ name: '{_carrier_name()}', converterRoot: '{records.GLB_CONVERTER_ROOT}' }});",
     ]
     lines += render_media_js(records)
     shapes = [records.shape(spec) for spec in records.glb_records()]
-    shapes.append(records.shape(records.HANDOFF))
     shapes = [shape for shape in shapes if shape is not None]
     for shape in shapes:
         schema = shape.json_schema(reader=GLB_READER)
@@ -1038,11 +1064,11 @@ def cs_namespace(path: Path):
 
 
 def rendering_cs(records=None):
-    """``HandoffRendering.g.cs``, beside the handoff record's reader where
-    Unity reads that record; None where it does not."""
+    """``RenderingPolicy.g.cs``, beside the ``rendering`` record's reader
+    where Unity reads that record; None where it does not."""
     for spec, _, path in record_cs_targets(records):
-        if spec.key == "handoff":
-            return path.with_name("HandoffRendering.g.cs")
+        if spec.key == "rendering":
+            return path.with_name("RenderingPolicy.g.cs")
     return None
 
 
@@ -1127,15 +1153,15 @@ def _cs_default(ident: str, value, where: str) -> str:
 
 
 def render_rendering_cs(values=None, namespace=None) -> str:
-    """``HandoffRendering.g.cs``: the lighting recipe a handoff publishes
-    (pythontk ``HandoffRecord.rendering_values``), its section and setting
-    names and each one's default, so a reader looks a setting up by the one
-    spelling pythontk declares and takes the policy's value where a file
-    states none.
+    """``RenderingPolicy.g.cs``: the lighting recipe the ``rendering``
+    record states (pythontk ``HandoffRecord.rendering_values``), its section
+    and setting names and each one's default, so a reader looks a setting up
+    by the one spelling pythontk declares and takes the policy's value where
+    a file states none.
 
     Parameters:
         values: ``{section: {setting: value}}``; pythontk's policy by default.
-        namespace: the namespace its class sits in (the handoff reader's,
+        namespace: the namespace its class sits in (the record reader's,
             :func:`cs_namespace`); ``None``: the global one.
 
     Raises:
@@ -1149,13 +1175,13 @@ def render_rendering_cs(values=None, namespace=None) -> str:
     lines += [f"// {line}" for line in _wrap(GENERATED, 76)]
     lines += ["// </auto-generated>", "//"]
     about = (
-        "The lighting recipe a handoff block publishes under 'rendering' "
-        "(pythontk HandoffRecord.rendering_values): per section its name, "
-        "and per setting its name and the policy's value, the one a reader "
-        "takes where a file states none."
+        "The lighting recipe the 'rendering' record states (pythontk "
+        "HandoffRecord.rendering_values): per section its name, and per "
+        "setting its name and the policy's value, the one a reader takes "
+        "where a file states none."
     )
     lines += [f"// {line}" for line in _wrap(about, 76)]
-    body = ["public static class HandoffRendering", "{"]
+    body = ["public static class RenderingPolicy", "{"]
     for i, (section, fields) in enumerate(values.items()):
         if i:
             body.append("")
@@ -1199,15 +1225,15 @@ def script_cs_meta(name: str) -> str:
 def cs_targets(records=None) -> list:
     """``[(path, text)]``: every C# file this script writes and its ``.meta``
     -- the record types, the release each record's reader names, the map
-    absent values and the handoff's lighting recipe (check_csharp.py holds
-    each ``*.g.cs`` to it)."""
+    absent values and the lighting recipe (check_csharp.py holds each
+    ``*.g.cs`` to it)."""
     records = records or _records()
     out = []
-    handoff = None  # the namespace of the handoff reader, which its lighting recipe shares
+    lighting = None  # the namespace of the rendering record's reader, which its recipe shares
     for spec, shape, path in record_cs_targets(records):
         namespace = cs_namespace(path)
-        if spec.key == "handoff":
-            handoff = namespace
+        if spec.key == "rendering":
+            lighting = namespace
         out.append((path, render_record_cs(spec, shape, namespace=namespace)))
         out.append((path.with_name(path.name + ".meta"), record_cs_meta(spec)))
     since = since_cs()
@@ -1220,9 +1246,9 @@ def cs_targets(records=None) -> list:
     )
     rendering = rendering_cs(records)
     if rendering is not None:
-        out.append((rendering, render_rendering_cs(namespace=handoff)))
+        out.append((rendering, render_rendering_cs(namespace=lighting)))
         out.append(
-            (rendering.with_name(rendering.name + ".meta"), script_cs_meta("handoff_rendering"))
+            (rendering.with_name(rendering.name + ".meta"), script_cs_meta("rendering_policy"))
         )
     return out
 
@@ -1268,7 +1294,8 @@ def _light_pass():
 def container_rows(records=None) -> list:
     """The end state, fact by container: ``(fact, our statement, FBX, GLB,
     USD)`` per fact a container states in its own native form, then the
-    records, whose USD cells are each record's own (``RecordSpec.usd``)."""
+    records, each of which a USD delivery holds on its ``data_export`` prim
+    beside what states it in USD's own terms (``RecordSpec.usd``)."""
     records = records or _records()
     return [
         (
@@ -1303,8 +1330,15 @@ def container_rows(records=None) -> list:
             "every other record",
             "the record, in the frame from its next version",
             "a `data_export` user property",
-            "a root `extras` key",
-            "its *In the USD* cell below",
+            "a JSON string in the extras of the node `data_export`",
+            "a `userProperties:` attribute of the prim `data_export`",
+        ),
+        (
+            "the note: what the file is, its records, what was left out",
+            "`HandoffRecord`, describing only",
+            f"the header's `SceneInfo` property `{records.HANDOFF.key}`",
+            f"`asset.extras.{records.HANDOFF.key}`",
+            f"the root layer's `customLayerData.{records.HANDOFF.key}`",
         ),
     ]
 
@@ -1330,9 +1364,10 @@ def render_format_md(records=None) -> str:
         f"<!-- {GENERATED} -->",
         "",
         "Every FBX, GLB and USD a scene exports states each fact once, in the "
-        "terms of the open standard that states it whole; an FBX and a GLB "
-        "carry the scene's records too, and the file's `handoff` says how to "
-        "read them. Everything below is generated from the declarations every "
+        "terms of the open standard that states it whole; each carries the "
+        "scene's records too (a USD delivery as one `.usdz` package), and the "
+        "note at the head of the file says how to read them. Everything below is "
+        "generated from the declarations every "
         "writer and reader is held to -- `pythontk.SceneRecords`, "
         "`HandoffRecord` and each record's declared shape -- so it cannot "
         "drift from what the readers enforce.",
@@ -1348,7 +1383,10 @@ def render_format_md(records=None) -> str:
         "statement where that form is the statement's own standard (UsdLux in "
         "a USD, glTF materials in a GLB), by the host's own exporter where it "
         "is another (an FBX light). Records of ours ride the FBX's user "
-        "properties and the GLB's root `extras`; a USD carries none.",
+        "properties and the GLB's node extras (the node `data_export` in each) and a "
+        "USD delivery's `data_export` prim, defined in the root layer of its "
+        "one `.usdz` package over the host's layer; a bare USD layer carries "
+        "none.",
         f"- **One frame.** A record whose version is in the frame (`x-in-frame` "
         f"in the schema) states its values in {records.FRAME.text}. Any other "
         "states its units in its assembly and what departs in its *Frame* "
@@ -1371,7 +1409,7 @@ def render_format_md(records=None) -> str:
         "",
         "The table is the end state; until each host's exports are built to "
         "it, a host's GLB may write its own lights, and a host's USD its "
-        "lights at its own conversion and a `data_export` prim nothing reads.",
+        "lights at its own conversion.",
         "",
         f"**A light in a USD.** {_light_pass().STAGE_UNITS}",
         "",
@@ -1382,8 +1420,11 @@ def render_format_md(records=None) -> str:
         "- **One key per record, in every file.** The FBX holds a record as "
         "a JSON string user property on a node named `data_export`; the GLB "
         "holds the record itself -- the same version and shape, its names "
-        "resolved in the GLB's own scene -- as an object in the root "
-        "`extras`, under the same key.",
+        "resolved in the GLB's own scene -- as the same JSON string in the "
+        "extras of its node `data_export`, under the same key; a USD delivery holds the same JSON "
+        "text as the attribute `userProperties:<key>` of the prim "
+        "`data_export`, the `animation` record adding each shot's range "
+        "(a USD holds no takes).",
         f"- **One transport.** {records.TRANSPORT.text}.",
         f"- **One media transport.** {records.GLB_MEDIA.text}.",
         "- **Extensions name their readers.** A field only some readers use "
@@ -1397,17 +1438,28 @@ def render_format_md(records=None) -> str:
         "|---|---|---|---|---|---|---|",
     ]
 
+    def fbx_place(spec) -> str:
+        if spec is records.HANDOFF:
+            return f"header `SceneInfo.{spec.key}`"
+        return f"`data_export.{spec.key}`"
+
     def in_glb(spec) -> str:
         if spec is records.HANDOFF:
-            return f"`extras.{spec.key}` v{spec.version}"
-        return f"`extras.{spec.key}` v{spec.version}" if spec.glb_verbatim else "--"
+            return f"`asset.extras.{spec.key}` v{spec.version}"
+        return f"`data_export.{spec.key}` v{spec.version}" if spec.glb_verbatim else "--"
+
+    def in_usd(spec) -> str:
+        if spec is records.HANDOFF:
+            return f"root layer `customLayerData.{spec.key}` v{spec.version}"
+        held = f"`data_export.userProperties:{spec.key}` v{spec.version}"
+        return f"{held}; {spec.usd}" if spec.usd else held
 
     deliverable = list(records.deliverable())
     for spec in deliverable:
         lines.append(
             f"| [`{spec.key}`](#{spec.key}) "
-            f"| `data_export.{spec.key}` v{spec.version} | {in_glb(spec)} "
-            f"| {spec.usd} | {frame_cell(spec)} "
+            f"| {fbx_place(spec)} v{spec.version} | {in_glb(spec)} "
+            f"| {in_usd(spec)} | {frame_cell(spec)} "
             f"| {', '.join(spec.consumers) or '--'} "
             f"| {spec.description.replace('|', '/')} |"
         )
@@ -1421,7 +1473,7 @@ def render_format_md(records=None) -> str:
         shape = records.shape(spec)
         lines += [
             "",
-            f"### In the FBX: `data_export.{spec.key}`, version {spec.version}",
+            f"### In the FBX: {fbx_place(spec)}, version {spec.version}",
         ]
         lines += _assembly_md(spec.assembly, spec.clauses)
         if shape is not None:
@@ -1429,17 +1481,26 @@ def render_format_md(records=None) -> str:
         if spec is records.HANDOFF:
             lines += [
                 "",
-                f"### In the GLB: `extras.{spec.key}`, version {spec.version}",
+                f"### In the GLB: `asset.extras.{spec.key}`, version {spec.version}",
                 "",
-                "The same shape, its addresses the GLB's (`extras.<key>`).",
+                "The same shape, and the same addresses: a record's "
+                "`data_export.<key>`, in the extras of the GLB's node `data_export`.",
+                "",
+                f"### In the USD: the root layer's `customLayerData.{spec.key}`, "
+                f"version {spec.version}",
+                "",
+                "The same shape as JSON text, and the same addresses: a record's "
+                "`data_export.<key>`, the attribute `userProperties:<key>` of the "
+                "prim `data_export`.",
             ]
         elif spec.glb_verbatim:
             lines += [
                 "",
-                f"### In the GLB: `extras.{spec.key}`, version {spec.version}",
+                f"### In the GLB: `data_export.{spec.key}`, version {spec.version}",
                 "",
                 "The record itself, as the FBX carries it: the same version and "
-                "shape, its names resolved in the GLB's own scene.",
+                "shape, its names resolved in the GLB's own scene, its JSON text "
+                "in the extras of the node `data_export`.",
             ]
     return "\n".join(lines) + "\n"
 

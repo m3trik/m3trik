@@ -1,0 +1,50 @@
+{
+ "about": "A system or data design that changes code or files that exist: attacked from five seats, compared with a design made from the goals alone, its findings looked up in the files.",
+ "seats": [
+  {
+   "name": "Facts",
+   "lens": "Hold every claim the proposal makes about what exists today, or about what a tool or a format does, against the BRIEF's facts and the evidence. Report each claim they contradict or do not support."
+  },
+  {
+   "name": "Builder",
+   "lens": "You must build this from the text alone. Report where the order of work fails, where two readers would build different things, and what existing code or saved data it breaks without saying so."
+  },
+  {
+   "name": "Receiver",
+   "lens": "You receive the result knowing nothing of this design: a person, another tool, or an agent holding one file. Report what you cannot do, or would get wrong."
+  },
+  {
+   "name": "Simplicity",
+   "lens": "Count what a person must learn and what must be built. Report each part no goal needs, each pair of mechanisms that could be one, and each rule a stated default would replace."
+  },
+  {
+   "name": "Goals and contradictions",
+   "lens": "Take each goal in its order and say where the proposal as written fails it; then report where two sections contradict each other. Leave to the other seats what they cover.",
+   "model": "session"
+  }
+ ],
+ "rivals": [
+  {
+   "name": "From the goals alone",
+   "blank": true
+  }
+ ],
+ "audit": true,
+ "limits": {
+  "waves": 2,
+  "judges": 2,
+  "settle": 8,
+  "words": 900,
+  "agents": 60,
+  "output_tokens": 600000
+ },
+ "lessons": [
+  "A score compares designs inside one run only: the same text scores otherwise in another run.",
+  "What a run confirms in the files is its product; a finding verified from the text alone is an argument.",
+  "A top goal needs a seat, a criterion and a scenario of its own, or the review drifts toward what its seats can attack.",
+  "Rivals that keep the proposal's shape test only variants of it: at least one must differ in shape.",
+  "Every reviewer trusts the brief's facts: each must come from the code or a measurement, never from the proposal.",
+  "A brief that lists an earlier revision's flaws as facts decides the comparison before it runs.",
+  "A subject that takes a paragraph per finding grows until nobody can hold it: a fix that cuts beats one that adds."
+ ]
+}

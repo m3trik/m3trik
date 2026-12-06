@@ -41,13 +41,13 @@ class TestSceneRecordsDerivedSurfaces(unittest.TestCase):
             s.unity_mismatch(), {"undeclared": [], "unread": [], "shapeless": []}
         )
 
-    def test_the_handoffs_lighting_recipe_is_unitys_by_the_same_names(self):
+    def test_the_lighting_policy_is_unitys_by_the_same_names(self):
         """The rendering policy's sections, settings and defaults reach C# beside the
-        handoff's reader, so a Unity reader names a setting the one way pythontk does.
-        Added: 2026-11-22"""
+        ``rendering`` record's reader, so a Unity reader names a setting the one way
+        pythontk does. Added: 2026-11-22"""
         path = s.rendering_cs()
-        self.assertIsNotNone(path, "Unity reads the handoff record")
-        self.assertEqual(path.name, "HandoffRendering.g.cs")
+        self.assertIsNotNone(path, "Unity reads the rendering record")
+        self.assertEqual(path.name, "RenderingPolicy.g.cs")
         text = s.render_rendering_cs()
         self.assertIn('public const string Section = "renderer";', text)
         self.assertIn('public const string ToneMapping = "toneMapping";', text)
@@ -212,11 +212,13 @@ class TestGeneratedTypes(unittest.TestCase):
         )
 
     def test_every_glb_block_is_in_it(self):
-        """Each block a GLB carries -- every record it carries as it stands
-        (``RecordSpec.glb_verbatim``) and the handoff -- under its record's
-        key, at the record's version, the one the page reads, with the release
-        that writes it (``RecordSpec.since``, named to a file of a past one),
-        and every one in ``BLOCKS``. Added: 2026-10-20"""
+        """Each record a GLB carries as it stands (``RecordSpec.glb_verbatim``)
+        under its key, at the record's version, the one the page reads, with
+        the release that writes it (``RecordSpec.since``, named to a file of a
+        past one), every one in ``RECORDS``; and the note version a GLB written
+        before states its lighting in (``RELEASED_LIGHTING``). The note
+        describes and the page acts on none of it, so it is no block here.
+        Added: 2026-10-20"""
         records, handoff = s._records(), s._handoff()
         names = s._spec_names(records)
         text = s.render_records_js()
@@ -224,7 +226,6 @@ class TestGeneratedTypes(unittest.TestCase):
             (names[id(spec)], spec.key, spec.version, spec.since)
             for spec in records.glb_records()
         ]
-        blocks.append(("HANDOFF", handoff.KEY, handoff.VERSION, ""))
         for name, key, version, since in blocks:
             with self.subTest(block=key):
                 self.assertIn(
@@ -233,11 +234,18 @@ class TestGeneratedTypes(unittest.TestCase):
                     text,
                 )
         self.assertIn(
-            "export const BLOCKS = Object.freeze(["
+            "export const RECORDS = Object.freeze(["
             + ", ".join(name for name, *_ in blocks)
             + "]);",
             text,
         )
+        self.assertIn(
+            f"export const RELEASED_LIGHTING = Object.freeze({{ key: '{handoff.KEY}', "
+            f"version: {handoff.RELEASED_LIGHTING}, since: '' }});",
+            text,
+        )
+        self.assertNotIn("export const HANDOFF", text)
+        self.assertNotIn("export const BLOCKS", text)
         self.assertNotIn("webKey", text)
 
     def test_the_retired_block_keys_are_in_it(self):
@@ -264,14 +272,15 @@ class TestGeneratedTypes(unittest.TestCase):
 
     def test_only_what_unity_reads_is_generated_for_it(self):
         """Every C# file the script writes is a record type an importer's channel
-        line names, the map absent values beside their reader, or the handoff's
-        lighting recipe beside the handoff's reader (a contract two features read,
-        Looks and Lightmaps); nothing else gets one.
+        line names, the map absent values beside their reader, or the lighting
+        policy beside the ``rendering`` record's reader (a contract two features
+        read, Looks and Lightmaps); nothing else gets one, the note's type
+        least: no tool in Unity acts on the note.
         Added: 2026-11-07"""
         names = {path.name for path, _ in s.cs_targets()}
-        self.assertNotIn("RenderingPolicy.g.cs", names)
-        self.assertIn("HandoffBlock.g.cs", names)
-        self.assertEqual(s.rendering_cs().parent, s.unity_reader("HandoffBlock").parent)
+        self.assertNotIn("HandoffBlock.g.cs", names)
+        self.assertIn("RenderingRecord.g.cs", names)
+        self.assertEqual(s.rendering_cs().parent, s.unity_reader("RenderingRecord").parent)
         self.assertIn("MapAbsence.g.cs", names)
         self.assertEqual(s.absence_cs().parent, s.unity_file("GltfSurfaces.cs").parent)
         self.assertIn("UnitytkRecords.g.cs", names)
@@ -312,7 +321,7 @@ class TestGeneratedTypes(unittest.TestCase):
         """A partial class's halves share one namespace: the generated half takes
         the one its hand-written reader declares (a new contract's, in its
         assembly's namespace), and stays global where that half is (the record
-        types made before namespaces), the handoff's lighting recipe with it.
+        types made before namespaces), the lighting policy with its record.
         Added: 2026-11-24"""
         import tempfile
 
@@ -324,10 +333,10 @@ class TestGeneratedTypes(unittest.TestCase):
             self.assertIsNone(s.cs_namespace(generated), "a half in the global namespace")
             half.write_text("using System;\n\nnamespace M3trik.Unitytk.Contracts\n{\n}\n", encoding="utf-8")
             self.assertEqual(s.cs_namespace(generated), "M3trik.Unitytk.Contracts")
-        handoff = s.unity_reader("HandoffBlock").with_name("HandoffBlock.g.cs")
-        self.assertEqual(s.cs_namespace(handoff), "M3trik.Unitytk.Contracts")
+        rendering = s.unity_reader("RenderingRecord").with_name("RenderingRecord.g.cs")
+        self.assertEqual(s.cs_namespace(rendering), "M3trik.Unitytk.Contracts")
         texts = dict(s.cs_targets())
-        for name in ("HandoffBlock.g.cs", "HandoffRendering.g.cs"):
+        for name in ("RenderingRecord.g.cs", "RenderingPolicy.g.cs"):
             with self.subTest(file=name):
                 text = next(t for p, t in texts.items() if p.name == name)
                 self.assertIn("\nnamespace M3trik.Unitytk.Contracts\n{\n", text)
@@ -373,22 +382,16 @@ class TestGeneratedTypes(unittest.TestCase):
         records = s._records()
         rendered = {
             spec.key: s.render_record_cs(spec, records.shape(spec))
-            for spec in (records.HANDOFF, records.MATERIALS)
+            for spec in (records.RENDERING, records.MATERIALS, records.SHOTS)
         }
         for key, line in (
+            (records.RENDERING.key, 'Wire.Require(o, "Payload", "version");'),
             (
-                records.HANDOFF.key,
-                'Wire.Require(o, "Payload", "version", "instructions", '
-                '"assembly", "rendering");',
+                records.RENDERING.key,
+                'Wire.NotNull(o, "Payload", "version", "renderer", "environment", '
+                '"keyLight", "lightmappedMaterials");',
             ),
-            (
-                records.HANDOFF.key,
-                'assembly = Wire.Objs(o, "assembly", HandoffPart.Read),',
-            ),
-            (
-                records.HANDOFF.key,
-                'extras = Wire.Obj(o, "extras", HandoffExtras.Read),',
-            ),
+            (records.SHOTS.key, 'shots = Wire.Objs(o, "shots", Shot.Read),'),
             (
                 records.MATERIALS.key,
                 'Wire.Choice(o, "alphaMode", "OPAQUE", "MASK", "BLEND");',
@@ -435,7 +438,7 @@ class TestGeneratedTypes(unittest.TestCase):
             (records.LIGHTMAPS, 'scaleOffset = Wire.Nums(o, "scaleOffset", 4),'),
             (records.LIGHTMAPS, 'hierarchy = Wire.Strs(o, "hierarchy"),'),
             (records.SHADOWS, 'bounds = Wire.Nums(o, "bounds", 4),'),
-            (records.HANDOFF, 'rendering = Wire.Dict(o, "rendering", objectValues: true),'),
+            (records.RENDERING, 'renderer = Wire.Dict(o, "renderer"),'),
         ):
             with self.subTest(record=spec.key, line=line):
                 self.assertIn(line, s.render_record_cs(spec, records.shape(spec)))
@@ -451,7 +454,8 @@ class TestGeneratedTypes(unittest.TestCase):
         """``_cs_member`` over the shapes no current record declares: a mixed
         tuple reads through ``Wire.Elements`` with its length, a string tuple
         through ``Wire.Strs`` with its, a free object with free values through
-        ``Wire.Dict`` alone. Added: 2026-10-24"""
+        ``Wire.Dict`` alone, and one whose values are objects through
+        ``Wire.Dict`` holding each value to an object. Added: 2026-10-24"""
         cases = (
             (
                 {"type": "array", "prefixItems": [{"type": "string"}, {"type": "number"}]},
@@ -470,6 +474,10 @@ class TestGeneratedTypes(unittest.TestCase):
                 ("IDictionary<string, object>", 'Wire.Dict(o, "k")'),
             ),
             (
+                {"type": "object", "additionalProperties": {"type": "object"}},
+                ("IDictionary<string, object>", 'Wire.Dict(o, "k", objectValues: true)'),
+            ),
+            (
                 {"anyOf": [{"type": "object"}, {"type": "null"}]},
                 ("IDictionary<string, object>", 'Wire.Dict(o, "k")'),
             ),
@@ -481,14 +489,23 @@ class TestGeneratedTypes(unittest.TestCase):
     def test_the_deliverable_format_reference_is_current(self):
         """``DELIVERABLE_FORMAT.md`` is generated whole from the declarations
         (the same check as ``--check``): a row and a section per record, each
-        at the version every file states it in. Added: 2026-10-20"""
+        at the version every file states it in, where it states it: the note at
+        each format's head, every other record on ``data_export``.
+        Added: 2026-10-20"""
         text = s.render_format_md()
+        note = s._records().HANDOFF
         for spec in s._records().deliverable():
             with self.subTest(record=spec.key):
                 self.assertIn(f"\n## {spec.key}\n", text)
+                if spec is note:
+                    self.assertIn(f"header `SceneInfo.{spec.key}` v{spec.version}", text)
+                    self.assertIn(f"### In the GLB: `asset.extras.{spec.key}`, version {spec.version}", text)
+                    continue
                 self.assertIn(f"`data_export.{spec.key}` v{spec.version}", text)
                 if spec.glb_verbatim:
-                    self.assertIn(f"`extras.{spec.key}` v{spec.version}", text)
+                    self.assertIn(
+                        f"### In the GLB: `data_export.{spec.key}`, version {spec.version}", text
+                    )
         self.assertEqual(
             _text(s.FORMAT_MD),
             text,
@@ -606,15 +623,24 @@ class TestPublishedContract(unittest.TestCase):
         self.assertIn("light_readers.json", text)  # the readers measured, by name
 
     def test_each_records_row_says_what_a_usd_carries_and_whether_it_is_in_the_frame(self):
-        """Every deliverable's row has its USD cell (``RecordSpec.usd``) and its
-        frame cell (``in_frame``; what departs, ``outside_frame``, until its
-        next version). Added: 2026-12-05"""
+        """Every deliverable's row has its USD cell -- the record's attribute
+        on the prim ``data_export`` (the note: the root layer's
+        ``customLayerData``), then what states the fact in USD's own terms
+        (``RecordSpec.usd``) -- and its frame cell (``in_frame``; what
+        departs, ``outside_frame``, until its next version). Added: 2026-12-05"""
         text = s.render_format_md()
         self.assertIn("| Record | In the FBX | In the GLB | In the USD | Frame | Read by | Holds |", text)
+        self.assertNotIn("a USD carries none", text)
+        self.assertNotIn("not carried", text)
         for spec in s._records().deliverable():
             with self.subTest(record=spec.key):
                 row = next(line for line in text.splitlines() if line.startswith(f"| [`{spec.key}`]"))
-                self.assertIn(f"| {spec.usd} |", row)
+                held = (
+                    f"root layer `customLayerData.{spec.key}` v{spec.version}"
+                    if spec is s._records().HANDOFF
+                    else f"`data_export.userProperties:{spec.key}` v{spec.version}"
+                )
+                self.assertIn(f"| {held}; {spec.usd} |" if spec.usd else f"| {held} |", row)
                 if spec.outside_frame:
                     self.assertIn(spec.outside_frame, row)
                     self.assertIn(f"v{spec.version + 1}", row)

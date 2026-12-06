@@ -86,6 +86,10 @@ class TestHooksJson(unittest.TestCase):
 
 
 class TestSessionStart(_HookCase):
+    @property
+    def rule(self) -> str:
+        return _load().REPORT_NOTE
+
     def _backlog(self, text: str):
         (self.project / ".claude" / "BACKLOG.md").write_text(textwrap.dedent(text), encoding="utf-8")
 
@@ -134,10 +138,11 @@ class TestSessionStart(_HookCase):
         self.hook("session-start", {})
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ["live.txt", "log.jsonl"])
 
-    def test_no_backlog_or_no_entry_costs_no_context(self):
-        self.assertEqual(self.hook("session-start", {}), {})
+    def test_no_backlog_or_no_entry_costs_only_the_reports_rule(self):
+        # The rule rode the prompt ledger's note: a ledger with nothing open took it away.
+        self.assertEqual(self.context("session-start", {}), self.rule)
         self._backlog("# Backlog\n\nNothing open.\n")
-        self.assertEqual(self.hook("session-start", {}), {})
+        self.assertEqual(self.context("session-start", {}), self.rule)
 
     def test_open_prompt_items_are_counted_beside_the_backlog(self):
         """The /m3trik:prompts ledger's open asks, by state, in the same context:
@@ -153,6 +158,10 @@ class TestSessionStart(_HookCase):
         line = self.context("session-start", {})
         self.assertIn("3 prompt item(s) are open in .claude/PROMPTS.md", line)
         self.assertIn("1 wait on the user's answer, 2 to build, 0 to check", line)
+        self.assertTrue(line.endswith(self.rule), "the report's rule closes the note, whatever the ledgers hold")
+        self.assertIn("Every turn that changes a file ends with a `Still open` block or the line `✅ **Nothing open.**`", line)
+        self.assertIn("the m3trik:report skill: load it before closing a turn of real work", line)
+        self.assertIn("A question for the user goes in an option dialog during the turn, never in the report", line)
         self.assertIn("WARNING 1 PROMPTS.md heading(s) carry no state (line(s) 6)", line)
         self._backlog("# Backlog\n\n## 2026-11-27 | unitytk | S2 | ready | one\n")
         both = self.context("session-start", {})
@@ -294,7 +303,12 @@ class TestCritique(_HookCase):
                 timeout=60,
             )
             with self.subTest(event=event):
-                self.assertEqual((done.returncode, done.stdout), (0, b""))
+                self.assertEqual(done.returncode, 0)
+                if event == "session-start":  # read as no input: the session still gets the report's rule
+                    said = json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"]
+                    self.assertEqual(said, _load().REPORT_NOTE)
+                else:
+                    self.assertEqual(done.stdout, b"")
         self.assertFalse((self.data / "critique" / "nosession.txt").exists(), "no event, no mark")
 
 
@@ -598,6 +612,214 @@ class TestGates(_HookCase):
         line = self.stop()
         self.assertNotIn("static gates", line)
         self.assertEqual(self.log()[-1]["gates"], "none")
+
+    # -- the turn's report (the report skill) -------------------------------------
+    REPORT = (
+        "Built the reader.\n\n## Still open\n"
+        "\U0001f534 **1 \u00b7 Needs you** (a look: a minute in Maya): the rig's new lines: open the scene. Reply `1 seen`.\n"
+    )
+    PARKED = "Built the reader.\n\n## Still open\n\U0001f534 **1 \u00b7 Needs you** (a word): the folder's name. Reply `1 a` or `1 b`.\n"
+
+    def ended(self, last: str, budget: int = 30, **more) -> str:
+        """Stop, the turn's last message being *last*."""
+        return self.context("stop", dict({"session_id": "s1", "last_assistant_message": last}, **more), "--budget", str(budget))
+
+    def test_a_turn_that_ends_without_a_report_is_asked_for_one(self):
+        # Four in ten turns of work ended on a note with nothing said of what stayed open.
+        self.gate_selector()
+        self.doc()
+        line = self.ended("Done: the guide is updated.")
+        self.assertIn("This turn changed docs/guide.md", line)
+        self.assertIn("Load the m3trik:report skill", line)  # a fresh session wrote its close from the ask alone
+        self.assertIn("`Still open`", line)
+        self.assertIn("✅ **Nothing open.**", line, "the ask carries the marks: a session may never load the skill")
+        self.assertIn("`(a look: ...)`", line, "the kinds too: the pass this ask starts is never checked")
+        self.assertIn("option dialog", line)
+        self.assertNotIn("block again", line, "there is no block to give again")
+        self.assertNotIn("static gates", line, "gates that passed earn no word")
+        entry = self.log()[-1]
+        self.assertIs(entry["critique"], False, "documents: a report was asked for, no critique")
+        self.assertEqual((entry["asked"], entry["gates"], entry["report"]), (True, "passed", False))
+        self.assertEqual(entry["report_lines"], 1, "how long a turn's last message ran is what one screen is held to later")
+
+    def test_a_turn_that_closes_as_a_report_is_asked_nothing(self):
+        closings = (self.REPORT, "Renamed it.\n\n**Still open**\n- one", "Renamed it.\n\n✅ **Nothing open.** The tests pass.")
+        for last in closings:
+            with self.subTest(last=last):
+                self.gate_selector()
+                self.doc()
+                self.assertEqual(self.ended(last), "")
+                self.assertIs(self.log()[-1]["report"], True)
+
+    def test_words_inside_a_sentence_close_nothing(self):
+        self.gate_selector()
+        self.doc()
+        self.assertIn("m3trik:report", self.ended("The naming question is still open, and nothing open-ended was left."))
+
+    def test_a_turn_that_changed_only_ledgers_or_files_elsewhere_is_asked_too(self):
+        self.edit(str(self.project / ".claude" / "PROMPTS.md"))
+        self.edit(str(Path(self._tmp.name) / "elsewhere" / "settings.json"))
+        line = self.ended("Logged it.")
+        self.assertIn("m3trik:report", line)
+        self.assertNotIn("PROMPTS", line, "a ledger is not named as a change to check")
+        self.assertIs(self.log()[-1]["report"], False)
+        self.edit(str(self.project / ".claude" / "PROMPTS.md"))
+        self.assertEqual(self.ended(self.REPORT), "")
+
+    def test_a_check_after_a_report_asks_for_one_line_and_the_block_only_where_it_changed(self):
+        # USER: "Still open section is repeated twice": a check that changed nothing gave the same block again.
+        self.selector(run='print("=== affected tests: all passed ===")')
+        self.code()
+        line = self.ended(self.REPORT)
+        self.assertIn("do not rerun", line)
+        self.assertIn("one line", line)
+        self.assertIn("only if the check changed it", line)
+        self.assertIn("never repeat", line)
+        self.assertNotIn("does not close as a report", line)
+        self.assertIs(self.log()[-1]["report"], True)
+        self.code()
+        line = self.ended("All done.")
+        self.assertIn("does not close as a report", line)
+        self.assertIn("m3trik:report", line)
+
+    def test_a_question_parked_in_the_report_is_sent_to_a_dialog(self):
+        # Half the reports that put something to the user parked a question no dialog had asked.
+        self.gate_selector()
+        self.doc()
+        line = self.ended(self.PARKED)
+        self.assertIn("This turn changed docs/guide.md", line)
+        self.assertIn("1 `Needs you` line", line)
+        self.assertIn("option dialog", line)
+        self.assertNotIn("does not close as a report", line, "it closed: what it owes is the question")
+        entry = self.log()[-1]
+        self.assertEqual((entry["asked"], entry["report"], entry["parked"]), (True, True, 1))
+        self.edit(str(self.project / ".claude" / "PROMPTS.md"))
+        self.assertIn("option dialog", self.ended(self.PARKED), "a turn that changed only a ledger owes it too")
+
+    def test_what_a_dialog_cannot_carry_stays_a_line(self):
+        kinds = ("a look: a minute in Maya", "a step: sign in to the store", "asked, no answer", "asked: no dialog in this run")
+        for kind in kinds:
+            with self.subTest(kind=kind):
+                self.gate_selector()
+                self.doc()
+                last = f"Built it.\n\n## Still open\n\U0001f534 **1 \u00b7 Needs you** ({kind}): the thing: its step.\n"
+                self.assertEqual(self.ended(last), "")
+                self.assertEqual(self.log()[-1]["parked"], 0)
+
+    def test_a_check_says_to_ask_what_was_parked_before_the_block_is_given_again(self):
+        self.selector(run='print("=== affected tests: all passed ===")')
+        self.code()
+        line = self.ended(self.PARKED)
+        self.assertLess(line.index("option dialog"), line.index("`Still open` block again"), "ask first, then the block")
+        self.assertNotIn("never repeat", line, "the answer changes the block, so it is given again")
+        self.assertIs(self.log()[-1]["critique"], True)
+        self.code()
+        self.assertNotIn("option dialog", self.ended(self.REPORT), "a look is no question")
+        self.code()
+        line = self.ended("All done.\n\n🔴 **1 · Needs you** (a word): the folder's name.")
+        self.assertIn("does not close as a report", line)
+        self.assertNotIn("block again", line, "a turn with no close is asked for one, not for one again")
+
+    def test_a_failing_docs_gate_says_how_the_turn_is_to_close(self):
+        self.gate_selector(self.FAILING_GATE)
+        self.doc()
+        line = self.ended(self.REPORT)
+        self.assertIn("static gates FAILED", line)
+        self.assertIn("only if the check changed it", line)
+        self.gate_selector(self.FAILING_GATE)
+        self.doc()
+        line = self.ended("Fixed the link.")
+        self.assertIn("does not close as a report", line)
+        self.assertNotIn("block again", line)
+
+    def test_a_turn_that_saved_only_a_memory_note_is_asked_nothing(self):
+        # An answer that saves a note is no turn of work: the skill says so, and the hook asked anyway.
+        note = Path(self._tmp.name) / ".claude" / "projects" / "o--some-project" / "memory" / "feedback_x.md"
+        self.edit(str(note))
+        self.assertEqual(self.ended("You are right: noted."), "")
+        self.assertFalse(self.marker().exists(), "the marker is spent")
+        self.edit(str(note))
+        self.edit(str(self.project / ".claude" / "PROMPTS.md"))
+        self.assertIn("a ledger or files outside the project", self.ended("Logged it."))
+
+    def test_a_stop_that_names_no_last_message_is_asked_as_before(self):
+        # An older Claude Code hands Stop no last message: nothing is asked on a guess.
+        self.gate_selector()
+        self.doc()
+        self.assertEqual(self.stop(), "")
+        self.assertIsNone(self.log()[-1]["report"])
+        self.assertIsNone(self.log()[-1]["report_lines"])
+        self.edit(str(self.project / ".claude" / "PROMPTS.md"))
+        self.assertEqual(self.stop(), "")
+
+    def test_the_pass_a_check_asked_for_logs_how_the_turn_closed(self):
+        self.code()
+        self.ended("All done.")
+        self.ended(self.REPORT, stop_hook_active=True)
+        entry = self.log()[-1]
+        self.assertEqual((entry["event"], entry["report"], entry["report_lines"]), ("critique", True, 4))
+
+
+class TestReportWords(unittest.TestCase):
+    """What closes a report, and what a line may put to the user, read from the words alone."""
+
+    def setUp(self):
+        self.hooks = _load()
+
+    def closes(self, last: str):
+        return self.hooks._reported({"last_assistant_message": last})
+
+    def parked(self, last: str):
+        return self.hooks._parked({"last_assistant_message": last})
+
+    def test_a_close_is_its_own_line_however_it_is_marked(self):
+        closes = (
+            "## Still open", "**Still open**", "_Still open_", "### 3. Still open", "Still open:",
+            "## Still open - 2 items", "## Still open — one",
+            "✅ **Nothing open.** The tests pass.", "__Nothing open.__", "Nothing open, as measured.",
+        )
+        for last in closes:
+            with self.subTest(last=last):
+                self.assertIs(self.closes("Did it.\n\n" + last), True)
+
+    def test_a_close_above_the_report_closes_nothing(self):
+        # The block is the report's last part: one at the top, with the report under it, is no close.
+        report = "\n".join("Line %d of what was done." % n for n in range(60))
+        self.assertIs(self.closes("## Still open\n- one\n\n## What changed\n" + report), False)
+        self.assertIs(self.closes("## Still open\n- one\n\n" + report), False)
+        self.assertIs(self.closes(report + "\n\n## Still open\n- one\n- two"), True)
+        fenced = "\n```bash\n# run it again\npython run.py\n```\n"
+        self.assertIs(self.closes(report + "\n\n## Still open\n- one, by:" + fenced + "- two"), True,
+                      "a comment inside a fence is no section")
+        block = "\n".join("- item %d" % n for n in range(30))
+        self.assertIs(self.closes(report + "\n\n## Still open\n" + block), True, "a long block is still last")
+        self.assertIs(self.closes(report + "\n\n## Still open\n- one\n\n# Appendix\nmore"), False)
+
+    def test_a_sentence_that_begins_with_the_words_closes_nothing(self):
+        sentences = (
+            "Nothing open-ended about this design was left.", "Still open source licensing is unclear.",
+            "The question is still open.", "Still opening the scene takes a minute.",
+        )
+        for last in sentences:
+            with self.subTest(last=last):
+                self.assertIs(self.closes("Did it.\n\n" + last), False)
+
+    def test_a_kind_is_read_from_the_brackets_that_follow_the_words(self):
+        mark = "🔴 **1 · Needs you** "
+        self.assertEqual(self.parked(mark + "(a look: a minute in Maya): the rig: open the scene."), 0)
+        self.assertEqual(self.parked(mark + "(a word): should I take (a step) first?"), 1, "a kind named later is no kind")
+        self.assertEqual(self.parked("Needs you to confirm the name."), 1)
+        self.assertEqual(self.parked(mark + "(a word): one\n" + mark.replace("1", "2") + "(a step: sign in): two"), 1)
+        self.assertEqual(self.parked("Nothing here needs you."), 0, "the words inside a sentence are no line")
+        self.assertEqual(self.parked("🔴 **Needs you 1** (a look: a minute in Maya): the rig."), 0,
+                         "a number after the words")
+
+    def test_a_long_run_of_lines_with_no_words_is_read_in_no_time(self):
+        # Each line's search ran on through every line after it: 1,000 ruled lines took four seconds.
+        ruled = "\n".join(["─" * 80] * 20000) + "\n## Still open\n"
+        began = time.monotonic()
+        self.assertIs(self.hooks._ending({"last_assistant_message": ruled})["report"], True)
+        self.assertLess(time.monotonic() - began, 2)
 
 
 class TestStopping(unittest.TestCase):

@@ -51,10 +51,6 @@ DESCRIPTION = (
     "the scene, so they move, lengthen and fade as it goes, and one follows the sun. The demo scene "
     "plays the lamp's sweep."
 )
-#: The record the ShadowPlane feature reads (its ShadowPlaneImporter): the
-#: sample is described, and held to its recipe, by it and the delivery's
-#: structure (the lamp's take among it).
-RECORDS = ("shadows",)
 #: The exported file's stem (``ShadowPlane.fbx``).
 MODEL = "ShadowPlane"
 #: The scene's rate: Maya's ``film`` (24 fps).

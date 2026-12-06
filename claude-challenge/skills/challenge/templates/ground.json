@@ -1,0 +1,24 @@
+{
+ "about": "The cheap first pass on anything written about files that exist: is what it says true of them, and what can be cut. No comparison and no scores.",
+ "seats": [
+  {
+   "name": "Facts",
+   "lens": "Hold every claim the proposal makes about what exists today, or about what a tool or a format does, against the BRIEF's facts and the evidence. Report each claim they contradict or do not support."
+  },
+  {
+   "name": "Simplicity",
+   "lens": "Count what a person must learn and what must be built. Report each part no goal needs, each pair of mechanisms that could be one, and each rule a stated default would replace."
+  }
+ ],
+ "audit": true,
+ "limits": {
+  "waves": 1,
+  "settle": 10,
+  "output_tokens": 350000
+ },
+ "lessons": [
+  "What a run confirms in the files is its product; a finding verified from the text alone is an argument.",
+  "Every reviewer trusts the brief's facts: each must come from the code or a measurement, never from the proposal.",
+  "A subject that takes a paragraph per finding grows until nobody can hold it: a fix that cuts beats one that adds."
+ ]
+}

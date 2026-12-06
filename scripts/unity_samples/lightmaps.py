@@ -19,7 +19,7 @@ What the delivery holds and who reads it:
 - **Unity reads** the maps (``objects``: each object's map and rect, read
   through its second UV set, applied as stored) and the probe (``probe``: its
   map, position and box). The probe's map is the one the export delivers,
-  ``Lightmaps_Probe_Lights.hdr``: the panorama with the light drawn in as the
+  ``Lightmaps_Probe_Lights.exr``: the panorama with the light drawn in as the
   capture point sees it, so a reader of the probe alone still sees its
   highlight. unitytk's LightmapsImporter gives the model's root a Lightmap
   Set holding each renderer with its map and rect, and the probe as a native
@@ -39,9 +39,6 @@ DESCRIPTION = (
     "through Unity's native lightmap fields; and the bake's reflection probe, a box-projected Reflection "
     "Probe whose panorama holds the bake's light. The demo scene shows them lit by the set alone."
 )
-#: The record the Lightmaps feature reads (its LightmapsImporter): the sample
-#: is described, and held to its recipe, by it and the delivery's structure.
-RECORDS = ("lightmaps",)
 #: The exported file's stem (``Lightmaps.fbx``); the probe is named after the
 #: scene, as the baker names it (``<scene>_Probe.exr``).
 MODEL = "Lightmaps"

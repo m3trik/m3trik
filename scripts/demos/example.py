@@ -971,8 +971,8 @@ def add_gasket(parent="NEW_FILTER"):
 
 #: Each status light's emissive group and the state it shows as the task starts: the unit is faulted.
 LED_START = {"FAULT_LED": "red", "OK_LED": "off"}
-#: How bright each status light glows, a multiple of its colour (linear), as bright as each still reads as its colour
-#: under the delivery's ACES look (``HandoffRendering.ToneMappingDefault``, the WebXR viewer's): ACES bleeds red into a
+#: How bright each status light glows, a multiple of its color (linear), as bright as each still reads as its color
+#: under the delivery's ACES look (``RenderingPolicy.Renderer.ToneMappingDefault``, the WebXR viewer's): ACES bleeds red into a
 #: bright saturated green, so the green lit at 4 or 10 read lime to near white (USER 11-28: "the green LED still reads
 #: as yellow"); at 0.8 it reads green, (60, 195, 30). Red holds to about 1.5, which its flash (x1.5) stays near.
 #: Measured by scripts-79 with Hill's ACES fit.

@@ -533,7 +533,8 @@ def extras(sample_dir: Path, produced) -> list:
 def sync_sample(recipe, produced: dict, fresh_dir: Path, sample_dir: Path, check: bool) -> bool:
     """Hold each file *recipe* produced (``produced[recipe.NAME]``) in
     *sample_dir* to its fresh export in *fresh_dir*, by description (every
-    record a Unity import reads), and the folder to those files alone
+    record a Unity import reads; one built here, which no host's writer stamps,
+    by its bytes too), and the folder to those files alone
     (:func:`extras`). Returns whether anything drifted; copies the fresh file
     in, and removes an extra one, unless *check*."""
     name, records = recipe.NAME, described_records()
@@ -555,6 +556,8 @@ def sync_sample(recipe, produced: dict, fresh_dir: Path, sample_dir: Path, check
             lines = ["missing"]
         else:
             lines = differences(describe(committed, records), describe(fresh, records))
+            if producer(recipe) == "python" and committed.read_bytes() != fresh.read_bytes():
+                lines = lines or ["its bytes"]
         if lines:
             if check:
                 print(f"DRIFT: {name} {rel}: {summary(lines)} -- run {SCRIPT}")

@@ -308,6 +308,13 @@ class TestGeneratedTypes(unittest.TestCase):
                     self.assertNotIn(f'case "{spec.key}":', text)
         self.assertIn("default: return null;", text)
 
+    def test_unity_reads_a_glbs_embedded_files_by_the_keys_the_registry_declares(self):
+        """Added: 2026-12-07"""
+        text = s.render_since_cs()
+        media = s._records().GLB_MEDIA
+        self.assertIn(f'GlbMediaType = "{media.mime_type}";', text)
+        self.assertIn(f'GlbScale = "{media.scale}";', text)
+
     def test_the_csharp_record_types_are_current(self):
         targets = s.record_cs_targets()
         self.assertTrue(targets, "no record declares a shape Unity reads")

@@ -123,11 +123,11 @@
   "packed_in_the_file": {
    "blendertk MatManifest (delivery, push)": "reads; names a file not on disk: baseColor",
    "blendertk MatManifest.wire, read back": "reads",
-   "blendertk MayaBridge (push)": "nothing; missing: baseColor",
+   "blendertk MayaBridge (push)": "reads; names a file not on disk: baseColor",
    "delivery statement": "reads",
-   "mayatk pull script (FBX)": "nothing; missing: baseColor",
+   "mayatk pull script (FBX)": "reads; names a file not on disk: baseColor",
    "mayatk pull script (FBX), its reading": "reads; names a file not on disk: baseColor",
-   "mayatk pull script (USD)": "nothing; missing: baseColor",
+   "mayatk pull script (USD)": "reads; names a file not on disk: baseColor",
    "mayatk pull script (USD), its reading": "reads; names a file not on disk: baseColor"
   },
   "packed_occlusion": {
@@ -152,7 +152,7 @@
   },
   "tiled": {
    "blendertk MatManifest (delivery, push)": "reads",
-   "blendertk MatManifest.wire, read back": "one tile",
+   "blendertk MatManifest.wire, read back": "reads",
    "blendertk MayaBridge (push)": "one tile",
    "delivery statement": "reads",
    "mayatk pull script (FBX)": "one tile",

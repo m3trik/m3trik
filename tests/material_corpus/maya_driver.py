@@ -249,17 +249,14 @@ def statement_maps(statements, name):
 
 def pushed(worn, name, folder):
     """What the push states of material *name*: its entry in the manifest the
-    bridge writes beside a payload of *worn*, as ``(entry, its files)``; a
+    bridge writes for a payload of *worn*, as ``(entry, its files)``; a
     material it writes no entry for states neither."""
     payload = os.path.join(folder, "pushed.fbx")
-    sidecar = payload + ".manifest.json"
+    sidecar = ptk.HandoffManifest.path_for(payload)
     if os.path.isfile(sidecar):
-        os.remove(sidecar)
+        os.remove(sidecar)  # the last material's
     BlenderBridge()._write_manifest([worn], payload)
-    if not os.path.isfile(sidecar):
-        return {}, ()
-    with open(sidecar, encoding="utf-8") as fh:
-        entries = json.load(fh).get("materials") or ()
+    entries = ptk.HandoffManifest.read(payload).get("materials") or ()
     return entry_row(next((e for e in entries if e.get("name") == name), {}))
 
 

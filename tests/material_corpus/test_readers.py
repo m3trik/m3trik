@@ -64,9 +64,11 @@ PULL_SCRIPTS = {
 PULL_SHARED = {
     "blender": {
         "MATERIAL_READERS": WORKSPACE / "mayatk/mayatk/env_utils/blender_bridge/templates/_material_readers.py",
+        "SCENE_READERS": WORKSPACE / "mayatk/mayatk/env_utils/blender_bridge/templates/_scene_readers.py",
     },
     "maya": {
         "MATERIAL_READERS": WORKSPACE / "blendertk/blendertk/env_utils/maya_bridge/templates/_material_readers.py",
+        "SCENE_READERS": WORKSPACE / "blendertk/blendertk/env_utils/maya_bridge/templates/_scene_readers.py",
     },
 }
 #: Seconds an app's run may take.

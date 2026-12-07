@@ -91,6 +91,8 @@ FORMAT_MD = (
 SCHEMA_JSON = FORMAT_MD.with_name("scene_records.schema.json")
 #: The reader each generated surface is the view of (``RecordSpec.consumers``).
 UNITY_READER = "unity"
+#: What Unity's types are the view of: its importers open a USD as well.
+UNITY_VIEW = (UNITY_READER, "usd")
 GLB_READER = "glb"
 BEGIN = "<!-- scene-records:begin -->"
 END = "<!-- scene-records:end -->"
@@ -812,7 +814,7 @@ def render_record_cs(
     as every record type)."""
     generated = generated or GENERATED
     subject = subject or f"The `{spec.key}` record"
-    schema = shape.json_schema(reader=UNITY_READER)
+    schema = shape.json_schema(reader=UNITY_VIEW)
     root = shape.__name__
     objects = [(root, schema)] + list(schema.get("$defs", {}).items())
     about = about or (
@@ -1019,12 +1021,18 @@ def render_since_cs(records=None) -> str:
         "The release whose writer writes the version unitytk reads of each "
         "record (pythontk RecordSpec.since): what a past version's refusal "
         "names, so a delivery is exported again with a writer that writes "
-        "what this package reads."
+        "what this package reads; and how a GLB states a file it embeds."
     )
     lines += [f"// {line}" for line in _wrap(about, 76)]
     lines += [
         "public static partial class UnitytkRecords",
         "{",
+        "    /// <summary>The key a GLB's embedded file states its bytes' media type by (pythontk GlbMedia).</summary>",
+        f"    internal const string GlbMediaType = {cs_string(records.GLB_MEDIA.mime_type)};",
+        "",
+        "    /// <summary>The key an 8-bit picture of an HDR map states its range by: its linear texels times it are the map.</summary>",
+        f"    internal const string GlbScale = {cs_string(records.GLB_MEDIA.scale)};",
+        "",
         "    /// <summary>The release whose writer writes the version unitytk reads of the",
         '    /// <paramref name="key"/> record ("pythontk 0.29.0"), or null where its',
         "    /// declaration names none.</summary>",

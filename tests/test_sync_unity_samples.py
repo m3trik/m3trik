@@ -697,10 +697,12 @@ class TestSync(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def _sync(self, check):
+    def _sync(self, check, **recipe):
         out = io.StringIO()
+        made = _recipe("M")
+        vars(made).update(recipe)
         with contextlib.redirect_stdout(out):
-            failed = s.sync_sample(_recipe("M"), {"M": ["M.fbx"]}, self.fresh, self.sample, check)
+            failed = s.sync_sample(made, {"M": ["M.fbx"]}, self.fresh, self.sample, check)
         return failed, out.getvalue()
 
     def test_a_missing_file_drifts_in_check_and_is_written_with_its_meta_otherwise(self):
@@ -726,6 +728,20 @@ class TestSync(unittest.TestCase):
             self.assertEqual(said, "")
         self.assertEqual((self.sample / "M.fbx").read_bytes(), b"old", "bytes differ, the sample does not")
         self.assertIn("guid: abc", (self.sample / "M.fbx.meta").read_text(encoding="utf-8"))
+
+    def test_a_file_built_here_is_held_to_its_bytes(self):
+        """No host stamps it, so it is reproducible and its test holds its bytes: the
+        sync said such a file was in sync while that test said to run it. Fixed: 2026-12-07"""
+        self.sample.mkdir()
+        (self.sample / "M.fbx").write_bytes(b"old")
+        (self.sample / "M.fbx.meta").write_text(BARE_META + s.IMPORTER_META[".fbx"], encoding="utf-8")
+        self.described = {b"old": {"takes": {}}, b"new": {"takes": {}}}
+        failed, said = self._sync(check=True, PRODUCER="python")
+        self.assertTrue(failed)
+        self.assertIn("DRIFT: M", said)
+        self.assertFalse(self._sync(check=False, PRODUCER="python")[0])
+        self.assertEqual((self.sample / "M.fbx").read_bytes(), b"new")
+        self.assertEqual(self._sync(check=True, PRODUCER="python"), (False, ""))
 
     def test_a_file_described_otherwise_drifts_and_is_replaced(self):
         self.sample.mkdir()

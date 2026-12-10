@@ -198,8 +198,8 @@ class TestCritique(_HookCase):
         self.edit(command="ls -la && git status")
         self.edit(command="sed -i 's/a/b/' x.py")
         self.edit(command="python - <<'EOF'\nprint(1)\nEOF")
-        lines = self.marker().read_text(encoding="utf-8").splitlines()
-        self.assertEqual(lines, [str(self.project / "pkg" / "a.py"), "(shell)", "(shell)"])
+        lines = [line.split("\t")[0] for line in self.marker().read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(lines, [str(self.project / "pkg" / "a.py"), "(shell)", "(shell)"], "a write says when it was")
 
     def test_a_turn_that_changed_repo_files_gets_one_critique(self):
         (self.project / "pkg").mkdir()
@@ -491,6 +491,190 @@ class TestGates(_HookCase):
         found = [entry["changed"] for entry in self.log() if entry["event"] == "critique"]
         self.assertEqual(found, [True, False])
 
+    # -- a turn that checked itself before its report ------------------------------
+    TESTS_PASSED = "--- m3trik: PASS in 3s\n\n=== affected tests: all passed ==="
+    GATES_PASSED = "=== affected gates: all passed (english, docs) ==="
+
+    def ran(self, command: str, out: str, tool: str = "Bash"):
+        """The turn ran *command* and it printed *out* (the edit hook's PostToolUse)."""
+        payload = {"tool_name": tool, "tool_input": {"command": command}, "tool_response": {"stdout": out, "stderr": ""}}
+        self.hook("edit", dict(payload, session_id="s1"))
+
+    def aged(self, *paths: Path):
+        """Date *paths* a minute back: written before the run that follows."""
+        stamp = time.time() - 60
+        for path in paths:
+            os.utime(path, (stamp, stamp))
+
+    def test_a_turn_that_ran_its_tests_after_its_last_change_gets_no_second_pass(self):
+        # USER: "I am getting repeat messages because of the review hook pass that runs at the end":
+        # 16 of 24 passes after a report with every check green changed nothing.
+        self.selector(run='print("=== affected tests: all passed ===")')
+        self.gate_selector()
+        self.aged(self.code())
+        self.ran("cd /o/proj && python m3trik/scripts/affected_tests.py pkg/a.py --run 2>&1 | tail -5", self.TESTS_PASSED)
+        self.assertEqual(self.ended(self.REPORT), "")
+        self.assertNotIn("--run --no-gui", " ".join(self.calls()), "the turn ran them: the hook does not again")
+        self.assertEqual(len(self.gate_calls()), 1, "its own gates are seconds, and still run")
+        entry = self.log()[-1]
+        self.assertEqual((entry["asked"], entry["critique"], entry["tests"], entry["gates"]), (False, False, "turn", "passed"))
+        self.assertFalse(self.marker().exists(), "the marker is spent")
+
+    def test_a_checked_turn_is_still_held_to_its_report(self):
+        self.gate_selector()
+        self.aged(self.code())
+        self.ran("python m3trik/scripts/affected_tests.py pkg/a.py --run", self.TESTS_PASSED)
+        line = self.ended("All done.")
+        self.assertIn("does not close as a report", line)
+        self.assertNotIn("for bugs", line, "a report is owed, never a second check")
+
+    def test_a_checked_turn_whose_gates_or_lint_fail_is_told(self):
+        self.gate_selector(self.FAILING_GATE)
+        self.aged(self.code())
+        self.ran("python m3trik/scripts/affected_tests.py pkg/a.py --run", self.TESTS_PASSED)
+        line = self.ended(self.REPORT)
+        self.assertIn("static gates FAILED", line)
+        self.assertNotIn("for bugs", line)
+        self.assertEqual(self.log()[-1]["asked"], True)
+
+    def test_a_change_after_the_turns_run_still_gets_the_pass(self):
+        self.gate_selector()
+        self.aged(self.code())
+        self.ran("python m3trik/scripts/affected_tests.py pkg/a.py --run", self.TESTS_PASSED)
+        self.code()  # changed again after the run
+        line = self.ended(self.REPORT)
+        self.assertIn("for bugs", line)
+        self.assertIn("before the report", line, "the ask says how to spare the next turn this pass")
+        self.assertEqual(self.log()[-1]["critique"], True)
+
+    def test_a_run_that_did_not_pass_or_did_not_name_the_change_checks_nothing(self):
+        self.gate_selector()
+        runs = {
+            "failed": ("python m3trik/scripts/affected_tests.py pkg/a.py --run", "=== affected tests: FAILED in m3trik ==="),
+            "ran nothing": ("python m3trik/scripts/affected_tests.py pkg/a.py --run", "=== affected tests: RAN NOTHING in x ==="),
+            "planned only": ("python m3trik/scripts/affected_tests.py pkg/a.py", "m3trik: 1 module(s), ~3 test(s)"),
+            "another file": ("python m3trik/scripts/affected_tests.py pkg/b.py --run", self.TESTS_PASSED),
+            "plain pytest": ("python -m pytest pkg -q", "3 passed in 0.1s\n=== affected tests: all passed ==="),
+        }
+        for what, (command, out) in runs.items():
+            with self.subTest(what=what):
+                self.aged(self.code())
+                self.ran(command, out)
+                self.assertIn("for bugs", self.ended(self.REPORT))
+
+    def test_a_run_that_names_no_file_or_every_file_checks_them_all(self):
+        self.gate_selector()
+        commands = (
+            "python m3trik/scripts/affected_tests.py --run",  # the dirty files of the last hours
+            'python "O:/x/project/m3trik/scripts/affected_tests.py" "O:/x/project/pkg/a.py" pkg/b.py --run --no-gui',
+            r"python m3trik\scripts\affected_tests.py pkg\a.py pkg\b.py --run",
+        )
+        for command in commands:
+            with self.subTest(command=command):
+                self.aged(self.code("a.py"), self.code("b.py"))
+                self.ran(command, self.TESTS_PASSED)
+                self.assertEqual(self.ended(self.REPORT), "")
+        self.aged(self.code("a.py"))
+        self.ran("python m3trik/scripts/affected_tests.py pkg/a.py --run", "No test module reaches these changes.")
+        self.assertEqual(self.ended(self.REPORT), "", "a change no test reaches is checked by the run that says so")
+
+    def test_a_turn_that_only_ran_tests_is_asked_nothing(self):
+        self.ran("python m3trik/scripts/affected_tests.py pkg/a.py --run", self.TESTS_PASSED)
+        self.assertEqual(self.ended("They pass."), "")
+        self.assertEqual(self.log(), [], "no change, no stop to log")
+
+    def _repo(self) -> Path:
+        """``pkg`` as a git repo holding a.py and b.py, both committed."""
+        repo = self.project / "pkg"
+        repo.mkdir(exist_ok=True)
+        for name in ("a.py", "b.py"):
+            (repo / name).write_text("x = 0\n", encoding="utf-8")
+        git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false"]
+        for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "start"]):
+            subprocess.run(git + args, check=True, capture_output=True)
+        return repo
+
+    def test_a_shell_command_after_the_run_that_changed_no_repo_file_keeps_the_check(self):
+        # Most commands after a run read: a probe, a scratch script, a log removed. Git says what changed.
+        self.gate_selector()
+        self._repo()
+        self.aged(self.code("a.py"))
+        self.ran(
+            "python m3trik/scripts/affected_gates.py pkg/a.py --run; python m3trik/scripts/affected_tests.py pkg/a.py --run",
+            self.GATES_PASSED + "\n" + self.TESTS_PASSED,
+        )
+        self.ran("cat > /tmp/probe.py <<'EOF'\nprint(1)\nEOF\npython - <<'EOF'\nprint(2)\nEOF", "1\n2")
+        self.assertEqual(self.ended(self.REPORT), "")
+        self.aged(self.code("a.py"))
+        self.ran("python m3trik/scripts/affected_tests.py pkg/a.py --run", self.TESTS_PASSED)
+        (self.project / "pkg" / "b.py").write_text("x = 2\n", encoding="utf-8")
+        self.ran("echo 'x = 2' > pkg/b.py", "")
+        self.assertIn("for bugs", self.ended(self.REPORT), "a repo file the shell changed after the run is unchecked")
+
+    def test_a_shell_write_before_the_run_needs_the_turns_gates_too(self):
+        # The hook's own gates cannot name what the shell wrote: the turn's run of them can.
+        self.gate_selector()
+        self._repo()
+        self.aged(self.code("a.py"))
+        self.ran("echo 'x = 1' > pkg/b.py", "")
+        self.aged(self.project / "pkg" / "b.py")
+        self.ran("python m3trik/scripts/affected_tests.py pkg/a.py pkg/b.py --run", self.TESTS_PASSED)
+        line = self.ended(self.REPORT)
+        self.assertIn("affected_gates.py", line)
+        self.assertNotIn("for bugs", line)
+        self.aged(self.code("a.py"))
+        self.ran("echo 'x = 1' > pkg/b.py", "")
+        self.aged(self.project / "pkg" / "b.py")
+        self.ran(
+            "python m3trik/scripts/affected_gates.py pkg/a.py pkg/b.py --run && "
+            "python m3trik/scripts/affected_tests.py pkg/a.py pkg/b.py --run",
+            self.GATES_PASSED + "\n" + self.TESTS_PASSED,
+        )
+        self.assertEqual(self.ended(self.REPORT), "")
+
+    def test_a_failed_run_that_quotes_the_pass_line_checks_nothing(self):
+        # The hook and its tests hold the pass line: a failing run over them prints it in a
+        # traceback or a captured output, and only the selector's own verdict, its last, counts.
+        self.gate_selector()
+        quoted = {
+            "in a traceback": '  File "hooks.py", line 133\n    "tests": ("=== affected tests: all passed",\n',
+            "as captured output": "----- Captured stdout -----\n=== affected tests: all passed ===\n",
+        }
+        for what, quote in quoted.items():
+            with self.subTest(what=what):
+                self.aged(self.code())
+                self.ran(
+                    "python m3trik/scripts/affected_tests.py pkg/a.py --run",
+                    quote + "--- m3trik: FAILED in 3s\n\n=== affected tests: FAILED in m3trik ===",
+                )
+                self.assertIn("for bugs", self.ended(self.REPORT))
+
+    def test_a_shell_write_the_run_did_not_name_is_unchecked(self):
+        # Written before the run, so not after it: still no run reached it.
+        self.gate_selector()
+        self._repo()
+        self.aged(self.code("a.py"))
+        (self.project / "pkg" / "b.py").write_text("x = 1\n", encoding="utf-8")
+        self.ran("echo 'x = 1' > pkg/b.py", "")
+        self.aged(self.project / "pkg" / "b.py")
+        self.ran("python m3trik/scripts/affected_tests.py pkg/a.py --run", self.TESTS_PASSED)
+        self.assertIn("for bugs", self.ended(self.REPORT))
+
+    def test_a_run_names_a_file_by_its_whole_path(self):
+        covers = _load()._covers
+        root = self.project
+        self.assertTrue(covers([".github/workflows/ci.yml"], ".github/workflows/ci.yml", root))
+        self.assertTrue(covers(["./pkg/a.py"], "pkg/a.py", root))
+        self.assertFalse(covers(["thub/workflows/ci.yml"], ".github/workflows/ci.yml", root))
+
+    def test_a_critique_that_only_ran_checks_changed_nothing(self):
+        self.gate_selector()
+        self.aged(self.code())
+        self.ended(self.REPORT)
+        self.ran("python m3trik/scripts/affected_tests.py pkg/a.py --run", self.TESTS_PASSED)
+        self.context("stop", {"session_id": "s1", "stop_hook_active": True})
+        self.assertEqual([entry["changed"] for entry in self.log() if entry["event"] == "critique"], [False])
+
     # -- the static gates a change reaches (affected_gates.py) ---------------------
     FAILING_GATE = """
         print("--- docs: FAILED (exit 1): python m3trik/scripts/check_docs.py --workspace .")
@@ -616,9 +800,11 @@ class TestGates(_HookCase):
     # -- the turn's report (the report skill) -------------------------------------
     REPORT = (
         "Built the reader.\n\n## Still open\n"
-        "\U0001f534 **1 \u00b7 Needs you** (a look: a minute in Maya): the rig's new lines: open the scene. Reply `1 seen`.\n"
+        "\U0001f534 **1 \u00b7 Needs you** (a step: a minute in the store): the plugin's license: sign in. Reply `1 done`.\n"
     )
     PARKED = "Built the reader.\n\n## Still open\n\U0001f534 **1 \u00b7 Needs you** (a word): the folder's name. Reply `1 a` or `1 b`.\n"
+    LOOK = "Built the reader.\n\n## Still open\n\U0001f534 **1 \u00b7 Needs you** (a look: a minute in Maya): the rig's new lines: open the scene.\n"
+    HELD = "Built the reader.\n\n## Still open\n\U0001f7e1 **Not finished:** two local commits on `dev` are not pushed. They go out on your word.\n"
 
     def ended(self, last: str, budget: int = 30, **more) -> str:
         """Stop, the turn's last message being *last*."""
@@ -633,7 +819,12 @@ class TestGates(_HookCase):
         self.assertIn("Load the m3trik:report skill", line)  # a fresh session wrote its close from the ask alone
         self.assertIn("`Still open`", line)
         self.assertIn("✅ **Nothing open.**", line, "the ask carries the marks: a session may never load the skill")
-        self.assertIn("`(a look: ...)`", line, "the kinds too: the pass this ask starts is never checked")
+        self.assertIn("`(a step: ...)`", line, "the kinds too: the pass this ask starts is never checked")
+        self.assertNotIn("a look", line, "a look is no kind: the turn tests, the user tests unasked")
+        self.assertIn("never asked to test", line)
+        self.assertIn("did not ask for", line, "nor is a commit, merge or push nobody asked for a line")
+        for status in ("`Running`", "`Not finished`", "`Not started`", "`Blocked`", "`Not verified`"):
+            self.assertIn(status, line, "a status the ask does not name is one a session never uses")
         self.assertIn("option dialog", line)
         self.assertNotIn("block again", line, "there is no block to give again")
         self.assertNotIn("static gates", line, "gates that passed earn no word")
@@ -675,6 +866,7 @@ class TestGates(_HookCase):
         self.assertIn("one line", line)
         self.assertIn("only if the check changed it", line)
         self.assertIn("never repeat", line)
+        self.assertIn("is no line unless their prompt asked for that step", line)
         self.assertNotIn("does not close as a report", line)
         self.assertIs(self.log()[-1]["report"], True)
         self.code()
@@ -696,8 +888,36 @@ class TestGates(_HookCase):
         self.edit(str(self.project / ".claude" / "PROMPTS.md"))
         self.assertIn("option dialog", self.ended(self.PARKED), "a turn that changed only a ledger owes it too")
 
+    def test_a_line_that_asks_the_user_to_test_is_sent_back(self):
+        # USER: "assume I will test and do all the needed testing on your side": listed each time, it is noise.
+        self.gate_selector()
+        self.doc()
+        line = self.ended(self.LOOK)
+        self.assertIn("1 `Needs you` line", line)
+        self.assertIn("do that testing now", line)
+        self.assertIn("tests unasked", line)
+        self.assertIn("`Not verified`", line, "what the turn could not reach has a status of its own")
+        self.assertNotIn("a look", line, "the ask names no kind that asks for a look")
+        self.assertEqual(self.log()[-1]["parked"], 1)
+
+    def test_a_line_for_a_commit_or_a_push_nobody_asked_for_is_sent_back(self):
+        # USER: "if I haven't asked to commit and merge anything, don't list that as a not finished".
+        self.gate_selector()
+        self.doc()
+        line = self.ended(self.HELD)
+        self.assertIn("1 line of the `Still open` block", line)
+        self.assertIn("unless the user's prompt asked for that step", line)
+        self.assertIn("about something else stays", line, "the words are read, not the meaning: one in 13 was no hold")
+        self.assertNotIn("does not close as a report", line)
+        entry = self.log()[-1]
+        self.assertEqual((entry["asked"], entry["report"], entry["parked"], entry["held"]), (True, True, 0, 1))
+        self.gate_selector()
+        self.doc()
+        self.assertEqual(self.ended(self.REPORT), "")
+        self.assertEqual(self.log()[-1]["held"], 0)
+
     def test_what_a_dialog_cannot_carry_stays_a_line(self):
-        kinds = ("a look: a minute in Maya", "a step: sign in to the store", "asked, no answer", "asked: no dialog in this run")
+        kinds = ("a step: sign in to the store", "asked, no answer", "asked: no dialog in this run")
         for kind in kinds:
             with self.subTest(kind=kind):
                 self.gate_selector()
@@ -714,7 +934,11 @@ class TestGates(_HookCase):
         self.assertNotIn("never repeat", line, "the answer changes the block, so it is given again")
         self.assertIs(self.log()[-1]["critique"], True)
         self.code()
-        self.assertNotIn("option dialog", self.ended(self.REPORT), "a look is no question")
+        self.assertNotIn("option dialog", self.ended(self.REPORT), "a step is no question")
+        self.code()
+        line = self.ended(self.HELD)
+        self.assertIn("1 line of the `Still open` block", line)
+        self.assertNotIn("never repeat", line, "the line goes, so the block is given again")
         self.code()
         line = self.ended("All done.\n\n🔴 **1 · Needs you** (a word): the folder's name.")
         self.assertIn("does not close as a report", line)
@@ -772,6 +996,9 @@ class TestReportWords(unittest.TestCase):
     def parked(self, last: str):
         return self.hooks._parked({"last_assistant_message": last})
 
+    def held(self, last: str):
+        return self.hooks._held({"last_assistant_message": last})
+
     def test_a_close_is_its_own_line_however_it_is_marked(self):
         closes = (
             "## Still open", "**Still open**", "_Still open_", "### 3. Still open", "Still open:",
@@ -806,13 +1033,94 @@ class TestReportWords(unittest.TestCase):
 
     def test_a_kind_is_read_from_the_brackets_that_follow_the_words(self):
         mark = "🔴 **1 · Needs you** "
-        self.assertEqual(self.parked(mark + "(a look: a minute in Maya): the rig: open the scene."), 0)
+        self.assertEqual(self.parked(mark + "(a step: a minute in the store): the license: sign in."), 0)
+        self.assertEqual(self.parked(mark + "(a look: a minute in Maya): the rig: open the scene."), 1,
+                         "a look is the turn's own to take")
         self.assertEqual(self.parked(mark + "(a word): should I take (a step) first?"), 1, "a kind named later is no kind")
         self.assertEqual(self.parked("Needs you to confirm the name."), 1)
         self.assertEqual(self.parked(mark + "(a word): one\n" + mark.replace("1", "2") + "(a step: sign in): two"), 1)
         self.assertEqual(self.parked("Nothing here needs you."), 0, "the words inside a sentence are no line")
-        self.assertEqual(self.parked("🔴 **Needs you 1** (a look: a minute in Maya): the rig."), 0,
+        self.assertEqual(self.parked("🔴 **Needs you 1** (a step: a minute in the store): the license."), 0,
                          "a number after the words")
+
+    def test_a_hold_is_a_line_of_the_block_about_a_commit_a_merge_a_push_or_a_release(self):
+        mark = "🟡 **Not finished:** "
+        holds = (
+            "six local commits on `dev` are not pushed. They go out on your word.", "the change is uncommitted.",
+            "the branch is not yet merged.", "the fix has not been released.", "the work is unpushed.",
+            "production is written only on your word.",
+            # USER 12-09, a line a session wrote two days after the rule: no word of the first reader was in it.
+            "nothing of this round is committed or released: it waits for your word",
+            "nothing here was pushed.", "the round waits for your go-ahead.",
+        )
+        for line in holds:
+            with self.subTest(line=line):
+                self.assertEqual(self.held("Did it.\n\n## Still open\n" + mark + line), 1)
+        for status in ("🔵 **Running:** ", "⚪ **Not started:** ", "🟠 **Blocked:** ", "🟣 **Not verified:** "):
+            with self.subTest(status=status):
+                self.assertEqual(self.held("Did it.\n\n## Still open\n" + status + "the commit: it waits for your word."), 1)
+        # Open work that only names a commit or a release: of 19 such lines in 290 past reports, one was a hold.
+        open_work = (
+            "the week's measure: I read the log (PROMPTS.md, item 4).", "the reader's Blender half: next session.",
+            "two tests fail in the shared tree: another session's lightmap work.",
+            "tentacle's tests inside Maya: only uitk's have run since. I re-run them before any commit.",
+            "the affected suites (running), then the commits, the full review pass and the release.",
+            "two same-type lights merged in a GLB: the converters agent is fixing it at the conversion.",
+            "the converters' brief: its agent starts when the split's suites release the tree.",
+            "the USD shot ranges wait only on the reviewer's report, then the commit.",
+            "the README's shadow line: another session has an uncommitted edit on it, so it is logged (BACKLOG).",
+            "two tests fail. Another session's uncommitted lightmap work no longer matches the committed sample.",
+        )
+        for line in open_work:
+            with self.subTest(line=line):
+                self.assertEqual(self.held("Did it.\n\n## Still open\n" + mark + line), 0)
+        self.assertEqual(self.held("Committed nothing: the change is not pushed, as usual.\n\n✅ **Nothing open.**"), 0,
+                         "a sentence of the report is no line of the block")
+        self.assertIsNone(self.held(""))
+
+    def test_a_sentence_that_begins_with_a_status_word_is_no_line(self):
+        # "Running" opens ordinary sentences: a status is its word and then a colon or a dash.
+        sentence = "Did it.\n\nRunning the suite took a minute and nothing was pushed.\n\n✅ **Nothing open.**"
+        self.assertEqual(self.held(sentence), 0)
+        self.assertEqual(self.hooks._statuses({"last_assistant_message": sentence}), {})
+        lines = (
+            "🟡 **Not finished:** the fix is not pushed.", "Not finished: nothing was merged.",
+            "**Not finished** - the fix is not pushed.", "🟠 Blocked — the fix: it waits for your word.",
+        )
+        for line in lines:
+            with self.subTest(line=line):
+                self.assertEqual(self.held("Did it.\n\n## Still open\n" + line), 1)
+
+    def test_a_tables_row_is_no_line_of_the_block(self):
+        # A report that explains the statuses lists them in a table: its rows put nothing to the user.
+        table = (
+            "Did it.\n\n| Mark | Status | True when |\n|:--|:--|:--|\n"
+            "| 🔴 | `Needs you` | only you can move it |\n"
+            "| 🟡 | `Not finished` | begun, and not pushed: it waits for your word |\n\n"
+            "✅ **Nothing open.**"
+        )
+        self.assertEqual(self.parked(table), 0)
+        self.assertEqual(self.held(table), 0)
+        self.assertEqual(self.hooks._statuses({"last_assistant_message": table}), {})
+        self.assertIs(self.closes(table), True)
+        self.assertIs(self.closes("Did it.\n\n| Still open | 2 |"), False)
+
+    def test_the_log_counts_the_blocks_lines_by_status(self):
+        block = (
+            "Did it.\n\n## Still open\n🔴 **1 · Needs you** (a step: a minute): the license: sign in.\n"
+            "🔵 **Running:** the three builds: I verify each when it reports\n"
+            "🔵 **Running:** the bake: I read its log\n"
+            "⚪ **Not started:** the Unity reader's side: after the carrier build\n"
+            "🟠 **Blocked:** the glTF branch: waits on another session's bridge work\n"
+            "🟣 **Not verified:** in the headset: no device here\n"
+        )
+        ending = self.hooks._ending({"last_assistant_message": block})
+        self.assertEqual(
+            ending["statuses"],
+            {"needs you": 1, "running": 2, "not started": 1, "blocked": 1, "not verified": 1},
+        )
+        self.assertEqual(self.hooks._ending({"last_assistant_message": "Did it.\n\n✅ **Nothing open.**"})["statuses"], {})
+        self.assertIsNone(self.hooks._ending({})["statuses"])
 
     def test_a_long_run_of_lines_with_no_words_is_read_in_no_time(self):
         # Each line's search ran on through every line after it: 1,000 ruled lines took four seconds.

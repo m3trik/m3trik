@@ -21,8 +21,8 @@ from unity_samples._images import write_png
 NAME = "Materials"
 DESCRIPTION = (
     "Four spheres, one glTF material each, written onto the render pipeline's own Lit: "
-    "colour, metal / roughness (repacked into Unity's mask) and normal maps; an emission "
-    "four times its colour; an unlit colour; and a tiled, offset colour map. The demo "
+    "color, metal / roughness (repacked into Unity's mask) and normal maps; an emission "
+    "four times its color; an unlit color; and a tiled, offset color map. The demo "
     "scene lines them up under a light."
 )
 #: The exported file's stem (``Materials.fbx``).

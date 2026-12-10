@@ -37,7 +37,9 @@ records when measured 2026-09-18):
    fields.
 
 5. **The deliverable format reference.**  ``DELIVERABLE_FORMAT.md`` beside
-   the declarations (:data:`FORMAT_MD`) is generated whole: the rule, each
+   the declarations (:data:`FORMAT_MD`) is generated whole: what a reader
+   owes each record (its nature, a behavior's floor, and which reference
+   readers read it: :func:`owed_md`, :func:`reader_reads`), the rule, each
    fact by container (FBX, GLB, USD; :func:`container_rows`), every record a
    deliverable carries -- its key and versions in each file, what a USD
    carries of it, whether it is in the frame, what it makes of the scene
@@ -91,6 +93,8 @@ FORMAT_MD = (
 SCHEMA_JSON = FORMAT_MD.with_name("scene_records.schema.json")
 #: The reader each generated surface is the view of (``RecordSpec.consumers``).
 UNITY_READER = "unity"
+#: What Unity's types are the view of: its importers open a USD as well.
+UNITY_VIEW = (UNITY_READER, "usd")
 GLB_READER = "glb"
 BEGIN = "<!-- scene-records:begin -->"
 END = "<!-- scene-records:end -->"
@@ -132,13 +136,28 @@ def _records():
     return SceneRecords
 
 
+def _store():
+    """``SceneStoreBase`` from the same checkout as :func:`_records`."""
+    _records()  # puts the checkout on sys.path
+    from pythontk import SceneStoreBase
+
+    return SceneStoreBase
+
+
 def _carrier_name() -> str:
     """The deliverable carrier's name, as the store names it."""
-    _records()  # puts the checkout on sys.path
+    store = _store()  # puts the checkout on sys.path
     from pythontk.core_utils.engines.scene_export.scene_records import Scope
-    from pythontk.core_utils.engines.scene_export.scene_store import SceneStoreBase
 
-    return SceneStoreBase.name(Scope.DELIVERABLE)
+    return store.name(Scope.DELIVERABLE)
+
+
+def _node_names():
+    """``NodeNames`` from the same checkout as :func:`_records`."""
+    _records()  # puts the checkout on sys.path
+    from pythontk import NodeNames
+
+    return NodeNames
 
 
 def _handoff():
@@ -273,6 +292,36 @@ def unity_reader(reader):
     return found[0] if len(found) == 1 else None
 
 
+def unity_channels() -> dict:
+    """``{key: importer}``, in the file's order: each record the engine
+    reader's channel list (:func:`unity_settings`) says it reads, and the
+    importer that reads it -- unitytk's own statement of what it reads."""
+    text = unity_settings().read_text(encoding="utf-8")
+    return {m["key"]: m["reader"] for m in _UNITY_CHANNEL.finditer(text)}
+
+
+def reader_reads(records=None) -> dict:
+    """``{reader: {record key, ...}}``: what each reference reader reads,
+    taken from where it declares it -- the browser viewer every record its
+    module exports (``kernel/records.js`` ``RECORDS``: the records a GLB
+    carries as they stand, ``SceneRecords.glb_records``), the engine reader
+    each its channel list names (:func:`unity_channels`). The reference's
+    readers' columns and the ``--check`` summary read it; a reader for
+    another engine is one more entry."""
+    records = records or _records()
+    return {
+        "browser viewer": {spec.key for spec in records.glb_records()},
+        "engine reader": set(unity_channels()),
+    }
+
+
+def undeclared_natures(records=None) -> list:
+    """The deliverable records that declare no nature
+    (``RecordSpec.nature``), which the reference's table cannot place."""
+    records = records or _records()
+    return [spec.key for spec in records.deliverable() if spec.nature is None]
+
+
 def unity_mismatch(records=None) -> dict:
     """``{"undeclared": [...], "unread": [...], "shapeless": [...]}`` --
     channels Unity reads that no record declares for it, records declared for
@@ -280,10 +329,7 @@ def unity_mismatch(records=None) -> dict:
     importer would have no generated reader, nor the generated version it
     reads alone (``<Shape>.CurrentVersion``)."""
     records = records or _records()
-    readers = {
-        m["key"]: m["reader"]
-        for m in _UNITY_CHANNEL.finditer(unity_settings().read_text(encoding="utf-8"))
-    }
+    readers = unity_channels()
     specs = {s.key: s for s in records.deliverable() if UNITY_READER in s.consumers}
     return {
         "undeclared": sorted(readers.keys() - specs.keys()),
@@ -477,6 +523,7 @@ def render_records_js(records=None) -> str:
     it, so it is not here."""
     records = records or _records()
     names = _spec_names(records)
+    number = _store().CARRIER_NUMBER.replace("\\", "\\\\")  # a JS string's spelling
     lines = ["/*", f"  {_wrap(GENERATED, 72)[0]}"]
     lines += [f"  {line}" for line in _wrap(GENERATED, 72)[1:]]
     lines += [
@@ -522,12 +569,19 @@ def render_records_js(records=None) -> str:
         " * nothing reads (SceneRecords.RETIRED_BLOCKS): a file holding one is",
         " * re-exported. @type {ReadonlyArray<string>} */",
         f"export const RETIRED_BLOCK_KEYS = Object.freeze([{', '.join(repr(key) for key in records.RETIRED_BLOCKS)}]);",
-        "/** The node a GLB's records ride, each as JSON text in its extras: the",
-        " * one named `name` at the root of the file's hierarchy, a converter's",
-        " * root (`converterRoot`) standing for its children",
-        " * (SceneRecords.glb_carrier). A file written before holds them in its",
-        " * root extras. @type {Readonly<{name: string, converterRoot: string}>} */",
-        f"export const CARRIER = Object.freeze({{ name: '{_carrier_name()}', converterRoot: '{records.GLB_CONVERTER_ROOT}' }});",
+        "/** The nodes a GLB's records ride, each as JSON text in its extras:",
+        " * the scene's own, named `name` at the root of the file's hierarchy (a",
+        " * converter's root, `converterRoot`, standing for its children), wins",
+        " * record by record; any other node whose name, its namespace aside, is",
+        " * `name` alone or with the number an import adds (`number`, a RegExp",
+        " * source) is a module's, read where the scene's holds no such record,",
+        " * the first in node order (SceneStoreBase.reader_values). `since` is the",
+        " * release whose writer first put a GLB's records on these nodes, the",
+        " * cure named to a file written before, which no reader reads.",
+        " * @type {Readonly<{name: string, converterRoot: string, number: string, since: string}>} */",
+        f"export const CARRIER = Object.freeze({{ name: '{_carrier_name()}', "
+        f"converterRoot: '{records.GLB_CONVERTER_ROOT}', number: '{number}', "
+        f"since: '{_store().CARRIER_SINCE}' }});",
     ]
     lines += render_media_js(records)
     shapes = [records.shape(spec) for spec in records.glb_records()]
@@ -812,7 +866,7 @@ def render_record_cs(
     as every record type)."""
     generated = generated or GENERATED
     subject = subject or f"The `{spec.key}` record"
-    schema = shape.json_schema(reader=UNITY_READER)
+    schema = shape.json_schema(reader=UNITY_VIEW)
     root = shape.__name__
     objects = [(root, schema)] + list(schema.get("$defs", {}).items())
     about = about or (
@@ -936,10 +990,7 @@ def record_cs_targets(records=None) -> list:
     """``[(spec, shape, .cs path)]``: every record Unity reads that declares
     its shape, written beside the importer its channel line names."""
     records = records or _records()
-    readers = {
-        m["key"]: m["reader"]
-        for m in _UNITY_CHANNEL.finditer(unity_settings().read_text(encoding="utf-8"))
-    }
+    readers = unity_channels()
     targets = []
     for spec in records.deliverable():
         shape = records.shape(spec)
@@ -1007,10 +1058,7 @@ def render_since_cs(records=None) -> str:
     delivery again with <release> or later"); null for a record whose
     declaration names none."""
     records = records or _records()
-    keys = [
-        m["key"]
-        for m in _UNITY_CHANNEL.finditer(unity_settings().read_text(encoding="utf-8"))
-    ]
+    keys = list(unity_channels())
     specs = {s.key: s for s in records.deliverable()}
     lines = ["// <auto-generated>"]
     lines += [f"// {line}" for line in _wrap(GENERATED, 76)]
@@ -1019,12 +1067,18 @@ def render_since_cs(records=None) -> str:
         "The release whose writer writes the version unitytk reads of each "
         "record (pythontk RecordSpec.since): what a past version's refusal "
         "names, so a delivery is exported again with a writer that writes "
-        "what this package reads."
+        "what this package reads; and how a GLB states a file it embeds."
     )
     lines += [f"// {line}" for line in _wrap(about, 76)]
     lines += [
         "public static partial class UnitytkRecords",
         "{",
+        "    /// <summary>The key a GLB's embedded file states its bytes' media type by (pythontk GlbMedia).</summary>",
+        f"    internal const string GlbMediaType = {cs_string(records.GLB_MEDIA.mime_type)};",
+        "",
+        "    /// <summary>The key an 8-bit picture of an HDR map states its range by: its linear texels times it are the map.</summary>",
+        f"    internal const string GlbScale = {cs_string(records.GLB_MEDIA.scale)};",
+        "",
         "    /// <summary>The release whose writer writes the version unitytk reads of the",
         '    /// <paramref name="key"/> record ("pythontk 0.29.0"), or null where its',
         "    /// declaration names none.</summary>",
@@ -1283,12 +1337,69 @@ def _assembly_md(text: str, clauses) -> list:
     return lines
 
 
+def _rendering_md() -> list:
+    """The ``rendering`` record's settings as the reference prints them: each
+    one a file may state, by section, with the fallback a reader takes where
+    it states none and its kind (``HandoffRecord.rendering_values``), and
+    which files state it (``HandoffRecord.RENDERING_NEEDS``); then the note's
+    lighting rows whole (``HandoffRecord.lighting``), what each means."""
+    handoff = _handoff()
+
+    def kind(value) -> str:
+        if isinstance(value, str):
+            return "an identifier"
+        if isinstance(value, (list, tuple)):
+            return f"{len(value)} numbers"
+        return "a number"
+
+    def stated_by(section: str, field: str) -> str:
+        path = handoff.RENDERING_NEEDS.get((section, field)) or handoff.RENDERING_NEEDS.get((section,))
+        return f"a file with `{'.'.join(path)}`" if path else "every file"
+
+    lines = [
+        "",
+        "#### The settings",
+        "",
+        "| Section | Setting | Fallback | Value | Stated by |",
+        "|---|---|---|---|---|",
+    ]
+    for section, fields in handoff.rendering_values().items():
+        for field, value in fields.items():
+            lines.append(
+                f"| `{section}` | `{field}` | `{json.dumps(value)}` | {kind(value)} "
+                f"| {stated_by(section, field)} |"
+            )
+    lines += ["", "#### The lighting rows", ""]
+    for row in handoff.lighting("fbx", None):
+        where = ", ".join(f"`{address}`" for address in row["data"])
+        lines.append(f"- **{row['part']}** ({where}): {row['spec']}")
+    return lines
+
+
+def _glb_own(key: str) -> str:
+    """The GLB note's own row for the part *key* (``HandoffRecord.CARRIERS``):
+    how a GLB states that record's fact in glTF's own terms beside it; ``""``
+    where it states none."""
+    for row in _handoff().carrier("glb").own:
+        if row["part"] == key:
+            return row["spec"]
+    return ""
+
+
 def _light_pass():
     """``UsdLightPass`` from the same checkout as :func:`_records`."""
     _records()  # puts the checkout on sys.path
     from pythontk import UsdLightPass
 
     return UsdLightPass
+
+
+def _fbx_light_convention() -> str:
+    """``MeshConvert.FBX_LIGHT_CONVENTION`` from the same checkout as :func:`_records`."""
+    _records()  # puts the checkout on sys.path
+    from pythontk import MeshConvert
+
+    return MeshConvert.FBX_LIGHT_CONVENTION
 
 
 def container_rows(records=None) -> list:
@@ -1301,8 +1412,9 @@ def container_rows(records=None) -> list:
         (
             "light",
             "UsdLux's terms (`LightStatement`)",
-            "the native light the FBX exporter writes, which an FBX reader builds",
-            "none: each export names each light it leaves out",
+            "FBX's own light, by one convention (below)",
+            "`KHR_lights_punctual`, the statement's punctual form, on a `<node>_light` child turned to glTF's -Z "
+            "of the light's node, whether converted from the FBX or the USD; a light it cannot state is named as left out",
             f"UsdLux, written from the statement (`{_light_pass().__name__}`)",
         ),
         (
@@ -1343,6 +1455,41 @@ def container_rows(records=None) -> list:
     ]
 
 
+def owed_md(records=None) -> list:
+    """The reference's opening table: what a reader owes each record -- its
+    nature (``RecordSpec.nature``, each nature's meaning above the table), a
+    behavior's floor (``RecordSpec.floor``) -- and which reference readers
+    read it (:func:`reader_reads`), so a reader for another engine sees what
+    is owed and where to look."""
+    records = records or _records()
+    reads = reader_reads(records)
+    lines = ["## What a reader owes", "", "Each record is one of these:", ""]
+    lines += [f"- **{nature.value}**: {nature.text}." for nature in records.Nature]
+    lines += [
+        "",
+        "| Record | Nature | Floor | "
+        + " | ".join(reader[:1].upper() + reader[1:] for reader in reads)
+        + " |",
+        "|---|---|---|" + "---|" * len(reads),
+    ]
+    for spec in records.deliverable():
+        nature = spec.nature.value if spec.nature else "--"
+        cells = [f"[`{spec.key}`](#{spec.key})", nature, spec.floor or "--"]
+        cells += ["reads" if spec.key in keys else "--" for keys in reads.values()]
+        lines.append(f"| {' | '.join(cells)} |")
+    lines += [
+        "",
+        "A reader's column says whether it reads the record itself. Where "
+        "it does not, it takes a fact from the container's own form, or "
+        "draws less than the fact states: the record's section says which. "
+        "A file owes a reader none of them. A reader takes each record it "
+        "finds on the carrier, whoever wrote the file and whether or not a "
+        "note lists it, reads a setting no record states at its fallback, and "
+        "reads the rest by the file's own standard.",
+    ]
+    return lines
+
+
 def frame_cell(spec) -> str:
     """A record's *Frame* cell: in the frame, or the version that moves it in
     and what departs until then (``RecordSpec.outside_frame``)."""
@@ -1371,6 +1518,10 @@ def render_format_md(records=None) -> str:
         "writer and reader is held to -- `pythontk.SceneRecords`, "
         "`HandoffRecord` and each record's declared shape -- so it cannot "
         "drift from what the readers enforce.",
+        "",
+    ]
+    lines += owed_md(records)
+    lines += [
         "",
         "## The rule",
         "",
@@ -1407,11 +1558,19 @@ def render_format_md(records=None) -> str:
     lines += [f"| {' | '.join(row)} |" for row in container_rows(records)]
     lines += [
         "",
-        "The table is the end state; until each host's exports are built to "
-        "it, a host's GLB may write its own lights, and a host's USD its "
-        "lights at its own conversion.",
+        "The table is a Scene Exporter's delivery. A host's own GLB write "
+        "outside it holds each light as the table's GLB does, set from its "
+        "statement once the host's glTF writer has written it "
+        "(`MeshConvert.state_written_glb_lights`), and a light it cannot "
+        "state ships none and is named. A USD converted to a GLB holds each "
+        "light as the GLB converted from the FBX does, and a GLB converted to "
+        "an FBX states each by the FBX convention below, a light held on a "
+        "turned child being its node's own; a light either cannot state is "
+        "named.",
         "",
         f"**A light in a USD.** {_light_pass().STAGE_UNITS}",
+        "",
+        f"**A light in an FBX.** {_fbx_light_convention()}",
         "",
         "## The records",
         "",
@@ -1424,7 +1583,8 @@ def render_format_md(records=None) -> str:
         "extras of its node `data_export`, under the same key; a USD delivery holds the same JSON "
         "text as the attribute `userProperties:<key>` of the prim "
         "`data_export`, the `animation` record adding each shot's range "
-        "(a USD holds no takes).",
+        f"(a USD holds no takes). {_store().CARRIER_TEXT}.",
+        f"- **One name rule.** {_node_names().TEXT}.",
         f"- **One transport.** {records.TRANSPORT.text}.",
         f"- **One media transport.** {records.GLB_MEDIA.text}.",
         "- **Extensions name their readers.** A field only some readers use "
@@ -1476,6 +1636,8 @@ def render_format_md(records=None) -> str:
             f"### In the FBX: {fbx_place(spec)}, version {spec.version}",
         ]
         lines += _assembly_md(spec.assembly, spec.clauses)
+        if spec is records.RENDERING:
+            lines += _rendering_md()
         if shape is not None:
             lines += ["", shape.to_markdown(_level=4)]
         if spec is records.HANDOFF:
@@ -1502,6 +1664,9 @@ def render_format_md(records=None) -> str:
                 "shape, its names resolved in the GLB's own scene, its JSON text "
                 "in the extras of the node `data_export`.",
             ]
+            own = _glb_own(spec.key)
+            if own:
+                lines += ["", own]
     return "\n".join(lines) + "\n"
 
 
@@ -1510,6 +1675,17 @@ def render_schema_json(records=None) -> str:
     one JSON Schema document (``SceneRecords.json_schema``)."""
     records = records or _records()
     return json.dumps(records.json_schema(), indent=2, ensure_ascii=False) + "\n"
+
+
+def summary(records=None) -> str:
+    """The line ``--check`` ends on when all is in sync: the records, and how
+    many each reference reader reads (:func:`reader_reads`, the reference's
+    readers' columns)."""
+    records = records or _records()
+    reads = ", ".join(
+        f"{len(keys)} read by the {reader}" for reader, keys in reader_reads(records).items()
+    )
+    return f"in sync: {len(records.all())} records, {reads}"
 
 
 def main(argv=None) -> int:
@@ -1541,11 +1717,11 @@ def main(argv=None) -> int:
         for key in keys:
             print(f"UNITY {kind.upper()}: {key}")
             failed = True
+    for key in undeclared_natures(records):
+        print(f"NATURE: {key} declares none (RecordSpec.nature: fact, behavior or note)")
+        failed = True
     if not failed:
-        print(
-            f"in sync: {len(records.all())} records, "
-            f"{sum(1 for s in records.deliverable() if 'unity' in s.consumers)} read by Unity"
-        )
+        print(summary(records))
     return 1 if failed else 0
 
 

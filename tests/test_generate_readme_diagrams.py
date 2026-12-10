@@ -199,6 +199,13 @@ class TestDrawing(unittest.TestCase):
         (lo, _), (hi, _) = lay.side[g.Pair("b", "b2", "twins")]
         self.assertFalse(lo - g.CLEARANCE <= x <= hi + g.CLEARANCE, f"the wire crosses the pair's link at x={x}")
 
+    def test_a_card_joined_only_by_a_pair_takes_its_partners_row(self):
+        # n links to nothing but c, so no edge ranks it: it sits beside c.
+        nodes = _narrated().nodes + [g.Node("n", "note", "x", "code")]
+        lay = g.layout(_narrated(nodes=nodes, pairs=[g.Pair("n", "c", "beside")]))
+        self.assertEqual(lay.row_of("n"), lay.row_of("c"))
+        self.assertIn(g.Pair("n", "c", "beside"), lay.side)
+
     def test_text_that_cannot_fit_is_refused(self):
         long = _flow(nodes=[g.Node("a", "alpha", "a caption far too long for any card", "bolt")] + _flow().nodes[1:])
         with self.assertRaisesRegex(g.DiagramError, "wider than its box"):
@@ -252,10 +259,22 @@ class TestNarration(unittest.TestCase):
         with self.assertRaisesRegex(g.DiagramError, "runs along no link"):
             g.render(bad, "light")
 
+    def test_a_step_may_say_without_moving(self):
+        steps = _narrated().steps + [g.Step("And that is all.", ())]
+        svg = g.render(_narrated(steps=steps), "light")
+        self.assertEqual(len(self._shown(svg, "say")), 3)
+        self.assertIn("(3) And that is all.", g.describe(_narrated(steps=steps)))
+
     def test_the_flows_draw(self):
         for name, build in g.FLOWS.items():
             with self.subTest(flow=name):
                 ET.fromstring(g.render(build(), "dark"))
+
+    def test_the_data_flow_runs_from_the_tools_to_the_readers(self):
+        lay = g.layout(g.FLOWS["data-flow"]())
+        self.assertEqual(lay.rows[0], ["shots", "light", "rigs"])
+        self.assertEqual(lay.rows[-1], ["stock", "unity", "web"])
+        self.assertEqual(lay.row_of("decl"), lay.row_of("file"))  # the declaration beside its file
 
 
 class TestTiles(unittest.TestCase):
@@ -333,13 +352,13 @@ class TestReadmeSync(unittest.TestCase):
         self.readme.write_bytes((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
 
     def test_marker_is_filled_and_svgs_planned(self):
-        self._write("# pkg\n\n<!-- diagram:tentacle-launch -->\n<!-- /diagram:tentacle-launch -->\n")
+        self._write("# pkg\n\n<!-- diagram:one-api -->\n<!-- /diagram:one-api -->\n")
         wanted, unused = g.plan(self.ws)
         out = self.ws / g.OUT_SUBDIR
-        self.assertEqual(set(wanted), {self.readme, out / "tentacle-launch-light.svg", out / "tentacle-launch-dark.svg"})
+        self.assertEqual(set(wanted), {self.readme, out / "one-api-light.svg", out / "one-api-dark.svg"})
         block = wanted[self.readme]
         self.assertIn("<picture>", block)
-        self.assertIn(g.RAW_BASE + "tentacle-launch-dark.svg", block)
+        self.assertIn(g.RAW_BASE + "one-api-dark.svg", block)
         self.assertIn("generate_readme_diagrams.py", block)  # says it is generated
         self.assertNotIn("<a href", block)  # only a package's own view links to the overview
         self.assertEqual(unused, [])
@@ -356,7 +375,7 @@ class TestReadmeSync(unittest.TestCase):
         self.assertEqual(g.plan(self.ws), ({}, []))
 
     def test_written_tree_is_in_sync_and_keeps_crlf(self):
-        self._write("# pkg\n\n<!-- diagram:tentacle-launch -->\nstale text\n<!-- /diagram:tentacle-launch -->\n", crlf=True)
+        self._write("# pkg\n\n<!-- diagram:one-api -->\nstale text\n<!-- /diagram:one-api -->\n", crlf=True)
         wanted, _ = g.plan(self.ws)
         for path in g.drift(wanted):
             g.write(path, wanted[path])
@@ -381,7 +400,7 @@ class TestReadmeSync(unittest.TestCase):
         self.assertFalse(old.exists())
 
     def test_main_exit_codes(self):
-        self._write("<!-- diagram:tentacle-launch -->\n<!-- /diagram:tentacle-launch -->\n")
+        self._write("<!-- diagram:one-api -->\n<!-- /diagram:one-api -->\n")
         with mock.patch.object(g, "WORKSPACE", self.ws):
             self.assertEqual(g.main(["--check"]), 1)  # drift, and nothing written
             self.assertFalse((self.ws / g.OUT_SUBDIR).exists())
@@ -394,11 +413,11 @@ class TestReadmeSync(unittest.TestCase):
         self._write("<!-- diagram:nope -->\n<!-- /diagram:nope -->\n")
         with self.assertRaisesRegex(g.DiagramError, "unknown diagram"):
             g.plan(self.ws)
-        self._write("<!-- diagram:tentacle-launch -->\n")
+        self._write("<!-- diagram:one-api -->\n")
         with self.assertRaisesRegex(g.DiagramError, "no <!-- /diagram"):
             g.plan(self.ws)
-        for malformed in ("<!-- diagram:Tentacle-Launch -->", "<!-- diagram:tentacle_launch -->",
-                          "<!--diagram:tentacle-launch-->", "<!-- /diagram:tentacle-launch -->"):
+        for malformed in ("<!-- diagram:One-Api -->", "<!-- diagram:one_api -->",
+                          "<!--diagram:one-api-->", "<!-- /diagram:one-api -->"):
             self._write(f"# pkg\n\n{malformed}\n")
             with self.assertRaisesRegex(g.DiagramError, "marker", msg=malformed):
                 g.plan(self.ws)

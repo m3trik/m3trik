@@ -39,7 +39,7 @@
 | `sync_shared_bat.py [--check]` | drift between `m3trik/package-manager.bat` and its mirrors in `mayatk`/`blendertk` `env_utils/` | In each wheel. |
 | `sync_scene_records.py [--check]` | `ptk.SceneRecords` vs doc table, Unity channels + versions, both PRODUCERS; emits `records.js`, `*.g.cs` | |
 | `sync_operation_contract.py [--check]` | drift between pythontk's operation payloads and unitytk's core `*.g.cs` | |
-| `sync_unity_contracts.py [--check]` | drift between unitytk's own declarations (the sheet plan, the sheet settings) and their C# readers, or pythontk defaults (`EffectRecipe`, the emission states) and their C# constants | In the Unity package. |
+| `sync_unity_contracts.py [--check]` | drift between unitytk's own declarations (the sheet plan) and their C# readers, or pythontk defaults (`EffectRecipe`, the emission states) and their C# constants | In the Unity package. |
 | `sync_unity_icons.py [--check]` | drift between `uitk/uitk/icons/*.svg` and unitytk's `Kernel/Editor/Icons` copies (white icon color, `.meta` GUIDs, removed icons) | In the Unity package. |
 | `sync_job_queue.py [--check]` | drift between pythontk's `JobQueue` layout and extapps' Unity Scripts `QueueLayout.g.cs` | |
 | `sync_workspace.py [--check]` | `../workspace.json` vs the Dispatch table, CI loops, charters; the workspace root's files vs their build from `../agents/workspace.md`; instruction tree + packs; a row of CODE_STANDARD §16 per pack rule; pythontk's starter set vs the packs; `operations.json`; the stated dependency chain; the `m3trik` distribution's package set | §0. Builds the root; a lone clone writes nothing outside itself. |

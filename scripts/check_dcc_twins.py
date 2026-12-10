@@ -327,8 +327,8 @@ LEDGER: List[TwinSpec] = [
         note="2 of 16 shared methods; the rest read host geometry.",
     ),
     # Seeded 2026-09-26 after the DCC-free Qt split: the domain rules went to
-    # pythontk (RangeResolver / ManifestModel / Mapping / StepStatus / ShotReport,
-    # HierarchyBaselineStore) and the Suffix By Type editor to uitk
+    # pythontk (RangeResolver / ManifestModel / Mapping / StepStatus,
+    # HierarchyBaselineStore; the panels' wording, ShotReport, later to tentacle) and the Suffix By Type editor to uitk
     # (NamingConventionEditor). What each DCC keeps is thin panel glue over
     # those -- identical, so it is guarded here, measured green.
     TwinSpec(
@@ -377,77 +377,9 @@ LEDGER: List[TwinSpec] = [
     # Seeded 2026-09-26 after the scene-export engine pass: SceneExporterBase and
     # SceneDataSidecarBase (pythontk) took the exporter's DCC-free shell and the
     # sidecar; HierarchyAnalyzer the Hierarchy Sync pairing passes; TiledPath the
-    # tile/frame tokens. What each DCC still carries identically, measured green.
-    TwinSpec(
-        rel="env_utils/scene_exporter/task_manager.py",
-        reason=(
-            "The Scene Exporter's TaskManager is a per-host TaskFactory built from "
-            "the _task_* phase mixins, which reach the scene throughout; these two "
-            "DCC-free members ride it (pythontk has no export-task base to host "
-            "them without taking the phase mixins along)."
-        ),
-        symbols=("TaskManager._sidecar_kwargs", "TaskManager.run_tasks"),
-        note="2 of 7 shared methods; the rest build or read the host's scene.",
-    ),
-    TwinSpec(
-        rel="env_utils/scene_exporter/_task_data.py",
-        reason=(
-            "Exporter phase-mixin helpers that are pure delegations: the tile/frame "
-            "collapse is ptk.TiledPath (a private 3-token regex here once let a "
-            "<frame> / <u>_<v> texture skip the representative collapse)."
-        ),
-        symbols=(
-            "_TaskDataMixin._is_tiled_path",
-            "_TaskDataMixin._log_link",
-            "_TaskDataMixin._tiled_representative",
-            "_TaskDataMixin.export_path",
-        ),
-        note=(
-            "4 of 17 shared methods (re-measured 2026-10-12); the texture scan "
-            "itself walks each host's nodes."
-        ),
-    ),
-    TwinSpec(
-        rel="env_utils/scene_exporter/_task_animation.py",
-        reason=(
-            "The scene-records publish step's reporting (its log lines and the "
-            "range-coverage gate), identical over the pythontk ExportSnapshot both "
-            "exporters assemble; it lives on the per-host animation phase mixin."
-        ),
-        symbols=(
-            "_AnimationTasksMixin._bake_range_token",
-            "_AnimationTasksMixin._log_data_node_summary",
-            "_AnimationTasksMixin._log_snapshot_notes",
-            "_AnimationTasksMixin._note_link",
-            "_AnimationTasksMixin._require_range_coverage",
-            "_AnimationTasksMixin.ensure_scene_records_published",
-        ),
-        note=(
-            "6 of 23 shared methods (re-measured 2026-10-12); the bake and publish "
-            "steps reach the scene."
-        ),
-    ),
-    TwinSpec(
-        rel="env_utils/scene_exporter/_task_checks.py",
-        reason=(
-            "Two check helpers with no scene call (the deliverable's file list and "
-            "the texture-budget remedy text), on the per-host checks mixin."
-        ),
-        symbols=(
-            "_TaskChecksMixin._deliverable_paths",
-            "_TaskChecksMixin._texture_size_limit_remedy",
-        ),
-        note="2 of 20 shared methods; every check body reads its host's scene.",
-    ),
-    TwinSpec(
-        rel="env_utils/scene_exporter/task_definitions.py",
-        reason=(
-            "The definitions accessor of the per-host task/check tables (the tables "
-            "themselves list each host's tasks)."
-        ),
-        symbols=("_TaskDefinitionsMixin.definitions",),
-        note="1 of 3 shared methods; task_definitions / check_definitions differ by host.",
-    ),
+    # tile/frame tokens. The exporter's own rows went on 2026-12-07, when
+    # SceneTasksBase took its tasks. What each DCC still carries identically,
+    # measured green.
     TwinSpec(
         rel="env_utils/hierarchy_sync/_hierarchy_sync.py",
         reason=(
@@ -1427,6 +1359,14 @@ HOST_BINDINGS: Tuple[Tuple[str, str, Tuple[Tuple[str, str, str], ...]], ...] = (
         (
             ("mayatk", "env_utils/scene_exporter/_scene_exporter.py", "SceneExporter"),
             ("blendertk", "env_utils/scene_exporter/_scene_exporter.py", "SceneExporter"),
+        ),
+    ),
+    (
+        "core_utils/engines/scene_export/scene_tasks.py",
+        "SceneTasksBase",
+        (
+            ("mayatk", "env_utils/scene_exporter/task_manager.py", "TaskManager"),
+            ("blendertk", "env_utils/scene_exporter/task_manager.py", "TaskManager"),
         ),
     ),
     (

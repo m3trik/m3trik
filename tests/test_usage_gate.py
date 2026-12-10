@@ -294,6 +294,123 @@ class TestReserveNearTheReset(unittest.TestCase):
         self.assertIsNotNone(early.check(1000), "days from it, the reserve stands")
 
 
+class TestTheReserveThePersonSets(unittest.TestCase):
+    """The gate keeps 5% back, and only an environment variable read at start could lift it: a person who
+    will not need the rest (a reset in hand) had to restart every session to use their week up. They
+    set the reserve now, for every session at once, and it lapses when the week resets.
+    Fixed: 2026-12-08"""
+
+    WEEK = {"week": {"pct": 97.0, "resets": "Nov 25, 1pm"}, "session": {"pct": 10.0, "resets": "5:20pm"}}
+
+    def gate(self, folder, clock=NOON, reading=None):
+        return usage_gate.UsageGate(lambda: self.WEEK if reading is None else reading,
+                                    os.path.join(folder, "calibration.json"), clock=lambda: clock,
+                                    kept=os.path.join(folder, "reserve.json"))
+
+    def test_none_kept_back_opens_what_the_reserve_held_for_every_gate(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIsNotNone(self.gate(folder).check(1000), "97% used: inside the 5%")
+            self.assertEqual(self.gate(folder).set_reserve(0), datetime(2026, 11, 25, 13, 0), "until the week resets")
+            other = self.gate(folder)  # another session's
+            self.assertIsNone(other.check(1000))
+            self.assertEqual(other.budget()["week"]["reserve"], 0.0)
+            self.assertEqual(other.budget()["week"]["spendable"], 3.0)
+            self.assertEqual(other.budget()["session"]["reserve"], 0.0, "every window: one word from the person")
+
+    def test_it_lapses_when_the_week_resets(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.gate(folder).set_reserve(0)
+            before = self.gate(folder, clock=datetime(2026, 11, 25, 12, 59))
+            self.assertEqual(before.reserve_set(), (0.0, datetime(2026, 11, 25, 13, 0)))
+            after = self.gate(folder, clock=datetime(2026, 11, 25, 13, 1))
+            self.assertIsNone(after.reserve_set())
+            self.assertEqual(after.reserve("week", "Dec 2, 1pm"), after.RESERVE)
+
+    def test_the_default_comes_back_on_their_word(self):
+        with tempfile.TemporaryDirectory() as folder:
+            gate = self.gate(folder)
+            gate.set_reserve(0)
+            self.assertIsNone(gate.set_reserve(None))
+            self.assertIsNone(gate.reserve_set())
+            self.assertIsNotNone(self.gate(folder).check(1000))
+            self.assertIsNone(gate.set_reserve(None), "nothing set: nothing to take away")
+
+    def test_a_larger_reserve_is_theirs_to_set_too(self):
+        with tempfile.TemporaryDirectory() as folder:
+            reading = {"week": {"pct": 85.0, "resets": "Nov 25, 1pm"}}
+            gate = self.gate(folder, reading=reading)
+            self.assertIsNone(gate.check(1000))
+            gate.set_reserve(20)
+            self.assertIn("inside the 20% kept back", gate.check(1000))
+
+    def test_what_is_no_percent_is_refused_and_a_file_that_does_not_read_sets_none(self):
+        with tempfile.TemporaryDirectory() as folder:
+            gate = self.gate(folder)
+            for pct in (-1, 100.5, float("nan")):
+                with self.subTest(pct=pct), self.assertRaises(ValueError):
+                    gate.set_reserve(pct)
+            self.assertFalse(os.path.exists(os.path.join(folder, "reserve.json")))
+            for text in ("", "not json", "[]", '{"pct": "much", "until": "2026-11-25T13:00:00"}', '{"pct": 0}'):
+                with self.subTest(text=text):
+                    with open(os.path.join(folder, "reserve.json"), "w", encoding="utf-8") as kept:
+                        kept.write(text)
+                    self.assertIsNone(gate.reserve_set())
+
+    def test_without_a_weekly_reset_to_read_it_lasts_a_day(self):
+        with tempfile.TemporaryDirectory() as folder:
+            gate = self.gate(folder, reading={"week": {"pct": 97.0, "resets": "whenever"}})
+            self.assertEqual(gate.set_reserve(0), NOON + timedelta(days=1))
+            none = usage_gate.UsageGate(lambda: None, os.path.join(folder, "calibration.json"), clock=lambda: NOON,
+                                        kept=os.path.join(folder, "reserve.json"))
+            self.assertEqual(none.set_reserve(0), NOON + timedelta(days=1))
+
+    def test_a_gate_given_its_calibration_file_alone_reads_no_reserve_file(self):
+        """A test's gate, or a caller's with a file of its own, never reads what the person set for theirs."""
+        gate = usage_gate.UsageGate(lambda: self.WEEK, os.devnull, clock=lambda: NOON)
+        self.assertIsNone(gate.reserve_set())
+        with self.assertRaises(ValueError):
+            gate.set_reserve(0)
+
+    def test_the_command_sets_it_shows_it_and_restores_it(self):
+        import contextlib
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch.object(usage_gate, "home", lambda: Path(folder)), \
+                    mock.patch.object(usage_gate, "read_usage", lambda: self.WEEK):
+                def run(*argv):
+                    out, err = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = usage_gate.main(list(argv))
+                    return code, out.getvalue(), err.getvalue()
+
+                code, out, err = run("--reserve", "0")
+                self.assertEqual(code, 0)
+                self.assertEqual(json.loads(out)["week"]["reserve"], 0.0)
+                self.assertIn("0%", err)
+                self.assertIn("--reserve default", err, "it says how to take it back")
+                self.assertEqual(json.loads(run()[1])["week"]["reserve"], 0.0, "a plain reading shows it")
+                self.assertIn("0%", run()[2])
+                code, out, err = run("--reserve", "default")
+                self.assertEqual(code, 0)
+                self.assertGreater(json.loads(out)["week"]["reserve"], 0.0)
+                for words in (("--reserve",), ("--reserve", "lots"), ("--reserve", "150")):
+                    with self.subTest(words=words):
+                        code, out, err = run(*words)
+                        self.assertEqual(code, 2)
+                        self.assertIn("--reserve", err)
+                        self.assertEqual(out, "")
+
+    def test_a_block_names_the_way_to_use_the_reserve(self):
+        with tempfile.TemporaryDirectory() as folder:
+            event = json.dumps({"tool_name": "Agent", "tool_input": {}})
+            code, message = usage_gate.hook(io.StringIO(event), self.gate(folder))
+            self.assertEqual(code, 2)
+            self.assertIn("--reserve 0", message)
+            self.gate(folder).set_reserve(0)
+            self.assertEqual(usage_gate.hook(io.StringIO(event), self.gate(folder)), (0, ""))
+
+
 class TestCachedReading(unittest.TestCase):
     def test_a_reading_is_reused_for_a_while_then_taken_again(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -105,6 +105,12 @@ import maya.cmds as cmds
 import pythontk as ptk
 from mayatk.mat_utils.mat_manifest import MatManifest
 
+# A pull writes its media into the open project, and mayapy opens the user's own: a throwaway one,
+# beside this step's files.
+_project = os.path.join(os.path.dirname(os.path.abspath(sys.argv[-1])), "project")
+ptk.Workspace.create(_project)
+cmds.workspace(_project, openWorkspace=True)
+
 
 def _read_scene():
     found = {}
@@ -539,8 +545,8 @@ class TestThereAndBack(unittest.TestCase):
         os.makedirs(os.path.dirname(fbx), exist_ok=True)
         self.step("blender", EXPORT_GLB, [self.pulled("fbx"), glb])
         ptk.MeshConvert.gltf_to_fbx(glb, fbx, texture_dir=self.path("gltf/tex"), overwrite=True)
-        manifest = json.loads(Path(fbx + ".manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest.get("version"), ptk.HandoffManifest.VERSION)
+        manifest = ptk.HandoffManifest.read(fbx)
+        self.assertEqual(manifest.version, ptk.HandoffManifest.VERSION)
         for entry in manifest["materials"]:
             self.assertEqual(ptk.MaterialReading.check(entry), [], entry.get("name"))
         stated = by_material(

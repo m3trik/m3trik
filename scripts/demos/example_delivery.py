@@ -7,7 +7,7 @@ task is built from the same sheet and a real delivery. The room's light is baked
 Baker's engine (USER 11-30: the Unity demo's room is "Lit by the delivery"), so the delivery arrives lit and no demo
 lights it in Unity. The Scene Exporter then writes it by code, with its panel's defaults (every check on) and what a
 hand-off to Unity sets (Maya's Send to Unity: no workspace change), to ``<work>/export/filter_service.fbx``, where
-the sheet's settings file names it; the bake's maps ride inside it. Its log is ``<work>/export.log``.
+the sheet's inputs name it (``example.inputs``); the bake's maps ride inside it. Its log is ``<work>/export.log``.
 """
 import logging
 import os

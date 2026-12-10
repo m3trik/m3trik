@@ -119,16 +119,16 @@ class UnityDemoHost:
 
     @classmethod
     def record(cls, scenario, work, timeout, workspace, maya):
-        """Record *scenario* (a ``demos`` module, ``HOST = "unity"``): its ``prepare(work, maya, timeout)`` gives the
-        sheet's settings file, staged into the run's project; its ``DRIVER`` runs in the hidden editor until the log
+        """Record *scenario* (a ``demos`` module, ``HOST = "unity"``): its ``prepare(work, maya, timeout)`` gives what
+        the sheet is read with, staged into the run's project; its ``DRIVER`` runs in the hidden editor until the log
         says ``done``. The editor and the project go whatever happens. Whether every step passed."""
         name = scenario.__name__.rsplit(".", 1)[-1]
-        settings = scenario.prepare(work, maya, timeout)
+        inputs = scenario.prepare(work, maya, timeout)
         print("making the run's project (Unitytk-%s) ..." % KEY, flush=True)
         project = cls.project()
         process, prefs = None, None
         try:
-            print("staged:", json.dumps(cls.stage(settings, project), default=str)[:600], flush=True)
+            print("staged:", json.dumps(cls.stage(inputs, project), default=str)[:600], flush=True)
             cls.install_driver(project, scenario.DRIVER)
             prefs = EditorPrefs.read()
             process = cls.launch(project, work, name, workspace)
@@ -185,14 +185,15 @@ class UnityDemoHost:
         return ProjectBuilder.build(key=KEY, muted=True, tuned=True)
 
     @staticmethod
-    def stage(settings, project):
-        """The sheet, its delivery and its sounds staged into *project* (``sheet.sync``); its outcome."""
+    def stage(inputs, project):
+        """The sheet, its delivery and its sounds staged into *project* (``sheet.sync``, with *inputs*: what the sheet
+        is read with); its outcome."""
         import pythontk as ptk
 
         from unitytk.sheets import SheetSync
 
         ctx = ptk.OpContext()
-        staged = SheetSync.sync(settings, project, ctx=ctx)
+        staged = SheetSync.sync(project=project, ctx=ctx, **inputs)
         return {"staged": staged, "issues": [str(issue) for issue in getattr(ctx, "issues", [])]}
 
     @staticmethod

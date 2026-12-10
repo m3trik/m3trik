@@ -248,6 +248,22 @@ class TestGeneratedTypes(unittest.TestCase):
         self.assertNotIn("export const BLOCKS", text)
         self.assertNotIn("webKey", text)
 
+    def test_the_carrier_names_the_release_that_moved_a_glbs_records_onto_it(self):
+        """A GLB stating records in its root extras is refused with the
+        design's rule 6 cure, which names the release whose writer writes the
+        current shape: ``CARRIER.since`` (``SceneStoreBase.CARRIER_SINCE``,
+        a fact of the format stated beside the carrier's rule in pythontk,
+        pythontk 0.30.0; the generator restates nothing). The ``CARRIER``
+        comment says no reader reads the root. Added: 2026-12-09"""
+        text = s.render_records_js()
+        since = s._store().CARRIER_SINCE
+        self.assertEqual(since, "pythontk 0.30.0")
+        self.assertFalse(hasattr(s, "GLB_CARRIER_SINCE"), "stated once, in pythontk")
+        self.assertIn(f"since: '{since}' }});", text)
+        comment = text.split("export const CARRIER")[0].rsplit("/**", 1)[1]
+        self.assertNotIn("root extras of a file", comment)
+        self.assertIn("CARRIER.since", (s.REPO_ROOT / "pythontk/pythontk/net_utils/preview/kernel/extras.js").read_text())
+
     def test_the_retired_block_keys_are_in_it(self):
         """The root-extras keys a GLB written before the current blocks
         carries (``SceneRecords.RETIRED_BLOCKS``: the ``*_web`` blocks, the
@@ -307,6 +323,13 @@ class TestGeneratedTypes(unittest.TestCase):
                 else:
                     self.assertNotIn(f'case "{spec.key}":', text)
         self.assertIn("default: return null;", text)
+
+    def test_unity_reads_a_glbs_embedded_files_by_the_keys_the_registry_declares(self):
+        """Added: 2026-12-07"""
+        text = s.render_since_cs()
+        media = s._records().GLB_MEDIA
+        self.assertIn(f'GlbMediaType = "{media.mime_type}";', text)
+        self.assertIn(f'GlbScale = "{media.scale}";', text)
 
     def test_the_csharp_record_types_are_current(self):
         targets = s.record_cs_targets()
@@ -629,12 +652,14 @@ class TestPublishedContract(unittest.TestCase):
         (``RecordSpec.usd``) -- and its frame cell (``in_frame``; what
         departs, ``outside_frame``, until its next version). Added: 2026-12-05"""
         text = s.render_format_md()
-        self.assertIn("| Record | In the FBX | In the GLB | In the USD | Frame | Read by | Holds |", text)
+        header = "| Record | In the FBX | In the GLB | In the USD | Frame | Read by | Holds |"
+        self.assertIn(header, text)
         self.assertNotIn("a USD carries none", text)
         self.assertNotIn("not carried", text)
+        table = text[text.index(header) :].splitlines()
         for spec in s._records().deliverable():
             with self.subTest(record=spec.key):
-                row = next(line for line in text.splitlines() if line.startswith(f"| [`{spec.key}`]"))
+                row = next(line for line in table if line.startswith(f"| [`{spec.key}`]"))
                 held = (
                     f"root layer `customLayerData.{spec.key}` v{spec.version}"
                     if spec is s._records().HANDOFF
@@ -654,6 +679,204 @@ class TestPublishedContract(unittest.TestCase):
             f"- **One media transport.** {records.GLB_MEDIA.text}.",
             s.render_format_md(),
         )
+
+
+class TestWhatAReaderOwes(unittest.TestCase):
+    """Each deliverable record declares what it is to a reader of the file
+    (``RecordSpec.nature``): a fact every reader honors, a behavior a
+    reference reader runs over the floor the standard data beside it draws
+    (``RecordSpec.floor``), or the note. The reference opens with one table
+    of them and of the readers that read each, so a reader for another
+    engine sees what it owes. Added: 2026-12-08"""
+
+    def test_every_deliverable_declares_its_nature(self):
+        records = s._records()
+        for spec in records.deliverable():
+            with self.subTest(record=spec.key):
+                self.assertIsInstance(spec.nature, records.Nature)
+        for spec in records.private():
+            with self.subTest(record=spec.key):
+                self.assertIsNone(spec.nature, "a private record has no reader outside its scene")
+        self.assertEqual(s.undeclared_natures(records), [])
+        unsaid = SimpleNamespace(deliverable=lambda: [SimpleNamespace(key="x", nature=None)])
+        self.assertEqual(s.undeclared_natures(unsaid), ["x"], "--check names it")
+
+    def test_every_behavior_states_its_floor_and_only_a_behavior_does(self):
+        from pythontk import RecordSpec
+        from pythontk.core_utils.engines.scene_export.scene_records import Scope
+
+        records = s._records()
+        nature = records.Nature
+        self.assertTrue(any(spec.nature is nature.BEHAVIOR for spec in records.deliverable()))
+        for spec in records.all():
+            with self.subTest(record=spec.key):
+                if spec.nature is nature.BEHAVIOR:
+                    self.assertTrue(spec.floor.strip(), "a behavior states its floor")
+                    self.assertNotIn("|", spec.floor, "a table cell")
+                else:
+                    self.assertEqual(spec.floor, "")
+        for kwargs, scope, said in (
+            ({"nature": nature.BEHAVIOR}, Scope.DELIVERABLE, "floor"),
+            ({"nature": nature.FACT, "floor": "a picture"}, Scope.DELIVERABLE, "floor"),
+            ({"floor": "a picture"}, Scope.DELIVERABLE, "floor"),
+            ({"nature": nature.FACT}, Scope.PRIVATE, "private"),
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, said):
+                RecordSpec("x", scope, 1, "t", "d", **kwargs)
+
+    def test_who_reads_a_record_is_where_each_reader_declares_it(self):
+        """The browser viewer reads the records its module exports
+        (``RECORDS``: each a GLB carries as it stands), the engine reader those
+        its channel list names; neither list is typed again."""
+        records = s._records()
+        reads = s.reader_reads(records)
+        self.assertEqual(list(reads), ["browser viewer", "engine reader"])
+        exported = re.search(
+            r"export const RECORDS = Object\.freeze\(\[(.*?)\]\);", _text(s.WEB_RECORDS)
+        ).group(1)
+        self.assertEqual(
+            reads["browser viewer"],
+            {getattr(records, name.strip()).key for name in exported.split(",")},
+        )
+        self.assertEqual(reads["engine reader"], set(s.unity_channels()))
+        self.assertTrue(reads["engine reader"])
+
+    def test_the_reference_opens_with_what_a_reader_owes_each_record(self):
+        records = s._records()
+        text = s.render_format_md()
+        header = "| Record | Nature | Floor | Browser viewer | Engine reader |"
+        self.assertIn(header, text)
+        self.assertLess(text.index(header), text.index("\n## The rule\n"), "near the top")
+        for nature in records.Nature:
+            with self.subTest(nature=nature.value):
+                self.assertIn(f"- **{nature.value}**: {nature.text}.", text)
+        reads = s.reader_reads(records)
+        rows = text[text.index(header) :].split("\n\n", 1)[0].splitlines()[2:]
+        self.assertEqual(len(rows), len(records.deliverable()), "a row per record")
+        for spec, row in zip(records.deliverable(), rows):
+            with self.subTest(record=spec.key):
+                cells = [cell.strip() for cell in row.strip("|").split("|")]
+                self.assertEqual(
+                    cells[:3],
+                    [f"[`{spec.key}`](#{spec.key})", spec.nature.value, spec.floor or "--"],
+                )
+                self.assertEqual(
+                    cells[3:], ["reads" if spec.key in keys else "--" for keys in reads.values()]
+                )
+
+    def test_the_check_summary_counts_each_readers_records(self):
+        records = s._records()
+        line = s.summary(records)
+        self.assertTrue(line.startswith(f"in sync: {len(records.all())} records, "), line)
+        for reader, keys in s.reader_reads(records).items():
+            with self.subTest(reader=reader):
+                self.assertIn(f"{len(keys)} read by the {reader}", line)
+
+    def test_the_nature_is_written_into_no_file(self):
+        """Declaration metadata: the published schema, the viewer's module and
+        the engine reader's types say nothing of it."""
+        texts = [s.render_schema_json(), s.render_records_js()] + [t for _, t in s.cs_targets()]
+        for text in texts:
+            self.assertIsNone(re.search(r"\bnature\b", text, re.I))
+
+
+class TestTheFormatReferenceAnswersAnOutsider(unittest.TestCase):
+    """What an outside writer and an outside reader, each holding the
+    reference and the schema alone, could not get right: each fact stated
+    from its one declaration, so it cannot fall out silently.
+    Added: 2026-12-08"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = s.render_format_md()
+
+    def test_a_lightmap_picture_rides_under_the_maps_own_name(self):
+        """A web picture of an HDR lightmap keeps the HDR map's file name,
+        and a view holding the named file itself states no scale."""
+        self.assertIn("under the HDR map's own file name", self.text)
+        self.assertIn("a view holding the named file itself states no scale", self.text)
+
+    def test_every_rendering_setting_is_listed_with_its_fallback(self):
+        """Each setting the ``rendering`` record may state, by section, with
+        the fallback a reader takes where a file leaves it out."""
+        import json
+
+        for section, fields in s._handoff().rendering_values().items():
+            for field, value in fields.items():
+                with self.subTest(setting=f"{section}.{field}"):
+                    self.assertIn(f"| `{section}` | `{field}` | `{json.dumps(value)}` |", self.text)
+        self.assertIn("named as the reference viewer names it", self.text)
+        self.assertIn("A setting the file leaves out takes its fallback", self.text)
+
+    def test_each_lighting_row_says_what_its_settings_mean(self):
+        """The meaning and unit of every setting: the note's lighting rows,
+        whole, the key light's intensity among them."""
+        for row in s._handoff().lighting("fbx", None):
+            with self.subTest(part=row["part"]):
+                self.assertIn(row["spec"], self.text)
+        self.assertIn("the irradiance it gives a surface facing it", self.text)
+
+    def test_a_glb_states_its_lods_in_msft_lod(self):
+        """Where a GLB's LOD groups sit, and which reader reads them."""
+        for phrase in (
+            "`extensions.MSFT_lod.ids`",
+            "`extras.MSFT_screencoverage`",
+            "`extensionsUsed`",
+            "builds LOD groups from this record alone",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.text)
+
+    def test_a_glb_reader_samples_the_lightmap_by_the_v_up_scale_offset(self):
+        """``scaleOffset`` is V-up in every container: a GLB's own UVs are
+        V-down, so its reader gets the formula."""
+        self.assertNotIn("in the file's own V-up UVs", self.text)
+        self.assertIn("(u * scaleX + offsetX, v * scaleY + 1 - scaleY - offsetY)", self.text)
+
+    def test_the_files_pose_is_the_starting_state_not_the_rest(self):
+        """Rest is the record's 't' and 'q'; the file's own pose is where the
+        channels start."""
+        self.assertNotIn("The imported pose is the rest pose", self.text)
+        self.assertIn("the file's own pose is the starting state", self.text)
+
+    def test_the_name_rule_is_stated_once_per_reader(self):
+        """How every reader binds a record's name to a node, a `|` in it
+        included: stated once, from ``NodeNames``."""
+        s._records()
+        from pythontk import NodeNames
+
+        self.assertIn(f"- **One name rule.** {NodeNames.TEXT}.", self.text)
+        self.assertIn("read no `|`", NodeNames.TEXT)
+
+    def test_the_name_rule_settles_one_list_as_one_assignment(self):
+        """The readers settle a list's entries together, so two never take
+        one node (the viewer's ``resolve.js``, ``_Media.resolve_entries``,
+        the engine reader): the rule says so, and which names bind alone.
+        Added: 2026-12-08"""
+        s._records()
+        from pythontk import NodeNames
+
+        for phrase in (
+            "bind as one assignment",
+            "each is the other's unique best match",
+            "binds alone",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, NodeNames.TEXT)
+
+    def test_a_hosts_own_glb_write_states_its_lights(self):
+        """A host's own GLB write sets each light from its statement
+        (``MeshConvert.state_written_glb_lights``): the reference no longer
+        says it carries none. Added: 2026-12-08"""
+        self.assertNotIn("carries no light yet", self.text)
+        self.assertIn("`MeshConvert.state_written_glb_lights`", self.text)
+
+    def test_two_files_of_one_name_hold_neither_in_an_fbx_too(self):
+        """A GLB's two views that join one name hold neither, and so do an
+        FBX's two objects whose files join one name. Added: 2026-12-08"""
+        media = s._records().GLB_MEDIA.text
+        self.assertIn("two views that join one name hold neither", media)
+        self.assertIn("two objects whose files join one name hold neither", media)
 
 
 if __name__ == "__main__":

@@ -666,15 +666,8 @@ namespace M3trik.Demos
             => view.SendEvent(new Event { type = type, mousePosition = gui, button = 0, clickCount = 1, delta = delta });
 
         // ---- sheet_changes -------------------------------------------------------------------------------------
-        /// <summary>The sheet the staged plan was read from, by the settings path the plan records.</summary>
-        static string SheetFile()
-        {
-            var plan = (IDictionary<string, object>)M3trik.Unitytk.Core.Json.Parse(File.ReadAllText(PlanPath));
-            var source = (IDictionary<string, object>)plan["source"];
-            string project = Path.GetDirectoryName(Application.dataPath);
-            string settings = Path.GetFullPath(Path.Combine(project, (string)source["settings"]));
-            return Path.Combine(Path.GetDirectoryName(settings), (string)source["sheet"]);
-        }
+        /// <summary>The sheet the manifest reads its plan from: its own Sheet, as the staged plan's inputs gave it.</summary>
+        static string SheetFile() => ManifestsActions.SheetFile(TheManifest);
 
         static IEnumerator SheetChanges()
         {
@@ -682,7 +675,7 @@ namespace M3trik.Demos
             ClearSelection();
             stage.Begin("sheet_changes", "When the sheet changes");
             yield return FrameOn(true);  // a reworded line changes nothing a view of the scene shows: the window alone
-            // The sheet's owner gives B02 placard text of its own (the sheet is a CSV beside its settings file).
+            // The sheet's owner gives B02 placard text of its own (the sheet is the CSV its manifest names).
             string sheet = SheetFile();
             string text = File.ReadAllText(sheet);
             const string voice = "fit it in its slot.,", placard = "Flange out; push it home until it seats.";

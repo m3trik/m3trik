@@ -6,19 +6,19 @@ the timeline so that it starts in the first shot and runs past the cut,
 exported with the data node on. The exporter embeds the sound in the FBX and
 cuts it into one cue per clip (``audio`` v3): the first clip plays it until the
 cut, the second plays it on from where it had reached. Unity's model importer
-makes one clip per shot; unitytk's AnimationAudioImporter writes each cue into
-its clip as PlayAudio and StopAudio events and gives the model its Animation
-Audio Player. Its Edit Mode tests
+makes one clip per shot; unitytk's AnimationAudioImporter gives the model an
+Animation Audio Player holding the cues, which plays them from the clip that
+plays. Its Edit Mode tests
 (``Features/AnimationAudio/Tests/AnimationAudioSampleTests.cs``) state the same
 cues.
 """
 
 NAME = "AnimationAudio"
 DESCRIPTION = (
-    "A box moving through two shots with a chime that crosses the cut: each clip "
-    "cues it with PlayAudio and StopAudio events, the first stopping it at the cut "
-    "and the second playing it on from where it had reached, and the model's "
-    "Animation Audio Player plays them; the demo scene plays the two clips in order."
+    "A box moving through two shots with a chime that crosses the cut: each clip has "
+    "its cue, the first stopping it at the cut and the second playing it on from where "
+    "it had reached. The model's Animation Audio Player plays them from the clip that "
+    "plays; the demo scene plays the two clips in order."
 )
 #: The exported file's stem (``AnimationAudio.fbx``).
 MODEL = "AnimationAudio"

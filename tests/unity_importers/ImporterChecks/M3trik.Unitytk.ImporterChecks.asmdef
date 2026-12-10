@@ -1,0 +1,28 @@
+{
+    "name": "M3trik.Unitytk.ImporterChecks",
+    "rootNamespace": "M3trik.Unitytk.ImporterChecks",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "M3trik.Unitytk.Core",
+        "M3trik.Unitytk.Kernel",
+        "M3trik.Unitytk.Kernel.Runtime",
+        "M3trik.Unitytk.Contracts.Editor",
+        "M3trik.Unitytk.RenderEffects.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -5,10 +5,9 @@ fades, pulses, blink, lamp group and emission map) built with bpy and
 blendertk -- Principled BSDF materials, the panel's blink keyed on
 ``hide_viewport`` and ``hide_render`` -- and exported through blendertk's
 Scene Exporter, so ``RenderEffectsSampleTests`` passing on this delivery
-proves Blender's channels: the box's Fade and the sphere's Highlight on their
-curve proxies, the blink as the panel's own stepped active state, the lamp
-group's weight as an Emission Track on its copy material, and the emission
-map embedded and bound.
+proves Blender's channels: the box's fade, the sphere's highlight, the panel's
+stepped blink and the lamp group's weight on its copy material, each a curve
+of the record in each take, and the emission map embedded and bound.
 """
 
 NAME = "BlenderRenderEffects"

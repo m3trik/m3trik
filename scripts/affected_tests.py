@@ -187,6 +187,10 @@ class Runner:
     #: An environment variable naming the Python the suite runs (its golden
     #: cases' generator): this interpreter, unless the caller set it.
     python_env: str = ""
+    #: An environment variable the suite runs only under (it downloads or starts what
+    #: a run should not by default): unset, every test skipping is that choice, said
+    #: OFF, never RAN NOTHING.
+    opt_in: str = ""
 
     @property
     def whole(self) -> bool:
@@ -264,6 +268,29 @@ RUNNERS: Dict[str, Runner] = {
         ),
         label="every reader of a material, and a hand-off there and back, in owned headless Blender and Maya",
         reads=("m3trik/tests/material_corpus/*.py",),
+    ),
+    # A reader written from the format guide alone, on every sample FBX and
+    # the GLB the converter makes of it (which its test imports). A sample is
+    # a file no import reaches. Only this row runs it.
+    "outside_reader": Runner(
+        ("-m", "pytest", "-q", "m3trik/tests/outside_reader"), extra=(), unit="m3trik",
+        selects=(
+            "m3trik/tests/outside_reader/*",
+            "unitytk/com.m3trik.unitytk/Samples~/*.fbx",
+        ),
+        label="a reader written from the format guide alone, on every sample FBX and its GLB",
+        reads=("m3trik/tests/outside_reader/*.py",),
+    ),
+    # The package's records read under glTFast and Unity's USD importer, in a
+    # Unity project of the suite's own; opt-in (UNITYTK_REAL_IMPORTERS=1: it
+    # downloads them), so it skips unless set. Its C# checks are files no
+    # import reaches. Only this row runs it.
+    "unity_importers": Runner(
+        ("-m", "pytest", "-q", "m3trik/tests/unity_importers"), extra=(), unit="m3trik",
+        selects=("m3trik/tests/unity_importers/*",),
+        label="the package's records under the real glTF and USD importers, in the suite's own Unity project",
+        reads=("m3trik/tests/unity_importers/*.py",),
+        opt_in="UNITYTK_REAL_IMPORTERS",
     ),
 }
 
@@ -1440,6 +1467,8 @@ def run(cmds, workspace: Path = WORKSPACE) -> int:
         if code:
             verdict = f"FAIL (exit {code})"
             failed.append(name)
+        elif executed(text) == 0 and runner is not None and runner.opt_in and not own.get(runner.opt_in):
+            verdict = f"OFF (opt-in: {runner.opt_in}=1 runs it)"
         elif executed(text) == 0:
             # Green and verified nothing: a host-gated module run without its host.
             verdict = "RAN NOTHING (every selected test skipped)"

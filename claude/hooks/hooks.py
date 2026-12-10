@@ -6,10 +6,12 @@
                              ledgers' own history, one local commit)
     hooks.py guard           PreToolUse: a command that would end, attach to or type into an
                              application a person may have open is put to that person
-    hooks.py edit            PostToolUse (async): note a file the turn changed
+    hooks.py edit            PostToolUse (async): note a file the turn changed, and a check
+                             it ran and saw pass
     hooks.py stop            Stop: after a turn that changed repo files, the gates a machine
                              can run (lint, the static gates, the affected tests), then one
-                             critique pass for what is left; after a turn that changed only
+                             critique pass for what is left, unless the turn checked itself
+                             after its last change; after a turn that changed only
                              docs, their static gates alone, and a word only when one fails;
                              a turn whose last message does not close as a report (the
                              ``report`` skill) is asked for one
@@ -19,19 +21,29 @@ broken at any age, runs the static gates the change reaches (``affected_gates.py
 layer order, saved names, links, the instruction tree, generated copies) and the affected
 tests itself, inside ``--budget`` seconds, so a passing run costs the model nothing and a
 failing one arrives with its output, in the turn that caused it. Only then does it ask
-for the critique, saying what the gates already settled. A turn that changed only
+for the critique, saying what the gates already settled. A turn that checked itself
+before its report asks for none: the edit hook notes each run of the affected tests and
+gates the turn saw pass (``CHECKED``), and when one reached every changed code file after
+its last change, and no file git calls dirty changed after it, the turn gets its lint
+and gates, and a word only when one fails (the pass, and the message that ends it,
+came after the report, and the user read them as repeats). A turn that changed only
 documents gets their gates and no critique, and a word only when one fails or could
 not run. A turn that changed any file but a memory note is also held to its report: the
 last message closes with what is still open, or says nothing is (``REPORT_CLOSE``), and
 one that does not is asked for it once; after a critique the report stands, the check
 ends on one line, and the closing block is given again only where the check changed it
-(repeated unchanged, it sat on screen twice). A report may put to the user only what an
-option dialog cannot carry: a ``Needs you`` line that names no such kind (``NEEDS_KIND``)
-is a question parked, and the turn is asked to put it in a dialog. How a turn closed, in
-how many lines, how many questions it parked, and whether a critique was asked, is
-logged with each stop. Prior art weighed for the report: a Claude Code output style is
-always loaded, but it shapes every reply (a direct answer too) and nothing checks it; a
-skill holds the shape, and this hook is its check.
+(repeated unchanged, it sat on screen twice). A report may put to the user only a step
+only they can take, or what a dialog asked and got no answer to (``NEEDS_KIND``): any
+other ``Needs you`` line is a question parked or a test handed to them, and the turn is
+asked to put the one in a dialog and to do the other itself. Nor is a hold open work: a
+line of the block, under any status (``STATUS``), that says work is not committed,
+merged, pushed or released, or waits on the user's word (``HOLD``), is sent back unless
+the user asked for that step. How a turn closed, in how many lines, with how many lines
+under each status (``statuses``), how many of either kind were sent back (``parked``,
+``held``), and whether a critique was asked, is logged with each stop. Prior art weighed
+for the report: a Claude Code output style is always loaded, but it shapes every reply
+(a direct answer too) and nothing checks it; a skill holds the shape, and this hook is
+its check.
 
 Gates and tests judge the files the hook can name: beside a write made through
 the shell, a pass is partial, and the ask says so. A stop with background work in flight
@@ -75,6 +87,7 @@ in ``CLAUDE_PLUGIN_DATA``, the plugin's own data folder (a temp folder without i
 
 import datetime
 import fnmatch
+import functools
 import json
 import os
 import re
@@ -110,6 +123,24 @@ SHELL_WRITE = re.compile(
 )
 #: What a marker line holds for a write made through the shell (its paths are unknown).
 SHELL = "(shell)"
+#: What a marker line starts with for a check the turn ran itself and saw pass, tab-separated:
+#: the tag, ``tests`` or ``gates``, when it ended (``CHECK_MARGIN`` early) and the files it named.
+CHECKED = "(checked)"
+#: A run of the affected tests or gates in a shell command: which, and its words up to the
+#: end of that command (a pipe, a redirect, ``&&``, ``;``).
+CHECK_RUN = re.compile(r"affected_(tests|gates)\.py[\"']?((?:[^\S\n]+[^\s|;&<>]+)*)")
+#: A selector's verdict, a line of its own: the last of a kind is that run's answer, so a
+#: failed run whose traceback or captured output quotes a pass line is still a failure.
+CHECK_VERDICT = re.compile(r"^=== affected (tests|gates): (.*) ===[^\S\n]*$", re.M)
+#: The tests selector's whole answer when no test reaches the change: it prints no verdict.
+CHECK_NONE_REACH = re.compile(r"^No test module reaches these changes", re.M)
+#: Seconds a foreground shell command may last (the tool's own limit): how long before the
+#: turn's first write through the shell a file it wrote may say it changed.
+SHELL_SPAN = 600
+#: Seconds a check's time is set back: the edit hook runs after the tool, and may start late.
+CHECK_MARGIN = 2
+#: Seconds asking each repo which files are dirty may take; past it, nothing is proven.
+DIRTY_WAIT = 10
 #: The most files the critique names; the rest are counted.
 SHOWN = 15
 #: Files a model has no bugs to look for in: the docs check is their gate.
@@ -149,8 +180,9 @@ GATE_TAIL = 45
 MARKER_DAYS = 30
 #: What may stand before a line's words: its marks (``#``, ``*``, ``_``, an emoji) and a
 #: number. Never a newline: a search that ran on through the lines after it took seconds
-#: on a long ruled block.
-_LEAD = r"^(?:[^\w\n]|_)*(?:\d+(?:[^\w\n]|_)+)?"
+#: on a long ruled block. Nor a ``|``: a table's row is no line of the block (a report that
+#: lists the statuses in a table put nothing to the user).
+_LEAD = r"^(?:[^\w\n|]|_)*(?:\d+(?:[^\w\n|]|_)+)?"
 #: How a report closes (the ``report`` skill): a line that starts with its ``Still open``
 #: heading, or with ``Nothing open``, and goes on with nothing but punctuation. The words
 #: inside a sentence close nothing, nor does one that begins with them ("Still open source").
@@ -165,15 +197,42 @@ CLOSE_LINES = 40
 SECTION = re.compile(r"^#{1,6}[^\S\n]", re.MULTILINE)
 #: A fenced block, whose lines are a command's or a file's, never the report's.
 FENCE = re.compile(r"^[^\S\n]*(`{3,}|~{3,}).*?^[^\S\n]*\1", re.MULTILINE | re.DOTALL)
-#: The kinds a ``Needs you`` line may be: what an option dialog cannot carry (a look at a
-#: thing, a step only the user takes), or what one already asked and got no answer to.
-NEEDS_KIND = r"(?:a look|a step|asked)\b"
+#: The kinds a ``Needs you`` line may be: a step only the user can take, or what an option
+#: dialog asked and got no answer to. Never a look or a test: the turn does the testing its
+#: change needs, and the user tests unasked (listed each time, the line was noise).
+NEEDS_KIND = r"(?:a step|asked)\b"
 #: A line of the report that puts something to the user: ``Needs you`` after its mark and
 #: number, and (group ``kind``) the brackets that follow the words, where they name a kind.
 NEEDS = re.compile(
     _LEAD + r"needs you\b(?P<kind>(?:[^\w\n]|_)*(?:\d+(?:[^\w\n]|_)*)?\(" + NEEDS_KIND + r")?",
     re.IGNORECASE | re.MULTILINE,
 )
+#: The statuses a line of the ``Still open`` block carries besides ``Needs you`` (the
+#: ``report`` skill's table): each says what happens next, and who moves.
+#: The word alone is no status ("Running the suite took a minute" is a sentence): its
+#: marks close, and a colon or a dash follows.
+STATUS = r"(?:running|not finished|not started|blocked|not verified)(?=[*_`]*[^\S\n]*[:–—-])"
+#: A line of the block, by its status: what the log counts (``statuses``).
+OPEN_LINE = re.compile(_LEAD + r"(needs you\b|" + STATUS + r")", re.IGNORECASE | re.MULTILINE)
+#: A line of the block that reports a hold: work nobody asked to have committed, merged,
+#: pushed or released, said by its state ("not pushed", "nothing is committed") or by the
+#: word it waits on ("your word"). A step nobody asked for is not open work. Only these
+#: words: any mention of a commit or a release took 19 more lines of 290 past reports, one
+#: of them a hold.
+HOLD = re.compile(
+    _LEAD + STATUS + r"[^\n]*?\b(?:"
+    r"un(?:committed|merged|pushed|released)|"
+    r"not (?:yet )?(?:been )?(?:committed|merged|pushed|released)|"
+    r"nothing\b[^\n.;:]{0,80}?\b(?:is|are|was|were|been) (?:committed|merged|pushed|released)|"
+    r"your (?:word|go-ahead|ok(?:ay)?|say-so)"
+    r")\b[^\n]*",
+    re.IGNORECASE | re.MULTILINE,
+)
+#: A line about another session's work states that session's tree, never a hold of this turn
+#: (both lines the first reader took wrongly were of this kind).
+ELSEWHERE = re.compile(r"\b(?:an)?other session\b", re.IGNORECASE)
+#: A letter or digit: a line without one says nothing a report's patterns read.
+WORD = re.compile(r"[^\W_]")
 #: The agent's own memory notes: a turn that saved only these answered, it did no work.
 MEMORY = re.compile(r"[\\/]\.claude[\\/]projects[\\/][^\\/]+[\\/]memory[\\/]", re.IGNORECASE)
 #: What a turn that changed files is asked when its last message does not close as one. It
@@ -182,9 +241,13 @@ REPORT_ASK = (
     "The turn's last message does not close as a report. Load the m3trik:report skill if this session has not, "
     "and end the turn with its report, scaled to the turn: the outcome first, and last a `Still open` block or the "
     "one line `✅ **Nothing open.**` with its evidence. In the block: a question the user can answer is asked in an "
-    "option dialog first, never written as a line; 🔴 numbered `Needs you` lines only for what a dialog cannot carry, "
-    "the kind in brackets (`(a look: ...)`, `(a step: ...)`, `(asked, no answer)`); then 🟡 `Not finished` lines; "
-    "each line with its next step."
+    "option dialog first, never written as a line; the user is never asked to test or look at the work (the turn "
+    "does the testing its change needs, and they test unasked); 🔴 numbered `Needs you` lines only for the kinds "
+    "`(a step: ...)` only the user can take and `(asked, no answer)`; then every other line under the status that "
+    "is true of it: 🔵 `Running` (going by itself now), 🟡 `Not finished` (begun, part left), ⚪ `Not started`, "
+    "🟠 `Blocked` (waits on something that is not the user), 🟣 `Not verified` (built, not proven). No line, under "
+    "any status, for a commit, merge, push or release the user did not ask for; each line ends with what happens "
+    "next."
 )
 #: What every session is told at its start: the rule by its trigger, so a turn closes
 #: right the first time and the ask below costs it no extra reply.
@@ -192,22 +255,49 @@ REPORT_NOTE = (
     "Every turn that changes a file ends with a `Still open` block or the line `✅ **Nothing open.**` (the "
     "m3trik:report skill: load it before closing a turn of real work): the Stop hook asks for a close that is "
     "missing, which costs the turn one more reply. A question for the user goes in an option dialog during the "
-    "turn, never in the report."
+    "turn, never in the report. The report never asks the user to test (do the testing the change needs, in a run "
+    "or an instance of your own) and lists no commit, merge, push or release they did not ask for. Check the change "
+    "before the report: after the last change, run `python m3trik/scripts/affected_gates.py <files> --run` and "
+    "`python m3trik/scripts/affected_tests.py <files> --run` and read the diff for bugs; the Stop hook then asks for "
+    "no second pass, and the report is the last message."
 )
-#: What a turn is asked when its report parks a question in a line. ``{count}``, ``{s}``, ``{z}``.
+#: What a turn is asked when a ``Needs you`` line of its report is none it may hold: a
+#: question parked, or a test handed to the user. ``{count}``, ``{s}``, ``{z}``.
 NEEDS_ASK = (
-    "{count} `Needs you` line{s} in the last message name{z} no kind. A question the user can answer is never a line "
-    "of the report: ask it now in an option dialog (AskUserQuestion: the recommended option first, what it shows in "
-    "its own preview), apply the answer, then give the `Still open` block again, the question gone from it. A line "
-    "stays only for what a dialog cannot carry, its kind in its brackets: `(a look: ...)`, `(a step: ...)`, or "
+    "{count} `Needs you` line{s} in the last message name{z} no kind such a line may be. A question the user can "
+    "answer is never a line of the report: ask it now in an option dialog (AskUserQuestion: the recommended option "
+    "first, what it shows in its own preview) and apply the answer. A request that the user test or check the work "
+    "is no line either: do that testing now, in a run or an instance of your own; the user tests unasked, and what "
+    "this session cannot reach is one 🟣 `Not verified` line that says why. Then give the `Still open` block again, "
+    "such lines gone from it. A 🔴 line stays only as `(a step: ...)` that only the user can take, or "
     "`(asked, no answer)` where a dialog was shown or none can be."
 )
-#: What a check adds for a turn that reported: its block is on screen once. A check that
-#: changed nothing gave the same block again, right under the first.
+#: What a turn is asked when its report lists a hold as open work. ``{count}``, ``{s}``, ``{z}``.
+#: The words are read, not the meaning, so a line about something else is let stay.
+HOLD_ASK = (
+    "{count} line{s} of the `Still open` block read{z} as work that waits to be committed, merged, pushed or "
+    "released, or on the user's word. A step nobody asked for is not open work: drop such a line unless the "
+    "user's prompt asked for that step. If a line went, give the `Still open` block again without it (the one line "
+    "`✅ **Nothing open.**` where nothing else is open); a line that is about something else stays, and one line "
+    "says so."
+)
+#: What a second pass's ask adds: how a turn is spared it. The pass and the message that
+#: ends it come after the report (the user read them as repeats): of 24 passes after a
+#: report with every check green, 16 changed nothing.
+CHECK_FIRST = (
+    "To be spared this pass next turn, check before the report: after the last change, run the changed files' "
+    "affected gates and tests with `--run` and read the diff for bugs."
+)
+#: What a check adds for a turn that reported: its block is on screen once (a check that
+#: changed nothing gave the same block again, right under the first). It states the hold
+#: rule too: a session can judge a line whose words ``HOLD`` does not know, as one written
+#: two days after the rule showed ("nothing of this round is committed or released").
 REPORT_ONCE = (
     "The turn's report stands above this check: end the check with one line for what it found or changed. Give the "
     "`Still open` block again only if the check changed it (a line added, closed or reworded), whole and updated; "
-    "never repeat a block that did not change."
+    "never repeat a block that did not change. A line that says work is not committed, merged, pushed or released, "
+    "or waits on the user's word, is no line unless their prompt asked for that step: a block that holds one is "
+    "changed by dropping it."
 )
 
 
@@ -440,18 +530,44 @@ def _prompts() -> list:
 # -- PostToolUse ----------------------------------------------------------------
 def edit(data: dict) -> None:
     """Note what this tool call changed: a file tool's path, or ``(shell)`` for a
-    shell command that looks like a write (auto mode edits through the shell)."""
+    shell command that looks like a write (auto mode edits through the shell); and
+    each check it ran and saw pass (:func:`_checks`), which can spare the turn the
+    Stop hook's second pass."""
     tool_input = data.get("tool_input") or {}
     if data.get("tool_name") in ("Bash", "PowerShell"):
-        if not SHELL_WRITE.search(str(tool_input.get("command") or "")):
-            return
-        entry = SHELL
+        command = str(tool_input.get("command") or "")
+        wrote = [f"{SHELL}\t{time.time():.1f}"] if SHELL_WRITE.search(command) else []
+        entries = wrote + _checks(command, data.get("tool_response"))
     else:
-        entry = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
-        if not entry:
-            return
+        entries = [str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")]
+    entries = [entry for entry in entries if entry]
+    if not entries:
+        return
     with open(_marker(str(data.get("session_id") or "")), "a", encoding="utf-8") as f:
-        f.write(entry + "\n")
+        f.write("".join(entry + "\n" for entry in entries))
+
+
+def _checks(command: str, response) -> list:
+    """The marker lines (``CHECKED``) for each run of the affected tests or gates in
+    *command* that ran (``--run``) and whose output (*response*, the tool's) ends that
+    kind's verdict passed (``CHECK_VERDICT``), each with the files it named; none named
+    is the selector's own pick, the files dirty in the last hours."""
+    if isinstance(response, dict):
+        out = "\n".join(value for value in response.values() if isinstance(value, str))
+    else:
+        out = str(response or "")
+    verdicts = dict(CHECK_VERDICT.findall(out))  # the last of each kind
+    passed = {kind: verdict.startswith("all passed") for kind, verdict in verdicts.items()}
+    passed.setdefault("tests", bool(CHECK_NONE_REACH.search(out)))
+    now = time.time() - CHECK_MARGIN
+    lines = []
+    for found in CHECK_RUN.finditer(command):
+        kind, words = found.group(1), found.group(2).split()
+        if "--run" not in words or not passed.get(kind):
+            continue
+        names = [word.strip("\"'") for word in words if not word.startswith("-") and not word.isdigit()]
+        lines.append("\t".join([CHECKED, kind, f"{now:.1f}", *names]))
+    return lines
 
 
 # -- Stop -----------------------------------------------------------------------
@@ -674,38 +790,76 @@ def _reported(data: dict):
     return close is not None and not SECTION.search(FENCE.sub("", tail[close.end():]))
 
 
+@functools.lru_cache(maxsize=4)
+def _worded(last: str) -> str:
+    """*last* without its lines that hold no word: no line a status, a ``Needs you`` or a
+    hold is said on, and a ruled or drawn line costs each pattern's lead a scan of its own."""
+    return "\n".join(line for line in last.splitlines() if WORD.search(line))
+
+
 def _parked(data: dict):
     """How many ``Needs you`` lines of the turn's last message name no kind (``NEEDS_KIND``):
-    questions parked where a dialog should have asked them; ``None`` with no message to read."""
+    questions parked where a dialog should have asked them, and tests handed to the user;
+    ``None`` with no message to read."""
     last = _last(data)
     if last is None:
         return None
-    return sum(1 for found in NEEDS.finditer(last) if not found.group("kind"))
+    return sum(1 for found in NEEDS.finditer(_worded(last)) if not found.group("kind"))
+
+
+def _held(data: dict):
+    """How many lines of the turn's last message report a hold (``HOLD``), one about
+    another session's work apart (``ELSEWHERE``); ``None`` with no message to read."""
+    last = _last(data)
+    if last is None:
+        return None
+    return sum(1 for found in HOLD.finditer(_worded(last)) if not ELSEWHERE.search(found.group()))
+
+
+def _statuses(data: dict):
+    """How many lines of the turn's last message stand under each status (``OPEN_LINE``),
+    by its words in lower case; ``None`` with no message to read."""
+    last = _last(data)
+    if last is None:
+        return None
+    counts = {}
+    for found in OPEN_LINE.finditer(_worded(last)):
+        status = found.group(1).lower()
+        counts[status] = counts.get(status, 0) + 1
+    return counts
 
 
 def _owed(data: dict) -> str:
     """What the turn's last message still owes, as an ask says it, or ``""``: a close
-    (``REPORT_ASK``), or a dialog for each question it parked (``NEEDS_ASK``)."""
+    (``REPORT_ASK``), or its block again without the lines it may not hold: a question
+    or a test put to the user (``NEEDS_ASK``), a hold listed as open work (``HOLD_ASK``)."""
     if _reported(data) is False:
         return REPORT_ASK
-    count = _parked(data)
-    return NEEDS_ASK.format(count=count, s="" if count == 1 else "s", z="s" if count == 1 else "") if count else ""
+    asks = ((_parked(data), NEEDS_ASK), (_held(data), HOLD_ASK))
+    return " ".join(
+        ask.format(count=count, s="" if count == 1 else "s", z="s" if count == 1 else "") for count, ask in asks if count
+    )
 
 
 def _ending(data: dict) -> dict:
     """What the log keeps of how a turn closed: whether as a report, in how many lines
     (a report is held to one screen by its skill; the log is where that is measured),
-    and how many questions it parked."""
+    how many lines stand under each status (whether the statuses are used is read from
+    here), and how many lines it may not hold: questions or tests put to the user
+    (``parked``), holds listed as open work (``held``)."""
     last = _last(data)
     lines = None if last is None else len(last.splitlines())
-    return {"report": _reported(data), "report_lines": lines, "parked": _parked(data)}
+    return {
+        "report": _reported(data), "report_lines": lines, "statuses": _statuses(data),
+        "parked": _parked(data), "held": _held(data),
+    }
 
 
 def _close(data: dict) -> str:
     """What a check's ask adds about the turn's last message: nothing where it is
-    unknown, the close it lacks, the dialog a parked question goes to (its answer
-    changes the block, so that ask has it given again), or that a report which owes
-    nothing stands, its block repeated only where the check changes it."""
+    unknown, the close it lacks, the lines its block may not hold (they go, so that
+    ask has the block given again), or that a report which owes nothing stands, its
+    block repeated only where the check changes it."""
     if _last(data) is None:
         return ""
     return " " + (_owed(data) or REPORT_ONCE)
@@ -769,13 +923,92 @@ def _waits(session: str, marker: Path, tasks: list) -> bool:
     return True
 
 
+def _covers(names: list, rel: str, root: Path) -> bool:
+    """Whether a run that named *names* reached *rel*: none named is the selector's own
+    pick (every dirty file); a name is spelled as the command spelled it, relative to
+    wherever it ran or absolute, so it matches as either end of the other."""
+    if not names:
+        return True
+    rel = rel.lower()
+    for name in names:
+        name = re.sub(r"^(?:\./)+", "", (_inside(name, root) or name).replace("\\", "/").lower())
+        if rel == name or rel.endswith("/" + name) or name.endswith("/" + rel):
+            return True
+    return False
+
+
+def _unreached(root: Path, since: float, runs: list, code_only: bool, deadline: float) -> bool:
+    """Whether any file of a repo under *root* (or *root* itself), dirty or new, changed
+    after *since* and no run of *runs* (``(ended, names)``) that ended after it reached it:
+    what the shell may have written, read from git and each file's time, never from the
+    command (most commands that look like writes only read). Code files only with
+    *code_only*; ``.claude/`` never; ``True`` when git cannot say in time."""
+
+    def changed(repo: Path) -> bool:
+        wait = deadline - time.monotonic()
+        if wait <= 0:
+            return True
+        done = subprocess.run(
+            ["git", "-C", str(repo), "status", "--porcelain", "-uall", "-z"], capture_output=True, timeout=wait
+        )
+        if done.returncode:
+            return True
+        entries = done.stdout.decode("utf-8", "replace").split("\0")
+        for index, entry in enumerate(entries):
+            if len(entry) < 4 or (index and entries[index - 1][:1] == "R"):
+                continue  # a rename's second field is the path it had
+            path = repo / entry[3:]
+            if code_only and path.suffix.lower() in DOCS:
+                continue
+            try:
+                changed = path.stat().st_mtime
+            except OSError:
+                continue  # removed: nothing left to check
+            if changed > since:
+                rel = path.relative_to(root).as_posix()
+                if not any(ended >= changed and _covers(names, rel, root) for ended, names in runs):
+                    return True
+        return False
+
+    # Imported here: 27 ms the guard, which runs before every shell call, never needs.
+    from concurrent.futures import ThreadPoolExecutor
+
+    try:
+        repos = [path for path in [root, *sorted(root.iterdir())] if path.name != ".claude" and (path / ".git").exists()]
+        with ThreadPoolExecutor(max_workers=max(1, len(repos))) as pool:
+            return any(pool.map(changed, repos))
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+
+def _checked(checks: list, kind: str, files: list, shell, root: Path, deadline: float) -> bool:
+    """Whether the turn ran its own passing *kind* check (``CHECKED`` lines, *checks*)
+    after its last change: each of *files* reached by a run that ended after it last
+    changed, and, after a write through the shell (*shell*: when the first was, or
+    ``None``), each file git calls dirty that changed since (``SHELL_SPAN`` before it) the
+    same (:func:`_unreached`; code files only for tests)."""
+    runs = [(float(line[2]), line[3:]) for line in checks if len(line) >= 3 and line[1] == kind]
+    if not runs:
+        return False
+    for rel in files:
+        try:
+            changed = (root / rel).stat().st_mtime
+        except OSError:
+            changed = 0.0
+        if not any(stamp >= changed and _covers(names, rel, root) for stamp, names in runs):
+            return False
+    return shell is None or not _unreached(root, shell - SHELL_SPAN, runs, kind == "tests", deadline)
+
+
 def stop(data: dict) -> None:
     """After a turn that changed repo files: lint them, run their affected tests
     (never a full suite here: CODE_STANDARD section 9), then ask for one critique
     pass that names them and says what the gates settled, and how the turn is to
-    close (:func:`_close`). Nothing when the turn is already that pass, changed
-    nothing, changed only documents, ``.claude/`` or files outside the project and
-    closed as a report, or waits on a background task for the first time (its
+    close (:func:`_close`). No critique when the turn ran its own passing tests after
+    its last change (:func:`_checked`): only a lint or gate failure, or a report owed.
+    Nothing when the turn is already that pass, changed nothing, changed only
+    documents, ``.claude/`` or files outside the project and closed as a report, or
+    waits on a background task for the first time (its
     marker is kept for the turn that finishes the work: a gate run then would judge
     work in progress). A task still in flight at a later stop is nothing a turn waits
     on, so one that lasts the session (a watch, a server) costs one wait, never the
@@ -786,24 +1019,30 @@ def stop(data: dict) -> None:
     if data.get("stop_hook_active"):
         # The critique pass ends here; whether it changed a file is what tells a
         # critique that found something from one that cost a turn for nothing.
-        _log({"event": "critique", "session": session, "changed": marker.is_file(), **_ending(data)})
+        said = marker.read_text(encoding="utf-8").splitlines() if marker.is_file() else []
+        changed = any(line and not line.startswith(CHECKED) for line in said)  # a check alone changes nothing
+        _log({"event": "critique", "session": session, "changed": changed, **_ending(data)})
         marker.unlink(missing_ok=True)
         return
     tasks = _tasks(data)
     if _waits(session, marker, tasks) or not marker.is_file():
         return
-    lines = [line for line in marker.read_text(encoding="utf-8").splitlines() if line and not MEMORY.search(line)]
+    entries = marker.read_text(encoding="utf-8").splitlines()
     marker.unlink(missing_ok=True)
+    checks = [line.split("\t") for line in entries if line.startswith(CHECKED)]
+    lines = [line for line in entries if line and not line.startswith(CHECKED) and not MEMORY.search(line)]
     if not lines:
-        return  # only memory notes: a turn that answered and remembered, not a turn of work
+        return  # only memory notes or checks: a turn that answered, ran or remembered, not a turn of work
 
     workspace = _project()
     files = []
     for line in lines:
-        rel = None if not line or line == SHELL else _inside(line, workspace)
+        rel = None if not line or line.split("\t")[0] == SHELL else _inside(line, workspace)
         if rel and not rel.startswith(".claude/") and rel not in files:
             files.append(rel)
-    shell = SHELL in lines
+    wrote = [float(line.split("\t")[1]) for line in lines if line.startswith(SHELL + "\t")]
+    shell = bool(wrote) or SHELL in lines
+    first_write = min(wrote) if wrote else time.time() if shell else None  # a marker begun before stamps
     owed = _owed(data)
     if not files and not shell:
         if owed:  # a ledger, a setting, a file elsewhere: nothing to check, a turn to report
@@ -850,11 +1089,28 @@ def stop(data: dict) -> None:
 
     lint = _lint(workspace, code, min(left() - 1, 10))
     gates, gate_detail = _gates(workspace, files, left() - 2, shell=shell)
+    deadline = started + max(0.0, min(left() - 2, DIRTY_WAIT))
+    if checks and _checked(checks, "tests", code, first_write, workspace, deadline):
+        # The turn checked itself after its last change, before its report: no second pass,
+        # and only what the hook's own seconds-long run contradicts, or a report owed, is said.
+        if gates in ("partial", "timeout", "error") and _checked(checks, "gates", files, first_write, workspace, deadline):
+            gates = "turn"
+        failed = bool(lint) or gates in ("failed", "partial", "timeout", "error")
+        if failed:
+            told = _ask(listed, target, shell_note, "turn", "", lint, gates, gate_detail, critique=False)
+            _emit("Stop", told + (" Fix it now." if lint else "") + _close(data))
+        elif owed:
+            _emit("Stop", f"This turn changed {listed}. {owed}")
+        _log(dict(
+            record, asked=failed or bool(owed), critique=False, tests="turn", gates=gates, lint=len(lint),
+            seconds=round(time.monotonic() - started, 1),
+        ))
+        return
     tests, detail = _tests(workspace, files, left() - 2)
     if shell and tests == "passed":
         tests = "partial"  # the shell changed files nobody can name: a pass vouches for the named ones only
 
-    _emit("Stop", _ask(listed, target, shell_note, tests, detail, lint, gates, gate_detail) + _close(data))
+    _emit("Stop", _ask(listed, target, shell_note, tests, detail, lint, gates, gate_detail) + " " + CHECK_FIRST + _close(data))
     _log(dict(record, asked=True, tests=tests, gates=gates, lint=len(lint), seconds=round(time.monotonic() - started, 1)))
 
 
@@ -1081,13 +1337,47 @@ def _searches_app(pattern: str) -> bool:
     return any(found.search(app + end) for app in APPS for end in ("", ".exe"))
 
 
+def _windows_processes():
+    """``{pid: exe name}`` from the system's own process snapshot (Toolhelp32), or
+    ``None``. Weighed: ``tasklist`` took 3 to over 8 seconds with 600 processes on a
+    busy machine, past the guard's budget, where the snapshot takes milliseconds."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):  # PROCESSENTRY32W
+        _fields_ = [
+            ("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+            ("szExeFile", ctypes.c_wchar * 260),
+        ]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel.Process32FirstW.argtypes = kernel.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    snapshot = kernel.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snapshot or snapshot == wintypes.HANDLE(-1).value:
+        return None
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(Entry)
+        table = {}
+        more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            table[entry.th32ProcessID] = entry.szExeFile
+            more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+        return table or None
+    finally:
+        kernel.CloseHandle(snapshot)
+
+
 def _processes():
     """``{pid: name}`` of every running process, or ``None`` when the list cannot be read."""
     try:
         if os.name == "nt":
-            out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, timeout=8).stdout.decode("utf-8", "replace")
-            rows = (line.strip().strip('"').split('","') for line in out.splitlines())
-            return {int(row[1]): row[0] for row in rows if len(row) > 1 and row[1].isdigit()}
+            return _windows_processes()
         out = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, timeout=8).stdout.decode("utf-8", "replace")
         rows = (line.strip().split(None, 1) for line in out.splitlines())
         return {int(row[0]): os.path.basename(row[1]) for row in rows if len(row) == 2 and row[0].isdigit()}

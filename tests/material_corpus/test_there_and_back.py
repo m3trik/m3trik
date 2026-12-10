@@ -105,6 +105,12 @@ import maya.cmds as cmds
 import pythontk as ptk
 from mayatk.mat_utils.mat_manifest import MatManifest
 
+# A pull writes its media into the open project, and mayapy opens the user's own: a throwaway one,
+# beside this step's files.
+_project = os.path.join(os.path.dirname(os.path.abspath(sys.argv[-1])), "project")
+ptk.Workspace.create(_project)
+cmds.workspace(_project, openWorkspace=True)
+
 
 def _read_scene():
     found = {}

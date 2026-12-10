@@ -786,6 +786,73 @@ class TestNames(unittest.TestCase):
             "extapps/unity/panel.py names unitytk (names)",
         ])
 
+    def test_a_data_file_and_a_shader_source_are_read_for_names(self):
+        """A table keyed by an application's name is knowledge as code is,
+        and a shader source is what its generated mirrors say: both are read.
+        Added: 2026-12-09"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._workspace(root)
+            package = root / "unitytk" / "unitytk"
+            (package / "factors.json").write_text('{"maya": {"label": "Maya"}}\n')
+            (package / "horizon.glsl").write_text("// Maya's convention\n")
+            violations, _problems, _strict = cl.scan(root, ["pythontk", "uitk", "mayatk", "unitytk"])
+        self.assertIn("unitytk/factors.json names maya (names)", violations["unitytk"])
+        self.assertIn("unitytk/horizon.glsl names maya (names)", violations["unitytk"])
+
+    def test_declared_data_may_name_what_it_declares_and_nothing_else(self):
+        """A data file that states named applications' own values (a measured
+        table, a reader's key) is a declared, optional extension: ``data``
+        lets that file, by its repo-relative path, name those words alone.
+        Added: 2026-12-09"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._workspace(root)
+            repo = root / "unitytk"
+            (repo / "pyproject.toml").write_text(textwrap.dedent("""\
+                [project]
+                name = "unitytk"
+                dependencies = ["pythontk"]
+                [tool.m3trik.names]
+                forbid = ["Maya", "Blender"]
+                data = {"unitytk/factors.json" = ["Maya"], "tests/cases.json" = ["Blender"]}
+                """))
+            (repo / "unitytk" / "factors.json").write_text('{"maya": 1, "blender": 2}\n')
+            (repo / "unitytk" / "other.json").write_text('{"maya": 1}\n')
+            (repo / "tests").mkdir()
+            (repo / "tests" / "cases.json").write_text('{"blender": 1}\n')
+            violations, _problems, _strict = cl.scan(root, ["pythontk", "uitk", "mayatk", "unitytk"])
+        names = sorted(v for v in violations["unitytk"] if v.endswith("(names)"))
+        self.assertEqual(names, [
+            "unitytk/factors.json names blender (names)",
+            "unitytk/importer.py names maya (names)",
+            "unitytk/importer.py names mayatk (names)",
+            "unitytk/other.json names maya (names)",
+        ])
+
+    def test_a_declaration_whose_file_no_longer_names_it_is_reported(self):
+        """A declared name the file has lost, or a file gone, is a permission nothing
+        uses: reported, as a frozen pair that left would shrink the baseline.
+        Added: 2026-12-09"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._workspace(root)
+            repo = root / "unitytk"
+            (repo / "pyproject.toml").write_text(textwrap.dedent("""\
+                [project]
+                name = "unitytk"
+                dependencies = ["pythontk"]
+                [tool.m3trik.names]
+                forbid = ["Maya", "Blender"]
+                data = {"unitytk/factors.json" = ["Maya", "Blender"], "unitytk/gone.json" = ["Maya"]}
+                """))
+            (repo / "unitytk" / "factors.json").write_text('{"maya": 1}\n')
+            violations, _problems, _strict = cl.scan(root, ["pythontk", "uitk", "mayatk", "unitytk"])
+        stale = sorted(v for v in violations["unitytk"] if "declares" in v)
+        self.assertEqual(len(stale), 2, violations["unitytk"])
+        self.assertIn("unitytk/factors.json declares blender", stale[0])
+        self.assertIn("unitytk/gone.json declares maya", stale[1])
+
     def test_a_names_violation_names_its_fix(self):
         self.assertIn("CODE_STANDARD section 0", cl.layers_fix("a.py names uitk (names)"))
         self.assertEqual(cl.layers_fix("a -> b"), "")

@@ -526,7 +526,6 @@ class TestWholeSuites(_Fixture):
         for rel in (
             "unitytk/com.m3trik.unitytk/Core/Json.cs",
             "unitytk/com.m3trik.unitytk/Core/M3trik.Unitytk.Core.asmdef",
-            "unitytk/com.m3trik.unitytk/Samples~/Shots/Shots.fbx",
             "unitytk/com.m3trik.unitytk/Samples~/Shots/Editor/ShotsDemoRecipe.cs",
         ):
             with self.subTest(rel=rel):
@@ -831,6 +830,75 @@ class TestTheMaterialCorpus(_Fixture):
         self.assertEqual(argv["material_corpus"][1:], self.ARGV)
 
 
+class TestTheOutsideReader(_Fixture):
+    """The outside reader (``m3trik/tests/outside_reader/``) reads every sample
+    delivery from the format guide alone. It sits in a folder no runner
+    collects, and a sample is a file no import reaches: its own files select
+    it whole, and a sample FBX selects it beside the package's Edit Mode run."""
+
+    SAMPLE = "unitytk/com.m3trik.unitytk/Samples~/Shots/Shots.fbx"
+    RECIPE = "unitytk/com.m3trik.unitytk/Samples~/Shots/Editor/ShotsDemoRecipe.cs"
+    FILES = dict(
+        _Fixture.FILES,
+        **{
+            "unitytk/unitytk/__init__.py": "",
+            "unitytk/tests/run_tests.py": "",
+            "m3trik/tests/outside_reader/test_outside_reader.py": "def test_r():\n    pass\n",
+            "m3trik/tests/outside_reader/read_delivery.py": "import json\n",
+            SAMPLE: "fbx\n",
+            RECIPE: "class R {}\n",
+        },
+    )
+    ARGV = ["-m", "pytest", "-q", "m3trik/tests/outside_reader"]
+
+    def test_its_own_files_select_it_whole(self):
+        """Bug: the reader's files were each "a test no runner collects", so a
+        change to one selected nothing. Fixed: 2026-12-08"""
+        for rel in (
+            "m3trik/tests/outside_reader/test_outside_reader.py",
+            "m3trik/tests/outside_reader/read_delivery.py",
+        ):
+            with self.subTest(rel=rel):
+                sel, picks = self.picks(rel)
+                self.assertEqual(set(picks), {"outside_reader"}, picks)
+                self.assertEqual(sel.notes, [])
+                (name, argv, _), = at.commands(sel, workspace=self.ws)
+                self.assertEqual((name, argv[1:]), ("outside_reader", self.ARGV))
+
+    def test_a_sample_fbx_selects_it_and_a_samples_other_files_do_not(self):
+        sel, picks = self.picks(self.SAMPLE)
+        self.assertEqual(set(picks), {"unity_edit_mode", "outside_reader"}, picks)
+        argv = dict((n, a) for n, a, _ in at.commands(sel, workspace=self.ws))
+        self.assertEqual(argv["outside_reader"][1:], self.ARGV)
+        _, picks = self.picks(self.RECIPE)
+        self.assertEqual(set(picks), {"unity_edit_mode"}, picks)
+
+
+class TestTheRealImporters(_Fixture):
+    """The real-importer suite (``m3trik/tests/unity_importers/``) sits in a
+    folder no runner collects, and its C# checks are files no import reaches:
+    its own files select it whole. Added: 2026-12-08"""
+
+    FILES = dict(
+        _Fixture.FILES,
+        **{
+            "m3trik/tests/unity_importers/test_real_importers.py": "def test_r():\n    pass\n",
+            "m3trik/tests/unity_importers/ImporterChecks/RealImporterTests.cs": "class R {}\n",
+        },
+    )
+
+    def test_its_own_files_select_it_whole(self):
+        for rel in self.FILES:
+            if not rel.startswith("m3trik/tests/unity_importers/"):
+                continue
+            with self.subTest(rel=rel):
+                sel, picks = self.picks(rel)
+                self.assertEqual(set(picks), {"unity_importers"}, picks)
+                self.assertEqual(sel.notes, [])
+                (name, argv, _), = at.commands(sel, workspace=self.ws)
+                self.assertEqual((name, argv[1:]), ("unity_importers", ["-m", "pytest", "-q", "m3trik/tests/unity_importers"]))
+
+
 class TestCommands(_Fixture):
     def test_each_runner_gets_its_own_subset_form_and_no_badge(self):
         sel = at.Selection()
@@ -928,6 +996,26 @@ class TestCommands(_Fixture):
             code = at.run([fake("Ran 12 tests in 0.000s\n\nOK (skipped=11)\n")], workspace=self.ws)
         self.assertEqual(code, 0, out.getvalue())
         self.assertIn("m3trik: PASS", out.getvalue())
+
+    def test_an_opt_in_suite_left_off_is_said_off_not_failed(self):
+        """Bug: the opt-in importers suite skips unless UNITYTK_REAL_IMPORTERS is set, so
+        every run of its own files read RAN NOTHING and exited 1. Fixed: 2026-12-09"""
+        from unittest import mock
+
+        _write(self.ws, {"m3trik/tests/test_tool.py": "def test_z():\n    pass\n"})
+        _clear_caches()
+        row = at.RUNNERS["unity_importers"]
+        self.assertEqual(row.opt_in, "UNITYTK_REAL_IMPORTERS")
+        argv = [sys.executable, "-c", "print('3 skipped in 0.40s')"]
+        for setting, code, said in (("", 0, "OFF"), ("1", 1, "RAN NOTHING")):
+            with self.subTest(setting=setting), mock.patch.dict(os.environ, {row.opt_in: setting}):
+                if not setting:
+                    del os.environ[row.opt_in]
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    got = at.run([("unity_importers", argv, [])], workspace=self.ws)
+                self.assertEqual(got, code, out.getvalue())
+                self.assertIn(said, out.getvalue())
 
     @unittest.skipUnless(sys.platform == "win32", "a private desktop is Windows")
     def test_a_runner_runs_on_the_private_desktop(self):

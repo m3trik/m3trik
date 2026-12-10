@@ -80,9 +80,9 @@ and are exempt, as ruff already treats them.
    move keeps them frozen; each rule's fix is printed with it (``CSHARP_FIXES``).
 
 6. **Names.** Knowledge points down as imports do (CODE_STANDARD section 0,
-   Parts): a package's code, tests and shipped files (its package folder,
-   ``tests/``, and the ``[tool.m3trik.layers.csharp]`` root) name no ecosystem
-   package it does not depend on, directly or through another
+   Parts): a package's code, tests, data and shipped files (its package
+   folder, ``tests/``, and the ``[tool.m3trik.layers.csharp]`` root) name no
+   ecosystem package it does not depend on, directly or through another
    (``pyproject.toml`` dependencies and extras), save its twin
    (``workspace.json`` ``"twin"``: mayatk and blendertk). A package may also
    declare application names it never uses::
@@ -90,9 +90,15 @@ and are exempt, as ruff already treats them.
        [tool.m3trik.names]
        forbid = ["Maya", "Blender"]          # unitytk: what produces its assets
        copies = {"pkg/_vendored.py" = "source_pkg"}   # a vendored copy's source
+       data = {"pkg/readers.json" = ["Blender"]}      # a declared extension
 
    A vendored copy (CODE_STANDARD section 6) names its source in its header, so
    ``copies`` declares each one (package-relative) and the source it may name.
+   A data file that states named applications' own values (a measured table, a
+   reader's key, a host's spellings a saved format holds) is a declared,
+   optional extension of its contract: ``data`` declares each one
+   (repo-relative, as a violation names it) and the names it may hold, so
+   anything else it names is still counted.
 
    Words are read with identifiers split at case and underscores, so
    ``MayaSurface`` and ``maya_surface`` name Maya while ``mayatk`` names only
@@ -834,10 +840,11 @@ def scan(
 
 
 # ------------------------------------------------------------------ names
-#: The files rule 6 reads: code, shaders, UI and the docs a package ships.
+#: The files rule 6 reads: code, shaders (and the GLSL source their mirrors
+#: are generated from), UI, the docs a package ships and its data.
 NAME_SUFFIXES = {
-    ".py", ".pyi", ".cs", ".hlsl", ".cginc", ".shader", ".compute",
-    ".js", ".mjs", ".ts", ".md", ".asmdef", ".ui", ".uxml", ".uss",
+    ".py", ".pyi", ".cs", ".hlsl", ".cginc", ".shader", ".compute", ".glsl",
+    ".js", ".mjs", ".ts", ".md", ".asmdef", ".ui", ".uxml", ".uss", ".json",
 }
 #: History and agent maps name a unit's neighbors by design.
 NAME_SKIP_FILES = {"CHANGELOG.md", "AGENTS.md", "CLAUDE.md"}
@@ -870,6 +877,18 @@ def name_forbid(data: dict) -> Set[str]:
     (``[tool.m3trik.names] forbid``), lower-cased."""
     names = data.get("tool", {}).get("m3trik", {}).get("names", {})
     return {name.lower() for name in names.get("forbid", [])}
+
+
+def name_data(data: dict) -> Dict[str, Set[str]]:
+    """The package's declared data extensions (``[tool.m3trik.names] data``):
+    repo-relative path -> the names that file may hold, lower-cased. A file that
+    states named applications' own values: a data file, or the module declaring a
+    contract's reader keys (``RecordSpec.consumers``); each name must stay in it."""
+    names = data.get("tool", {}).get("m3trik", {}).get("names", {})
+    return {
+        path.replace("\\", "/"): {name.lower() for name in held}
+        for path, held in names.get("data", {}).items()
+    }
 
 
 def ecosystem_closure(workspace: Path, ecosystem: Sequence[str]) -> Dict[str, Set[str]]:
@@ -929,6 +948,7 @@ def name_violations(repo: Path, package: str, data: dict, forbidden: Set[str]) -
     if not forbidden:
         return found
     copies = name_copies(data)
+    declared = name_data(data)
     for path in iter_named_files(name_roots(repo, package, data)):
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
@@ -937,7 +957,8 @@ def name_violations(repo: Path, package: str, data: dict, forbidden: Set[str]) -
         lowered = text.lower()
         if not any(name in lowered for name in forbidden):
             continue  # the cheap test first: most files name nothing
-        allowed = set()
+        relative = path.relative_to(repo).as_posix()
+        allowed = set(declared.get(relative, ()))
         try:
             source = copies.get(path.relative_to(repo / package).as_posix())
         except ValueError:  # a test file, outside the package folder
@@ -945,7 +966,16 @@ def name_violations(repo: Path, package: str, data: dict, forbidden: Set[str]) -
         if source:
             allowed.add(source)
         for word in sorted((words(text) & forbidden) - allowed):
-            found.add(f"{path.relative_to(repo).as_posix()} names {word} (names)")
+            found.add(f"{relative} names {word} (names)")
+    # A declaration is a permission: one its file no longer uses (a name it lost, the file
+    # gone) is said, as a frozen pair that left would shrink the baseline.
+    for relative, held in declared.items():
+        try:
+            text = (repo / relative).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        for word in sorted(held - words(text)):
+            found.add(f"{relative} declares {word}, which it no longer names: drop it from data (names)")
     return found
 
 

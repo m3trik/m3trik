@@ -301,21 +301,27 @@ class MayaBridgeTemplateTablesTest(unittest.TestCase):
     and opacity attributes. Held to the SSoT here, where every sibling is
     checked out (read as source: nothing Blender runs imports mayatk)."""
 
-    TEMPLATE = "blendertk/blendertk/env_utils/maya_bridge/templates/_import_scene.py"
+    #: The template, and the text its renderer places in it (``_scene_readers.py``).
+    TEMPLATE = (
+        "blendertk/blendertk/env_utils/maya_bridge/templates/_import_scene.py",
+        "blendertk/blendertk/env_utils/maya_bridge/templates/_scene_readers.py",
+    )
     SSOT = "mayatk/mayatk/mat_utils/shader_attribute_map.py"
 
     @classmethod
     def setUpClass(cls):
-        paths = [os.path.join(gate.REPO, *p.split("/")) for p in (cls.TEMPLATE, cls.SSOT)]
+        paths = [os.path.join(gate.REPO, *p.split("/")) for p in (*cls.TEMPLATE, cls.SSOT)]
         if not all(os.path.isfile(p) for p in paths):
             raise unittest.SkipTest("DCC siblings not checked out")
         import ast
 
         cls.ast = ast
-        with open(paths[0], encoding="utf-8") as fh:
-            cls.template = ast.parse(fh.read())
-        with open(paths[1], encoding="utf-8") as fh:
-            ssot = ast.parse(fh.read())
+        texts = []
+        for path in paths:
+            with open(path, encoding="utf-8") as fh:
+                texts.append(fh.read())
+        ssot = ast.parse(texts.pop())
+        cls.template = ast.parse("\n".join(texts))
         cls.ssot = next(
             n for n in ssot.body
             if isinstance(n, ast.ClassDef) and n.name == "ShaderAttributeMap"
@@ -346,10 +352,19 @@ class MayaBridgeTemplateTablesTest(unittest.TestCase):
         modern = self.literal(self.template.body, "MODERN_SHADER_TYPES")
         ssot_types = self.literal(self.ssot.body, "SHADER_TYPES")
         ssot_emission = self.literal(self.ssot.body, "EMISSION_WEIGHT_ATTRS")
+        ssot_scales = self.literal(self.ssot.body, "VALUE_SCALES")
         self.assertTrue(set(modern) <= set(ssot_types), modern)
         self.assertEqual(
             self.literal(self.template.body, "EMISSION_WEIGHT_ATTRS"),
             {t: ssot_emission[t] for t in modern if t in ssot_emission},
+        )
+        self.assertEqual(
+            self.literal(self.template.body, "EMISSION_WEIGHT_SCALES"),
+            {
+                t: ssot_scales[t]["emission_weight"]
+                for t in modern
+                if "emission_weight" in ssot_scales.get(t, {})
+            },
         )
         opacity = self.ssot_opacity()
         self.assertEqual(
@@ -362,7 +377,7 @@ class MayaBridgeTemplateTablesTest(unittest.TestCase):
         through ``_translate_stingray``, which gates its emissive map on the
         SSoT's weight attribute itself (an unreadable one lets the map ride,
         where a modern surface's unreadable weight is 0)."""
-        attr, _mode = self.literal(self.ssot.body, "EMISSION_WEIGHT_ATTRS")["StingrayPBS"]
+        attr = self.literal(self.ssot.body, "EMISSION_WEIGHT_ATTRS")["StingrayPBS"]
         self.assertNotIn("StingrayPBS", self.literal(self.template.body, "EMISSION_WEIGHT_ATTRS"))
         self.assertIn("StingrayPBS", self.literal(self.template.body, "STINGRAY_SHADER_TYPES"))
         stingray = next(

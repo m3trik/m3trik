@@ -8,7 +8,8 @@ that before work is started and refuses work whose estimate does not fit what is
 reserve kept back for the person's own work, saying when the window resets. The reserve shrinks as
 the reset nears (nothing left in a window outlives its reset, so an hour before it there is nothing
 to keep back), and ``python usage_gate.py`` prints each window, the model it belongs to, its hours
-to its reset and what is spendable now. A window ``/usage`` lists for one model alone holds only
+to its reset and what is spendable now. The reserve is the person's to set: ``--reserve 0`` keeps
+nothing back, for every session at once and until the week resets, when they will not need the rest. A window ``/usage`` lists for one model alone holds only
 work on that model. It learns what a dollar of agents costs each window by reading the windows
 before and after each run.
 
@@ -19,6 +20,8 @@ subagent (``Agent``, ``Task``), a workflow (``Workflow``), or a shell command st
 
     python usage_gate.py --hook     # the hook: the event on stdin; exit 2 blocks, its message on stderr
     python usage_gate.py            # print the windows as read now
+    python usage_gate.py --reserve 0        # keep back this percent, until the week resets
+    python usage_gate.py --reserve default  # the gate's own reserve again
 
 It never blocks what it cannot measure: no reading (an API key account, no ``claude`` command, a
 timeout) lets the call through. ``CLAUDE_USAGE_GATE=off`` switches it off.
@@ -117,7 +120,8 @@ def cached(read, path=None, ttl=90):
 class UsageGate:
     """Keeps work inside the account's usage windows: :meth:`check` says why work of about so many
     tokens must not start now, or None when it fits what is left of every window it runs in less
-    :attr:`RESERVE`. What a dollar costs each window, and what a token costs, it learns from each run
+    its reserve (:meth:`reserve`: :attr:`RESERVE`, or what the person set in its place,
+    :meth:`set_reserve`). What a dollar costs each window, and what a token costs, it learns from each run
     (:meth:`begin`, :meth:`end`, kept in *path*); until then it stops only a window already within the
     reserve of full.
 
@@ -129,6 +133,9 @@ class UsageGate:
         read: Returns ``{window: {"pct", "resets"}}`` now (:func:`read_usage`), or None.
         path: The calibration file (default: the user's cache folder).
         clock: Returns the time now (default: the machine's local time).
+        kept: The file holding the reserve the person set (default: ``reserve.json`` in the user's
+            cache folder; none where *path* is given without it, so a caller's own gate never reads
+            what the person set for theirs).
     """
 
     RESERVE = 5.0  # percent of a window kept back for the person's own work, in full far from its reset
@@ -145,10 +152,11 @@ class UsageGate:
     #: Words of a window's parentheses that name no model.
     NOT_MODELS = {"all", "models", "model", "only", "claude"}
 
-    def __init__(self, read, path=None, clock=None):
+    def __init__(self, read, path=None, clock=None, kept=None):
         self.read = read
         self.clock = clock or datetime.now
         self.path = Path(path) if path else home() / "calibration.json"
+        self.kept = Path(kept) if kept else None if path else home() / "reserve.json"
         try:
             self.cal = json.loads(self.path.read_text(encoding="utf-8")) if self.path.is_file() else {}
         except ValueError:
@@ -209,13 +217,57 @@ class UsageGate:
         return max(0.0, (when - now).total_seconds() / 3600.0)
 
     def reserve(self, window, resets):
-        """The percent of *window* kept back now: :attr:`RESERVE`, shrinking over the last
-        :attr:`RESERVE_HOURS` before its reset to nothing (all of it, where the reset can't be read)."""
+        """The percent of *window* kept back now: :attr:`RESERVE`, or what the person set in its place
+        (:meth:`reserve_set`), shrinking over the last :attr:`RESERVE_HOURS` before its reset to nothing
+        (all of it, where the reset can't be read)."""
+        own = self.reserve_set()
+        full = self.RESERVE if own is None else own[0]
         hours = self.hours_left(resets, self.clock())
         span = self.RESERVE_HOURS.get(window.partition(":")[0])
         if hours is None or not span:
-            return self.RESERVE
-        return self.RESERVE * min(1.0, hours / span)
+            return full
+        return full * min(1.0, hours / span)
+
+    def reserve_set(self):
+        """The percent the person set to keep back in place of :attr:`RESERVE` and when it lapses
+        (:meth:`set_reserve`), or None: none set, the week it was set for has reset, or its file does
+        not read."""
+        try:
+            kept = json.loads(self.kept.read_text(encoding="utf-8"))
+            pct, until = float(kept["pct"]), datetime.fromisoformat(kept["until"])
+            return (pct, until) if 0.0 <= pct <= 100.0 and self.clock() < until else None
+        except (AttributeError, OSError, ValueError, KeyError, TypeError):  # no file, or not one it wrote
+            return None
+
+    def set_reserve(self, pct=None):
+        """Keep *pct* percent of every window back in place of :attr:`RESERVE`, for every session of the
+        account at once and until the weekly window resets (a day, where none reads); None takes that
+        back now. The person's call: 0 uses a week up, when they will not need the rest of it.
+
+        Returns:
+            When it lapses, by the gate's clock; None once taken back.
+
+        Raises:
+            ValueError: *pct* is no percent (0 to 100), or this gate has no file to keep it in.
+        """
+        if self.kept is None:
+            raise ValueError("this gate was given no file to keep a reserve in")
+        if pct is None:
+            try:
+                self.kept.unlink()
+            except OSError:  # none set
+                pass
+            return None
+        pct = float(pct)
+        if not 0.0 <= pct <= 100.0:  # a NaN too
+            raise ValueError("a reserve is a percent of a window, 0 to 100: %r" % pct)
+        now = self.clock()
+        weeks = [self.hours_left(v.get("resets"), now) for window, v in (self.read() or {}).items()
+                 if window.partition(":")[0] == "week"]
+        until = now + timedelta(hours=max((h for h in weeks if h is not None), default=24.0))
+        self.kept.parent.mkdir(parents=True, exist_ok=True)
+        self.kept.write_text(json.dumps({"pct": pct, "until": until.isoformat()}), encoding="utf-8")
+        return until
 
     def budget(self):
         """Each window as read now, with the ``model`` it belongs to (``all``, or one model's name), its
@@ -324,8 +376,10 @@ def hook(stdin, gate=None):
     why = gate.check(need, models_of(event))
     if not why:
         return 0, ""
-    return 2, ("Blocked by the usage gate: %s. Wait for the reset, or set CLAUDE_USAGE_GATE=off to start it "
-               "anyway." % why)
+    return 2, ("Blocked by the usage gate: %s. Wait for the reset; or, on the person's word that they will "
+               "not need the rest of the window, `python \"%s\" --reserve 0` keeps nothing back until the week "
+               "resets (CLAUDE_USAGE_GATE=off, set before Claude Code starts, switches the gate off)."
+               % (why, Path(__file__).resolve()))
 
 
 def main(argv=None):
@@ -335,7 +389,20 @@ def main(argv=None):
         if message:
             print(message, file=sys.stderr)
         return code
-    print(json.dumps(UsageGate(read_usage).budget(), indent=1))
+    gate = UsageGate(read_usage)
+    if "--reserve" in argv:
+        word = (argv[argv.index("--reserve") + 1:] or [""])[0]
+        try:
+            gate.set_reserve(None if word == "default" else float(word))
+        except ValueError as error:
+            print("usage: usage_gate.py --reserve <percent>|default (%s)" % error, file=sys.stderr)
+            return 2
+    print(json.dumps(gate.budget(), indent=1))
+    own = gate.reserve_set()
+    if own is not None:
+        print("reserve: %g%% of every window is kept back in place of %g%%, until %s "
+              "(`--reserve default` restores it)" % (own[0], gate.RESERVE, own[1].strftime("%b %d, %H:%M")),
+              file=sys.stderr)
     return 0
 
 

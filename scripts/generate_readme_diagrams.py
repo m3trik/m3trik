@@ -215,35 +215,6 @@ PHRASES = {
 DRAWN_KINDS = ("requires", "extra", "opens", "flow")
 
 
-def _tentacle_launch() -> Diagram:
-    return Diagram(
-        key="tentacle-launch",
-        title="How tentacle starts",
-        nodes=[
-            Node("launch", "Tcl.launch", "then Tcl.build", "bolt"),
-            Node("menu", "MarkingMenu", "uitk, host=adapter", "radial"),
-            Node("switchboard", "Switchboard", "uitk, name wiring", "hub"),
-            Node("ui", "ui/<name>.ui", "Designer layout", "window"),
-            Node("slots", "slots/<name>.py", "Slots class", "code"),
-        ],
-        edges=[
-            Edge("launch", "menu", "flow"),
-            Edge("menu", "switchboard", "flow"),
-            Edge("switchboard", "ui", "flow"),
-            Edge("switchboard", "slots", "flow"),
-        ],
-        pairs=[Pair("ui", "slots", "same basename")],
-        legend=[("", "a widget's objectName calls the Slots method of the same name")],
-        desc=(
-            "How tentacle starts: Tcl.launch resolves the host's adapter and defers to "
-            "Tcl.build, which makes one uitk MarkingMenu with that adapter as its host; "
-            "the menu's Switchboard pairs a ui/<name>.ui file with the slots/<name>.py "
-            "Slots class of the same basename, and a widget's objectName calls the Slots "
-            "method of the same name."
-        ),
-    )
-
-
 def _one_api() -> Diagram:
     """Every caller reaches the same library call, told through the Scene Exporter."""
     call = "perform_export(export_dir, tasks)"
@@ -293,10 +264,72 @@ def _one_api() -> Diagram:
     )
 
 
+def _data_flow() -> Diagram:
+    """Many tools write one scene's data; one file carries it to any reader."""
+    return Diagram(
+        key="data-flow",
+        title="A scene's data, from any tool to any reader",
+        nodes=[
+            Node("shots", "Shots and cues", "takes, sound", "film",
+                 blurb="Shot Sequencer, or a build sheet by the Shot Manifest; Audio Clips."),
+            Node("light", "Light and effects", "baked, cast, keyed", "sun",
+                 blurb="Lightmap Baker, Shadow Rig; Render Effects for fades and glow."),
+            Node("rigs", "Rigs and LODs", "joints, levels", "joint",
+                 blurb="Articulated Rig: joints a hand can grab, within limits. LOD groups."),
+            Node("scene", "The scene's data", "Maya or Blender", "cube",
+                 blurb="Each tool keeps its records in the scene, the same in either host."),
+            Node("decl", "Declared once", "pythontk", "code",
+                 blurb="Every record's shape: Unity's C#, the viewer's JS, the format guide."),
+            Node("file", "One file", "FBX · GLB · USDZ", "file",
+                 blurb="The format's own standard, records on one node, media inside, a note."),
+            Node("stock", "Any importer", "the format alone", "plug",
+                 blurb="Builds the scene from its standard form alone, no tool of ours needed."),
+            Node("unity", "Unity", "unitytk", "cube",
+                 blurb="Records onto any importer's model; one clock plays cues and effects."),
+            Node("web", "WebXR viewer", "browser or headset", "window",
+                 blurb="Plays a GLB's takes, sounds and effects, lit as approved."),
+        ],
+        edges=[
+            Edge("shots", "scene", "flow"),
+            Edge("light", "scene", "flow"),
+            Edge("rigs", "scene", "flow"),
+            Edge("scene", "file", "flow"),
+            Edge("file", "stock", "flow"),
+            Edge("file", "unity", "flow"),
+            Edge("file", "web", "flow"),
+        ],
+        pairs=[Pair("decl", "file", "its records")],
+        card_w=272,
+        steps=[
+            Step("Each tool keeps its data in the scene, in Maya or Blender alike. A build sheet "
+                 "is one way in, through the Shot Manifest.",
+                 (Message("shots", "scene", "takes, cues"),
+                  Message("light", "scene", "lightmaps, curves"),
+                  Message("rigs", "scene", "joints, LODs"))),
+            Step("One Scene Exporter, the same task set in both hosts, writes each fact in the "
+                 "format's own standard: glTF materials, UsdLux lights, LOD groups, takes.",
+                 (Message("scene", "file", "Scene Exporter"),)),
+            Step("What no standard states rides as records on one node, the same JSON in FBX, "
+                 "GLB and USD, with the textures and sounds inside and a note at its head.",
+                 (Message("scene", "file", "data_export"),)),
+            Step("Any importer builds the scene from the format alone: the records are "
+                 "optional, and nothing sits beside the file.",
+                 (Message("file", "stock", "the format alone"),)),
+            Step("Unity and the WebXR viewer read the records, whatever importer made the "
+                 "model, and play cues and effects on the take's own clock. Neither imports "
+                 "the tools that wrote them: the file is what crosses.",
+                 (Message("file", "unity", "records"), Message("file", "web", "records"))),
+            Step("Another engine needs only the format guide, generated from the same "
+                 "declaration: a reader written from it alone reads every sample in the tests.",
+                 ()),
+        ],
+    )
+
+
 #: The hand-specified diagrams: flows no manifest declares.
 FLOWS: Dict[str, Callable[[], Diagram]] = {
-    "tentacle-launch": _tentacle_launch,
     "one-api": _one_api,
+    "data-flow": _data_flow,
 }
 
 
@@ -560,7 +593,8 @@ class Layout:
 
 def _ranks(diagram: Diagram) -> Dict[str, int]:
     """Each node's rank: one past its highest parent (an opened product sets no
-    rank); the diagram's ``top`` nodes all take the highest."""
+    rank); the diagram's ``top`` nodes all take the highest, and a node that no
+    edge names takes the row of the node it is paired with."""
     order = {n.id: i for i, n in enumerate(diagram.nodes)}
     parents: Dict[str, List[str]] = {n.id: [] for n in diagram.nodes}
     for edge in diagram.edges:
@@ -585,6 +619,11 @@ def _ranks(diagram: Diagram) -> Dict[str, int]:
     peak = max(rank.values())
     for node in diagram.top:
         rank[node] = peak
+    linked = {e.src for e in diagram.edges} | {e.dst for e in diagram.edges}
+    for pair in diagram.pairs:
+        for node, partner in ((pair.a, pair.b), (pair.b, pair.a)):
+            if node not in linked and partner in linked:
+                rank[node] = rank[partner]
     for edge in diagram.edges:
         if edge.kind != "opens" and rank[edge.src] >= rank[edge.dst]:
             raise DiagramError(f"{diagram.key}: {edge.src} -> {edge.dst} runs against the ranks")
@@ -845,6 +884,14 @@ ICONS = {
     "bot": '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4.5"/><circle cx="12" cy="3.5" r="1.2"/>'
            '<path d="M9.5 13v2m5-2v2"/>',
     "plug": '<path d="M9 3v5m6-5v5"/><path d="M6 8h12v3.5a6 6 0 0 1-12 0z"/><path d="M12 17.5V21"/>',
+    "file": '<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/>'
+            '<path d="M14 3v5h5M8.5 13h7m-7 3.5h5"/>',
+    "film": '<rect x="3" y="5" width="18" height="14" rx="2"/>'
+            '<path d="M7 5v14M17 5v14M3 9.5h4M3 14.5h4M17 9.5h4M17 14.5h4"/>',
+    "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5'
+           'M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
+    "joint": '<circle cx="6" cy="18" r="2"/><circle cx="12" cy="10" r="2"/><circle cx="18.5" cy="5.5" r="2"/>'
+             '<path d="M7.2 16.4l3.6-4.8M13.6 8.8l3.3-2.1"/>',
 }
 #: The corner mark of a card that links (tiled diagrams only).
 LINK_MARK = '<path d="M5 11 11 5M6.5 5H11v4.5"/>'

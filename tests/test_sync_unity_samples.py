@@ -647,6 +647,14 @@ class TestTheCommittedArticulatedRigSample(unittest.TestCase):
         self.assertLess(self.fbx.stat().st_size, 400_000, "a sample stays small")
         self.assertTrue(self.fbx.with_name("ArticulatedRig.fbx.meta").is_file(), "every file ships its meta")
 
+    def test_it_states_the_plan_in_its_record_alone(self):
+        """A delivery leaves the rig's plan stamp out: the ``articulation`` record
+        states it (``ptk.ArticulationPlan.DATA_ATTR``). Fixed: 2026-12-09"""
+        import pythontk as ptk
+
+        stamp = ptk.ArticulationPlan.DATA_ATTR
+        self.assertEqual([p for p in self.described["user_properties"] if p.endswith(f":{stamp}")], [])
+
     def test_its_one_take_is_the_shot_keying_each_channel_on_its_joint(self):
         ((shot, first, last),) = self.recipe.SHOTS
         self.assertEqual(self.described["takes"], [{"take": shot, "start": round(first / 24, 4), "end": last / 24}])

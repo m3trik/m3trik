@@ -31,8 +31,8 @@ One entry per ask, plan or question that outlives the turn it came in:
 - **States.**
   - `answer`: waits on the user's definitive answer.
   - `build`: agreed, and not built or built in part.
-  - `check`: built, but not yet seen working where it matters (a GUI never looked at, a live pass, a
-    step only the user can take).
+  - `check`: built, but not yet seen working where it matters: a GUI pass or a live pass the
+    tooling still owes, in an instance of its own, or a step only the user can take.
 - **One home per fact.** A plan's content stays in its design file or artifact, and a code finding
   stays in `.claude/BACKLOG.md`. The entry holds the commitment, its items' states and the open
   questions, and points to those homes, never restating them.
@@ -94,7 +94,7 @@ the context there: the design file and section, the backlog entry.
 - *(no argument)*: list the open entries by state, oldest first.
   - `answer`: offer the questions in option dialogs, three or four at a time, recommended option first.
   - `build`: the next item.
-  - `check`: what to look at, and where.
+  - `check`: the pass still owed, and where.
 - `audit`: for each design file in `.claude/` and each published design artifact, read its plan.
   Measure each item against the code. Every item not built, or not verified, becomes an item in a
   `build` or `check` entry, with what was measured.

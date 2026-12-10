@@ -320,6 +320,9 @@ def describe_fbx(path: Path, records=()) -> dict:
       interpolation]``, times and values to four places;
     - ``nodes``: every model's path from the root (``Box``, ``data_export``),
       sorted;
+    - ``user_properties``: each user property a model other than the carrier
+      holds, by ``<node path>:<name>``, sorted -- names alone: a host's stamp
+      holds ids it draws anew each build;
     - ``meshes``: per mesh, its vertex and polygon-vertex counts;
     - ``media``: per embedded file, by its file name, a digest of what it
       holds (:func:`_digest`: an image's texels, another file's bytes);
@@ -420,6 +423,11 @@ def describe_fbx(path: Path, records=()) -> dict:
         "takes": takes,
         "animation": animation,
         "nodes": sorted(path_of(uid) for uid in parent),
+        "user_properties": sorted(
+            f"{owner}:{name}"
+            for owner, name, _ in fbx.user_property_items("Model", paths=True)
+            if not ptk.SceneStoreBase.is_carrier(owner)
+        ),
         "meshes": meshes,
         "media": dict(sorted(media.items())),
         "sounds": sorted(fbx.object_name(record) for record in fbx.iter_objects() if record["name"] == "Audio"),

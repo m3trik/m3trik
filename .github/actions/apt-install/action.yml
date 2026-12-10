@@ -6,7 +6,9 @@
 # and apt spends minutes timing out on each lookup first. So, before apt runs:
 # fetch only what the image lacks (often nothing), and pin each apt host the
 # runner cannot resolve from a public resolver (Cloudflare over HTTPS, then
-# Quad9) for this job alone. apt then never waits on a failing lookup.
+# Quad9) for this job alone. apt then never waits on a failing lookup. A runner
+# whose list of Ubuntu's own archives came up empty (actions/runner-images#15501)
+# is given it back, or apt would find none of Ubuntu's packages.
 name: apt-install
 description: Install Ubuntu packages, fetching only the missing ones and surviving a runner DNS outage.
 inputs:
@@ -32,6 +34,19 @@ runs:
         fi
         echo "Installing: ${missing[*]}"
 
+        # "ubuntu.com" never matches packages.microsoft.com/ubuntu, the source such a runner still has.
+        if ! grep -rqsE '^[[:space:]]*(deb |URIs:).*(ubuntu\.com|mirror\+file:)' /etc/apt/sources.list /etc/apt/sources.list.d; then
+          codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+          sudo tee /etc/apt/sources.list.d/ubuntu.sources >/dev/null <<SOURCES
+        Types: deb
+        URIs: http://archive.ubuntu.com/ubuntu
+        Suites: $codename $codename-updates $codename-security
+        Components: main universe restricted multiverse
+        Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+        SOURCES
+          echo "::warning::The runner lists none of Ubuntu's archives (actions/runner-images#15501); listed archive.ubuntu.com"
+        fi
+
         resolves() {  # three tries: a flaky resolver fails some, not all
           for _ in 1 2 3; do timeout 5 getent hosts "$1" >/dev/null || return 1; done
         }
@@ -45,7 +60,7 @@ runs:
           echo "$ip"
         }
         hosts=$(grep -rhv '^[[:space:]]*#' /etc/apt/sources.list /etc/apt/sources.list.d /etc/apt/apt-mirrors.txt 2>/dev/null |
-          grep -oE 'https?://[^/[:space:]]+' | sed -E 's#^https?://##' | sort -u)
+          grep -oE 'https?://[^/[:space:]]+' | sed -E 's#^https?://##' | sort -u || true)
         for h in $hosts; do
           resolves "$h" && continue
           ip=$(public_ip "$h")

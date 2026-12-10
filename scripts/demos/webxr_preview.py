@@ -1,5 +1,5 @@
 # coding=utf-8
-"""The WebXR Preview demo, one GIF for its guide (``extapps/docs/webxr_preview.md``): the panel opened from Maya as
+"""The WebXR Preview demo, one GIF for its guide (``extapps/docs/tools/webxr_preview.md``): the panel opened from Maya as
 tentacle opens it, the example's room (flat look, its lightmaps baked off camera) pushed to the live page, orbited,
 then changed in Maya and pushed again, the open page swapping to the new version.
 

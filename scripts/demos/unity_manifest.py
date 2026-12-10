@@ -4,7 +4,7 @@
 Runs in Unity (``HOST``): ``record_demos.py unity_manifest`` first has Maya build and export the example's delivery
 (``demos/example_delivery.py``) and holds the sheet to the strict check against it; ``demos/unity_host.py`` then
 stages both into a project of the run's own and runs ``DRIVER`` in a windowed editor nobody sees. The segments
-(``UnityManifestDemo.cs``) follow ``unitytk/docs/manifest.md`` and ``tasks.md``: Assess, Build, a person's
+(``UnityManifestDemo.cs``) follow ``unitytk/docs/tools/manifest.md`` and ``reference/tasks.md``: Assess, Build, a person's
 adjustments, a changed sheet, the task played.
 """
 import json

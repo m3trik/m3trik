@@ -1,7 +1,7 @@
 <#
 Invoke-RunnerRelease.ps1 -- release the cascade from the release runner, gates intact.
 
-What the private release repo's Release workflow runs (docs/RELEASE_RUNNER.md) on the
+What the private release repo's Release workflow runs (docs/runbooks/release_runner.md) on the
 self-hosted runner Install-ReleaseRunner.ps1 sets up on the machine that has Maya and
 Blender. It never touches a person's working trees: it runs in a DEDICATED workspace
 (-Root, marked by the installer's .release-runner file) that it resets to origin/dev

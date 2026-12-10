@@ -1,38 +1,27 @@
-"""Docs sweep: per-package DOCMAP ledgers + workspace-wide link/orphan checks.
+"""Docs sweep: every repo's markdown wired, in its kind's home and under its kind's cap.
 
-Two modes, one script. Deterministic, stdlib-only, CI-friendly: FAIL exits 1,
-WARN is advisory. Companion to ``check_doc_line_refs.py`` (which owns
-``.py#L<line>`` drift).
-
-Mode 1 — package (``--root <pkg>``)
------------------------------------
-Validates a package's hand-written docs against its ``docs/DOCMAP.md`` ledger
-(the docs SSoT — currently uitk). Checks: ledger↔disk sync, link + ``#anchor``
-integrity (GitHub slug rules), ``**Nav**:`` presence, ``DOC-TODO`` census vs.
-ledger status, cross-file ``sync:`` block identity, and module→doc coverage
-triage over the package's public modules (``pythontk.ApiSurface.read``, from
-the pythontk sibling; longest-prefix rules; an UNTRIAGED module fails —
-fix-or-ledger).
-Ledger/coverage table formats are documented in uitk/docs/MAINTAINING.md.
-
-Mode 2 — workspace (``--workspace <dir>``)
-------------------------------------------
-Sweeps every child git repo (plus root-level ``*.md``) with the universal
-contract that keeps the monorepo's markdown wired without per-repo ceremony:
+Deterministic, stdlib-only, CI-friendly: FAIL exits 1, WARN is advisory.
+Companion to ``check_doc_line_refs.py`` (which owns ``.py#L<line>`` drift).
+Sweeps every child git repo (plus root-level ``*.md``):
 
 links     relative links + ``#anchor`` fragments in hand-written files resolve
           (http(s)/mailto and cross-repo links that escape the workspace are
           skipped; targets may be files or directories).
-orphans   every hand-written ``.md`` has ≥1 inbound link from somewhere in the
+orphans   every hand-written ``.md`` has >=1 inbound link from somewhere in the
           workspace (relative, or an absolute GitHub link to the file in its
           workspace repo), unless self-describing: any ``README.md`` / ``AGENTS.md`` / ``CLAUDE.md``
-          / ``CHANGELOG.md`` / ``DOCMAP.md``, anything under ``.github/``, and
-          license files. An unreachable doc is invisible doc-rot → FAIL
-          (wire it into a hub, or archive/remove it).
+          / ``CHANGELOG.md``, anything under ``.github/``, and license files.
+          An unreachable doc is invisible doc-rot -> FAIL.
+home      each doc sits in a home of its kind: DOCS_STANDARD section 1's
+          kinds table, read from the standard (:func:`kinds`) -> FAIL.
+cap       a doc of a kind with a cap (the table's Cap column) shows no more
+          words than it (:func:`words_shown`) -> FAIL.
+skeleton  a doc's ``##`` sections follow its kind's skeleton, in order, any
+          left out; a front page by the kind its unit's role names
+          (:func:`front_roles`) -> FAIL.
 tracked   a file that other docs link to but git doesn't track renders 404 on
-          GitHub → WARN.
-empty     near-empty (<20 B) hand-written files → WARN.
-docmaps   any repo shipping ``docs/DOCMAP.md`` also gets the full Mode-1 suite.
+          GitHub -> WARN.
+empty     near-empty (<20 B) hand-written files -> WARN.
 
 ``--skip-unversioned`` (CI only) records a MISSING link target that lies
 outside every child git repo -- the unversioned workspace root (its
@@ -45,14 +34,13 @@ exist there and are checked.
 
 Exemptions (constants below): vendored trees (``comfyui/app``,
 ``www/www/assets``), any ``archive``/``.archive`` directory (parked-by-design,
-often deliberately untracked), and generated files (``API_*``, ``PARITY_*``,
-``workspace_repo_inventory.md``, server's generated ``docs/README.md``) —
+often deliberately untracked), and generated files (``PARITY_*``,
+``workspace_repo_inventory.md``, server's generated ``docs/README.md``) --
 generated files still *provide* inbound links but are never linted; fix their
 generators, not the output.
 
 Usage::
 
-    python check_docs.py --root uitk            # one package's DOCMAP suite
     python check_docs.py --workspace .          # whole-monorepo sweep
     python check_docs.py --workspace . --skip-unversioned   # CI: no root checkout
 
@@ -72,22 +60,6 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 # ---------------------------------------------------------------- constants
 
-VALID_ROLES = {"landing", "guide", "reference", "meta"}
-VALID_STATUSES = {"current", "needs-verify", "stub"}
-DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-
-LEDGER_ROW_RE = re.compile(
-    r"^\|\s*\[(?P<name>[^\]]+)\]\((?P<path>[^)]+)\)\s*"
-    r"\|\s*(?P<role>[^|]+?)\s*"
-    r"\|\s*(?P<status>[^|]+?)\s*"
-    r"\|\s*(?P<verified>[^|]+?)\s*"
-    r"\|\s*(?P<sources>[^|]*?)\s*\|\s*$"
-)
-COVERAGE_ROW_RE = re.compile(
-    r"^\|\s*`(?P<prefix>[^`]+)`\s*"
-    r"\|\s*(?:\[(?P<docname>[^\]]+)\]\((?P<docpath>[^)]+)\)|(?P<optout>—|-))\s*"
-    r"\|\s*(?P<note>[^|]*?)\s*\|\s*$"
-)
 # text alternation admits one nested image, so badge links [![alt](img)](target)
 # resolve to the OUTER target instead of being skipped entirely.
 LINK_RE = re.compile(
@@ -97,14 +69,7 @@ LINK_RE = re.compile(
 MD_TARGET_RE = re.compile(r"\]\((?P<target>[^)#\s]+\.md)(?:#[^)\s]*)?\)")
 GITHUB_FILE_RE = re.compile(r"^https://github\.com/[^/]+/(?P<repo>[^/]+)/(?:blob|tree)/[^/]+/(?P<path>.+)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(?P<text>.+?)\s*$")
-DOC_TODO_RE = re.compile(r"<!--\s*DOC-TODO", re.IGNORECASE)
-SYNC_BLOCK_RE = re.compile(
-    r"<!--\s*sync:(?P<name>[\w-]+)\s*-->(?P<body>.*?)<!--\s*/sync:(?P=name)\s*-->",
-    re.DOTALL,
-)
-NAV_RE = re.compile(r"^\*\*Nav\*\*:")
 FENCE_RE = re.compile(r"^(```|~~~)")
-NAV_SEARCH_LINES = 12
 
 # Workspace-mode config. Directory names pruned during the walk (an `archive`
 # dir is parked-by-design; vendored/venv trees are not ours to lint):
@@ -125,32 +90,44 @@ WS_GENERATED_NAMES = {
 # rot by design and are never retro-edited, so they are exempt from link checks
 # (they still count for orphan exemption via WS_ORPHAN_EXEMPT_NAMES).
 WS_LINKCHECK_EXEMPT_NAMES = {"changelog.md"}
+# The service pages server's daily run writes (.github/workflows/daily-tests.yml); the rest of that folder is by hand.
+SERVER_SERVICE_PAGES = ("caddy", "comfyui", "freshrss", "gluetun", "jellyfin", "nextcloud", "qbittorrent", "vaultwarden")
 # repo name -> repo-relative posix paths of generated files with generic names
 WS_GENERATED_PATHS: Dict[str, Set[str]] = {
-    "server": {"docs/README.md"},  # emitted by run-tests.ps1 -UpdateReadme
+    "server": {"docs/README.md"}  # emitted by run-tests.ps1 -UpdateReadme
+    | {f"docs/reference/services/{s}.md" for s in SERVER_SERVICE_PAGES},
 }
-WS_ORPHAN_EXEMPT_NAMES = {"readme.md", "agents.md", "claude.md", "changelog.md", "docmap.md"}
+WS_ORPHAN_EXEMPT_NAMES = {"readme.md", "agents.md", "claude.md", "changelog.md"}
+# The kinds table: DOCS_STANDARD section 1, the one declaration of each kind's home and cap.
+STANDARD = Path(__file__).resolve().parents[1] / "docs" / "design" / "DOCS_STANDARD.md"
+KIND_COLUMNS = ("kind", "family", "home", "reader", "cap")
+#: A badge or a picture, linked or not.
+BADGE_RE = re.compile(r"\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)|!\[[^\]]*\]\([^)]*\)")
+DIAGRAM_BLOCK_RE = re.compile(r"<!--\s*diagram:([\w/-]+)\s*-->.*?<!--\s*/diagram:\1\s*-->", re.S)
+
+
+#: A front page's kind by its unit's role (``workspace.json``): a product (``role: product``), a unit that publishes
+#: nothing (``release: none``), or a library; the word each role's kind names in its Home cell.
+FRONT_ROLES = ("product", "unpublished", "library")
+
+
+#: A skeleton's line for a section: its heading, then two spaces or more before the note on what belongs there.
+SKELETON_HEADING_RE = re.compile(r"^## (.+?)(?:\s{2,}.*)?$")
+#: The paragraph that introduces a kind's skeleton: its name in bold, then its home in brackets.
+SKELETON_LEAD_RE = re.compile(r"^\*\*([^*]+)\*\* \(")
 
 
 @dataclass
-class LedgerRow:
+class Kind:
+    """One row of the kinds table: its home's patterns, its cap, and its skeleton's section headings."""
+
     name: str
-    path: Path  # resolved absolute path
-    rel: str  # as written in the ledger
-    role: str
-    status: str
-    verified: str
-    sources: str
-    line_no: int
-
-
-@dataclass
-class CoverageRule:
-    prefix: str
-    doc_rel: Optional[str]  # None = explicit opt-out
-    note: str
-    line_no: int
-    hits: int = 0
+    patterns: Tuple[str, ...]  # the Home cell's code spans
+    front: bool  # its home is "the repo's front page"
+    cap: Optional[int]  # words shown, or None
+    family: str = ""  # the Family cell: "guide (§4)"
+    headings: Tuple[str, ...] = ()  # its skeleton's ``##`` headings; ``<...>`` stands for any, as many as there are
+    role: Optional[str] = None  # a front page's: the unit role it is the page of (FRONT_ROLES)
 
 
 @dataclass
@@ -249,9 +226,8 @@ def check_links(
 ) -> None:
     """Verify relative links + anchors in each (label, path) entry.
 
-    ``boundary`` is the root links may not escape (package repo in DOCMAP
-    mode, the whole workspace in workspace mode); links resolving outside it
-    are someone else's jurisdiction and skipped.
+    ``boundary`` is the root links may not escape (the workspace); links
+    resolving outside it are someone else's jurisdiction and skipped.
 
     ``versioned`` (``--skip-unversioned``) names the repos this checkout has:
     a MISSING target inside the boundary but outside all of them is recorded as
@@ -297,201 +273,199 @@ def check_links(
                         report.fail("links", f"{label}:{line_no} → {target} (anchor '#{fragment}' not found)")
 
 
-# ------------------------------------------------------------- DOCMAP mode
+# ----------------------------------------------------------------- the kinds
 
-def parse_docmap(docmap: Path, docs_dir: Path, report: Report) -> Tuple[List[LedgerRow], List[CoverageRule]]:
-    rows: List[LedgerRow] = []
-    rules: List[CoverageRule] = []
-    section = None
-    for line_no, line in enumerate(docmap.read_text(encoding="utf-8").splitlines(), 1):
-        if line.startswith("## "):
-            title = line[3:].strip().lower()
-            if title.startswith("ledger"):
-                section = "ledger"
-            elif title.startswith("coverage"):
-                section = "coverage"
-            else:
-                section = None
+def skeletons(text: str) -> Dict[str, Tuple[str, ...]]:
+    """Each kind's skeleton headings in *text*: the first fenced block after a paragraph led by the kind's bold name."""
+    found: Dict[str, List[str]] = {}
+    lead: Optional[str] = None
+    fenced = False
+    for line in text.splitlines():
+        if line.startswith("```"):
+            if fenced:
+                lead = None  # one skeleton a kind
+            elif lead:
+                found[lead] = []
+            fenced = not fenced
+        elif fenced:
+            match = SKELETON_HEADING_RE.match(line)
+            if lead and match:
+                found[lead].append(match.group(1).strip())
+        elif line.startswith("## "):
+            lead = None
+        elif SKELETON_LEAD_RE.match(line):
+            lead = SKELETON_LEAD_RE.match(line).group(1)
+    return {name: tuple(headings) for name, headings in found.items()}
+
+
+def off_skeleton(headings: Iterable[str], skeleton: Tuple[str, ...]) -> Optional[str]:
+    """The first of *headings* out of *skeleton*'s order, or None. A skeleton's heading may be left out, and one in
+    ``<...>`` stands for any heading the skeleton does not name, as many as there are: a named heading stands only in
+    its own place."""
+    named = {s.lower() for s in skeleton if not s.startswith("<")}
+    at = 0
+    for heading in headings:
+        rest = skeleton[at:]
+        step = next((i for i, s in enumerate(rest) if s.lower() == heading.lower()), None)
+        if step is None and heading.lower() not in named:
+            step = next((i for i, s in enumerate(rest) if s.startswith("<")), None)
+        if step is None:
+            return heading
+        at += step
+    return None
+
+
+def section_headings(text: str) -> List[str]:
+    """*text*'s ``##`` headings, outside fenced code."""
+    found, fenced = [], False
+    for line in text.splitlines():
+        if line.startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced and line.startswith("## "):
+            found.append(line[3:].strip().rstrip("#").strip())
+    return found
+
+
+def kinds(standard: Path = STANDARD) -> List[Kind]:
+    """The kinds table of *standard* (the first table whose columns are Kind, Family, Home, Reader and Cap), each
+    kind with its skeleton's headings."""
+    rows: List[Kind] = []
+    columns = None
+    text = standard.read_text(encoding="utf-8")
+    skeleton = skeletons(text)
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            if columns:
+                break
             continue
-        if section == "ledger":
-            m = LEDGER_ROW_RE.match(line)
-            if m:
-                role = m.group("role").strip()
-                status = m.group("status").strip()
-                verified = m.group("verified").strip()
-                rel = m.group("path").strip()
-                rows.append(
-                    LedgerRow(
-                        name=m.group("name").strip(),
-                        path=(docs_dir / rel).resolve(),
-                        rel=rel,
-                        role=role,
-                        status=status,
-                        verified=verified,
-                        sources=m.group("sources").strip(),
-                        line_no=line_no,
-                    )
-                )
-                if role not in VALID_ROLES:
-                    report.fail("ledger-sync", f"DOCMAP.md:{line_no} invalid role '{role}' (valid: {sorted(VALID_ROLES)})")
-                if status not in VALID_STATUSES:
-                    report.fail("ledger-sync", f"DOCMAP.md:{line_no} invalid status '{status}' (valid: {sorted(VALID_STATUSES)})")
-                if status == "current" and not DATE_RE.match(verified):
-                    report.fail("ledger-sync", f"DOCMAP.md:{line_no} status 'current' requires a YYYY-MM-DD Verified date, got '{verified}'")
-                if verified not in ("—", "-") and not DATE_RE.match(verified):
-                    report.fail("ledger-sync", f"DOCMAP.md:{line_no} Verified must be YYYY-MM-DD or —, got '{verified}'")
-        elif section == "coverage":
-            m = COVERAGE_ROW_RE.match(line)
-            if m:
-                rules.append(
-                    CoverageRule(
-                        prefix=m.group("prefix").strip(),
-                        doc_rel=None if m.group("optout") else m.group("docpath").strip(),
-                        note=m.group("note").strip(),
-                        line_no=line_no,
-                    )
-                )
-    return rows, rules
-
-
-def check_ledger_sync(rows: List[LedgerRow], docs_dir: Path, report: Report) -> None:
-    ledgered = {r.path for r in rows}
-    for row in rows:
-        if not row.path.exists():
-            report.fail("ledger-sync", f"ledger row '{row.rel}' (DOCMAP.md:{row.line_no}) — file not found")
-    for md in sorted(docs_dir.glob("*.md")):
-        if md.name.startswith("API_"):
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if columns is None:
+            if tuple(c.lower() for c in cells) == KIND_COLUMNS:
+                columns = cells
             continue
-        if md.resolve() not in ledgered:
-            report.fail("ledger-sync", f"docs/{md.name} exists on disk but has no ledger row in DOCMAP.md")
-
-
-def check_nav(rows: List[LedgerRow], report: Report) -> None:
-    for row in rows:
-        if row.role == "landing" or not row.path.exists():
+        if set("".join(cells)) <= set(":- "):
             continue
-        head = row.path.read_text(encoding="utf-8", errors="replace").splitlines()[:NAV_SEARCH_LINES]
-        if not any(NAV_RE.match(line) for line in head):
-            report.fail("nav", f"{row.rel} — no '**Nav**:' line in the first {NAV_SEARCH_LINES} lines")
-
-
-def check_todos(rows: List[LedgerRow], report: Report) -> Dict[str, int]:
-    census: Dict[str, int] = {}
-    for row in rows:
-        if not row.path.exists():
-            continue
-        # Markers inside fenced code blocks are documentation examples, not tasks.
-        text = strip_fenced_blocks(row.path.read_text(encoding="utf-8", errors="replace"))
-        n = len(DOC_TODO_RE.findall(text))
-        census[row.rel] = n
-        if row.status == "current" and n:
-            report.fail("todos", f"{row.rel} is status 'current' but contains {n} DOC-TODO marker(s)")
-        if row.status == "stub" and not n:
-            report.warn("todos", f"{row.rel} is status 'stub' but has no DOC-TODO markers — promote it in the ledger?")
-    return census
-
-
-def check_sync_blocks(rows: List[LedgerRow], report: Report) -> None:
-    blocks: Dict[str, List[Tuple[str, str]]] = {}
-    for row in rows:
-        if not row.path.exists():
-            continue
-        text = row.path.read_text(encoding="utf-8", errors="replace")
-        # A marker whose opening tag sits inside a fenced code block is a
-        # documentation example, not a real sync block.
-        fenced = fenced_line_mask(text)
-        for m in SYNC_BLOCK_RE.finditer(text):
-            start_line = text[: m.start()].count("\n")
-            if start_line < len(fenced) and fenced[start_line]:
-                continue
-            body = "\n".join(line.rstrip() for line in m.group("body").strip("\n").splitlines())
-            blocks.setdefault(m.group("name"), []).append((row.rel, body))
-    for name, entries in blocks.items():
-        bodies = {body for _, body in entries}
-        if len(bodies) > 1:
-            files = ", ".join(rel for rel, _ in entries)
-            report.fail("sync", f"sync block '{name}' differs across: {files}")
-
-
-def public_modules(repo_root: Path) -> Optional[List[str]]:
-    """The package's public module paths (``relpath``, as ``api.search`` names
-    them), read from ``<repo_root>/<name>/`` with the workspace's pythontk;
-    None when there is no such source or no pythontk to read it."""
-    repo_root = repo_root.resolve()
-    source = repo_root / repo_root.name
-    if not source.is_dir():
-        return None
-    sibling = str(repo_root.parent / "pythontk")
-    if sibling not in sys.path:
-        sys.path.insert(0, sibling)
-    try:
-        from pythontk import ApiSurface
-    except ImportError:
-        return None
-    return [m.relpath for m in ApiSurface.read(source).modules]
-
-
-def check_coverage(rules: List[CoverageRule], rows: List[LedgerRow], repo_root: Path, report: Report) -> None:
-    modules = public_modules(repo_root)
-    if modules is None:
-        report.warn("coverage", f"no {repo_root.name}/ source or no pythontk sibling to read it — coverage check skipped")
-        return
-    ledgered_rels = {r.rel for r in rows}
-    for rule in rules:
-        if rule.doc_rel and rule.doc_rel not in ledgered_rels:
-            report.fail("coverage", f"rule `{rule.prefix}` (DOCMAP.md:{rule.line_no}) maps to '{rule.doc_rel}', which has no ledger row")
-    for module in modules:
-        best: Optional[CoverageRule] = None
-        for rule in rules:
-            matched = (
-                module.startswith(rule.prefix) if rule.prefix.endswith("/") else module == rule.prefix
-            )
-            if matched and (best is None or len(rule.prefix) > len(best.prefix)):
-                best = rule
-        if best is None:
-            report.fail("coverage", f"UNTRIAGED module `{module}` — add a Coverage rule in DOCMAP.md (map it to a doc, or opt out with — and a reason)")
-        else:
-            best.hits += 1
-    for rule in rules:
-        if rule.hits == 0:
-            report.warn("coverage", f"rule `{rule.prefix}` (DOCMAP.md:{rule.line_no}) matches no public module — stale?")
-
-
-def run_docmap_suite(
-    repo_root: Path, report: Report, label_prefix: str = "", links: bool = True
-) -> Optional[str]:
-    """Run the full per-package DOCMAP checks. Returns a summary line, or None
-    if the repo has no docs/DOCMAP.md (not an error in workspace mode).
-    Pass ``links=False`` when the caller already link-checked these files
-    (workspace mode does, against the wider workspace boundary)."""
-    docs_dir = repo_root / "docs"
-    docmap = docs_dir / "DOCMAP.md"
-    if not docmap.exists():
-        return None
-
-    sub = Report()
-    rows, rules = parse_docmap(docmap, docs_dir, sub)
+        name, family, home, _, cap = (cells + [""] * 5)[:5]
+        digits = re.sub(r"[^\d]", "", cap)
+        patterns = tuple(re.findall(r"`([^`]+)`", home))
+        front = "front page" in home
+        role = next((r for r in FRONT_ROLES if front and r in home.lower()), None)
+        rows.append(Kind(name, patterns, front, int(digits) if digits else None, family, skeleton.get(name, ()), role))
     if not rows:
-        sub.fail("ledger-sync", "no ledger rows parsed — check the '## Ledger' table format")
+        columns_named = ", ".join(c.capitalize() for c in KIND_COLUMNS)
+        raise ValueError(f"{standard.name} has no table with the columns {columns_named}")
+    return rows
+
+
+def home_pattern(span: str, repos: Set[str]) -> Tuple[str, "re.Pattern[str]", int]:
+    """``(scope, regex, literal length)`` for one code span of a Home cell (DOCS_STANDARD section 1).
+
+    ``scope`` says what the regex matches: ``name`` (a file name in any folder), ``repo`` (a repo-relative path)
+    or ``workspace`` (a path that starts with a repo's name). ``<NAME>`` is one name in capitals, ``<name>``
+    any one name, ``*`` any characters within a name, ``**`` any depth, a trailing ``/`` anything below.
+    """
+    if "/" not in span:
+        scope = "name"
     else:
-        check_ledger_sync(rows, docs_dir, sub)
-        if links:
-            check_links(((r.rel, r.path) for r in rows), repo_root.resolve(), sub)
-        check_nav(rows, sub)
-        census = check_todos(rows, sub)
-        check_sync_blocks(rows, sub)
-        check_coverage(rules, rows, repo_root, sub)
+        scope = "workspace" if span.split("/", 1)[0] in repos else "repo"
+    out, i = [], 0
+    while i < len(span):
+        if span.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif span.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif span[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif span[i] == "<" and ">" in span[i:]:
+            j = span.index(">", i)
+            out.append("[A-Z0-9_]+" if span[i + 1:j].isupper() else "[^/]+")
+            i = j + 1
+        else:
+            out.append(re.escape(span[i]))
+            i += 1
+    if span.endswith("/"):
+        out.append(".*")
+    literal = len(re.sub(r"<[^>]*>|\*", "", span))
+    return scope, re.compile("".join(out) + r"\Z"), literal
 
-    report.fails.extend(f"[FAIL] {label_prefix}{m[len('[FAIL] '):]}" for m in sub.fails)
-    report.warns.extend(f"[WARN] {label_prefix}{m[len('[WARN] '):]}" for m in sub.warns)
-    if not rows:
-        return f"{label_prefix}DOCMAP unparseable"
-    by_status = Counter(r.status for r in rows)
-    return (
-        f"{label_prefix}{len(rows)} ledgered doc(s): "
-        + ", ".join(f"{n} {s}" for s, n in sorted(by_status.items()))
-        + f" · {sum(census.values())} open DOC-TODO(s) · {len(rules)} coverage rule(s)"
-    )
+
+def front_pages(repo: Path) -> Set[Path]:
+    """*repo*'s front page: the file its ``pyproject`` names as ``readme``, else ``README.md`` or ``docs/README.md``."""
+    pyproject = repo / "pyproject.toml"
+    if pyproject.is_file():
+        text = pyproject.read_text(encoding="utf-8", errors="replace")
+        match = re.search(r'^\s*readme\s*=\s*(?:"([^"]+)"|\{[^}]*file\s*=\s*"([^"]+)")', text, re.M)
+        if match:
+            return {(repo / (match.group(1) or match.group(2))).resolve()}
+    return {p.resolve() for p in (repo / "README.md", repo / "docs" / "README.md") if p.is_file()}
+
+
+def front_roles(workspace: Path) -> Dict[str, str]:
+    """Each repo's role, which names its front page's kind (:data:`FRONT_ROLES`), read from the units the workspace
+    declares (``m3trik/workspace.json``); a repo it does not declare is a library."""
+    manifest = Path(workspace) / "m3trik" / "workspace.json"
+    if not manifest.is_file():
+        return {}
+    import json
+
+    roles = {}
+    for unit in json.loads(manifest.read_text(encoding="utf-8")).get("units", []):
+        path = unit.get("path", "")
+        if "/" not in path:
+            roles[path] = "product" if unit.get("role") == "product" else (
+                "unpublished" if unit.get("release") == "none" else "library"
+            )
+    return roles
+
+
+def kind_of(
+    label: str, rel: str, path: Path, table: List[Kind], repos: Set[str], fronts: Set[Path], role: str = "library"
+) -> Optional[Kind]:
+    """The kind whose home holds the doc (*label* workspace-relative, *rel* repo-relative): the most specific match.
+
+    A whole workspace path written out (``m3trik/README.md``) beats the repo's front page, which beats a pattern;
+    among patterns, the longest literal part wins. A front page is the kind its repo's *role* names.
+    """
+    best: Tuple[int, Optional[Kind]] = (-1, None)
+    for kind in table:
+        if kind.front and path.resolve() in fronts and best[0] < 1000 and kind.role in (None, role):
+            best = (1000, kind)
+        for span in kind.patterns:
+            scope, rx, literal = home_pattern(span, repos)
+            subject = {"name": path.name, "repo": rel, "workspace": label}[scope]
+            if not rx.match(subject):
+                continue
+            exact = scope == "workspace" and "<" not in span and "*" not in span and not span.endswith("/")
+            score = 2000 + literal if exact else literal
+            if score > best[0]:
+                best = (score, kind)
+    return best[1]
+
+
+def words_shown(text: str) -> int:
+    """The words a reader sees without clicking (DOCS_STANDARD section 1): prose, tables and code count; section
+    headings, badges, diagrams, images, HTML and folded sections do not."""
+    text = re.sub(r"<details>.*?</details>", "", text, flags=re.S)
+    text = DIAGRAM_BLOCK_RE.sub("", text)
+    count, code = 0, False
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("```"):
+            code = not code
+            continue
+        if not code and re.match(r"#{1,6} ", s):
+            continue
+        s = BADGE_RE.sub("", s).strip()
+        if not s or s.startswith("<") or re.match(r"^\|[\s:|-]+\|$", s):
+            continue
+        s = re.sub(r"^#+ |^- ", "", s)
+        s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+        s = s.replace("**", "").replace("`", "").replace("|", " ")
+        count += len(re.findall(r"[\w\"'(\[<.$*-]\S*", s))
+    return count
 
 
 # ---------------------------------------------------------- workspace mode
@@ -686,14 +660,54 @@ def run_workspace(
         except (OSError, UnicodeDecodeError):
             pass
 
-    summaries = [f"{len(catalog)} md file(s) across {len(repos)} repo(s), {len(hand_written)} hand-written"]
-    for repo_name, repo in repos:
-        # links=False: the workspace pass above already checked these files
-        # against the wider workspace boundary.
-        s = run_docmap_suite(repo, report, label_prefix=f"{repo_name}/docs/", links=False)
-        if s:
-            summaries.append(s)
-    return summaries
+    check_kinds(catalog, dict(repos), report)
+    return [f"{len(catalog)} md file(s) across {len(repos)} repo(s), {len(hand_written)} hand-written"]
+
+
+def check_kinds(
+    catalog: Dict[Path, Tuple[str, str, bool]], repos: Dict[str, Path], report: Report, standard: Path = STANDARD
+) -> None:
+    """Each hand-written doc in a home of its kind, under its kind's cap (DOCS_STANDARD section 1), and its sections in
+    its kind's skeleton's order: each a FAIL."""
+    try:
+        table = kinds(standard)
+    except (OSError, ValueError) as error:
+        report.fail("kinds", f"cannot read the kinds table: {error}")
+        return
+    names = set(repos)
+    fronts = {name: front_pages(repo) for name, repo in repos.items()}
+    workspace = next(iter(repos.values())).parent if repos else Path(".")
+    roles = front_roles(workspace)
+    for path, (label, repo_name, gen) in sorted(catalog.items(), key=lambda kv: kv[1][0]):
+        if gen or repo_name not in repos:
+            continue
+        rel = path.relative_to(repos[repo_name].resolve()).as_posix()
+        name = path.name.lower()
+        if ".github" in rel.split("/") or any(word in name for word in ("license", "copying", "notice")):
+            continue
+        kind = kind_of(label, rel, path, table, names, fronts[repo_name], roles.get(repo_name, "library"))
+        if kind is None:
+            report.fail("home", f"{label} is in no kind's home (DOCS_STANDARD section 1)")
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if kind.cap is not None:
+            shown = words_shown(text)
+            if shown > kind.cap:
+                report.fail(
+                    "cap",
+                    f"{label} shows {shown:,} words; a {'front page' if kind.front else kind.name.lower()} shows "
+                    f"{kind.cap:,} at most "
+                    "(DOCS_STANDARD section 1)",
+                )
+        if kind.headings:
+            wrong = off_skeleton(section_headings(text), kind.headings)
+            if wrong is not None:
+                section = re.sub(r"[^\d]", "", kind.family) or "1"
+                report.fail(
+                    "skeleton",
+                    f"{label}: {wrong!r} is off the {kind.name.lower()}'s skeleton: {', '.join(kind.headings)}, in "
+                    f"that order, any left out (DOCS_STANDARD section {section})",
+                )
 
 
 # ----------------------------------------------------------------- entrypoint
@@ -704,8 +718,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Docs sweep (see module docstring).")
-    parser.add_argument("--root", type=Path, default=None, help="Package repo root containing docs/DOCMAP.md.")
-    parser.add_argument("--workspace", type=Path, default=None, help="Monorepo root: sweep every child git repo.")
+    parser.add_argument("--workspace", type=Path, required=True, help="Monorepo root: sweep every child git repo.")
     parser.add_argument(
         "--skip-unversioned",
         action="store_true",
@@ -720,17 +733,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     report = Report()
     summaries: List[str] = []
 
-    if args.workspace:
-        summaries = run_workspace(
-            args.workspace.resolve(), report, skip_unversioned=args.skip_unversioned
-        )
-    else:
-        repo_root = (args.root or Path.cwd()).resolve()
-        s = run_docmap_suite(repo_root, report)
-        if s is None:
-            print(f"[ERROR] {repo_root / 'docs' / 'DOCMAP.md'} not found — nothing to sweep.")
-            return 2
-        summaries = [s]
+    summaries = run_workspace(args.workspace.resolve(), report, skip_unversioned=args.skip_unversioned)
 
     for line in report.fails + report.warns + report.skips:
         print(line)

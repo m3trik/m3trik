@@ -8,7 +8,7 @@ description).  Two things outside pythontk used to restate it by hand and
 drifted within weeks (the owner doc's channel tables were missing seven
 records when measured 2026-09-18):
 
-1. **The records table in the owner doc.**  ``mayatk/docs/data_nodes.md``
+1. **The records table in the owner doc.**  ``mayatk/docs/reference/data_nodes.md``
    carries a marker-spliced region (``<!-- scene-records:begin -->`` ...
    ``<!-- scene-records:end -->``) rendered from ``SceneRecords.describe()``.
    Everything outside the markers is hand-written; a missing marker pair is
@@ -36,8 +36,8 @@ records when measured 2026-09-18):
    read a block by the declaration and ``tsc --checkJs`` holds them to its
    fields.
 
-5. **The deliverable format reference.**  ``DELIVERABLE_FORMAT.md`` beside
-   the declarations (:data:`FORMAT_MD`) is generated whole: what a reader
+5. **The deliverable format reference.**  ``docs/reference/formats/deliverable_format.md``
+   (:data:`FORMAT_MD`) is generated whole: what a reader
    owes each record (its nature, a behavior's floor, and which reference
    readers read it: :func:`owed_md`, :func:`reader_reads`), the rule, each
    fact by container (FBX, GLB, USD; :func:`container_rows`), every record a
@@ -69,7 +69,7 @@ from pathlib import Path
 
 # This file: _scripts/m3trik/scripts/sync_scene_records.py -> repo root is parents[2].
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DOC = REPO_ROOT / "mayatk" / "docs" / "data_nodes.md"
+DOC = REPO_ROOT / "mayatk" / "docs" / "reference" / "data_nodes.md"
 UNITYTK = REPO_ROOT / "unitytk"
 WEB_RECORDS = (
     REPO_ROOT
@@ -80,17 +80,11 @@ WEB_RECORDS = (
     / "kernel"
     / "records.js"
 )
-FORMAT_MD = (
-    REPO_ROOT
-    / "pythontk"
-    / "pythontk"
-    / "core_utils"
-    / "engines"
-    / "scene_export"
-    / "DELIVERABLE_FORMAT.md"
-)
+FORMAT_MD = REPO_ROOT / "pythontk" / "docs" / "reference" / "formats" / "deliverable_format.md"
+#: Where the declarations live, and the published schema beside them.
+SCENE_EXPORT = REPO_ROOT / "pythontk" / "pythontk" / "core_utils" / "engines" / "scene_export"
 #: The published contract: ``SceneRecords.json_schema()``, beside the format.
-SCHEMA_JSON = FORMAT_MD.with_name("scene_records.schema.json")
+SCHEMA_JSON = SCENE_EXPORT / "scene_records.schema.json"
 #: The reader each generated surface is the view of (``RecordSpec.consumers``).
 UNITY_READER = "unity"
 #: What Unity's types are the view of: its importers open a USD as well.
@@ -1460,10 +1454,12 @@ def owed_md(records=None) -> list:
     nature (``RecordSpec.nature``, each nature's meaning above the table), a
     behavior's floor (``RecordSpec.floor``) -- and which reference readers
     read it (:func:`reader_reads`), so a reader for another engine sees what
-    is owed and where to look."""
+    is owed and where to look. It is the page's opening, above its first
+    section, as a format spec's skeleton leaves room for (DOCS_STANDARD
+    section 5)."""
     records = records or _records()
     reads = reader_reads(records)
-    lines = ["## What a reader owes", "", "Each record is one of these:", ""]
+    lines = ["**What a reader owes.** Each record is one of these:", ""]
     lines += [f"- **{nature.value}**: {nature.text}." for nature in records.Nature]
     lines += [
         "",
@@ -1500,7 +1496,7 @@ def frame_cell(spec) -> str:
 
 
 def render_format_md(records=None) -> str:
-    """``DELIVERABLE_FORMAT.md`` (:data:`FORMAT_MD`): the data a deliverable
+    """``deliverable_format.md`` (:data:`FORMAT_MD`): the data a deliverable
     carries, record by record -- its key and version in each file, what it
     makes of the approved scene (``RecordSpec.assembly``) and its declared
     fields (``SchemaSpec.to_markdown``)."""
@@ -1591,8 +1587,9 @@ def render_format_md(records=None) -> str:
         "is optional and names them (\"Read only by ...\"; `x-readers` in "
         "the schema); every other reader ignores it, and its generated types "
         "leave it out.",
-        "- **One published schema.** `scene_records.schema.json`, beside "
-        "this file, states all of it as JSON Schema (draft 2020-12).",
+        "- **One published schema.** [`scene_records.schema.json`]"
+        "(../../../pythontk/core_utils/engines/scene_export/scene_records.schema.json) "
+        "states all of it as JSON Schema (draft 2020-12).",
         "",
         "| Record | In the FBX | In the GLB | In the USD | Frame | Read by | Holds |",
         "|---|---|---|---|---|---|---|",

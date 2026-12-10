@@ -3432,7 +3432,7 @@ foreach ($repo in $reposToProcess) {
     #     so a merged release finishes whatever dev has gained since; after the safety
     #     preflight, since the checks parse pyproject.toml and an unsafe tree is the
     #     preflight's to report. The budget counts every package of the run as the run would
-    #     commit it, the rest as committed (docs/CONTEXT_BUDGET.md). A failure in a cascade
+    #     commit it, the rest as committed (docs/design/CONTEXT_BUDGET.md). A failure in a cascade
     #     holds the packages after it rather than breaking, so each still finishes its own
     #     merged release first.
     if ($holdNewReleases) {

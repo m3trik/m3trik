@@ -4,7 +4,7 @@ The instructions and auto-memory exist to make agent queries
 *better*. They only do that while they stay small and in sync. Past a few silent
 size cliffs they make queries **worse** — context the agent pays for on every
 query, or recall that is dropped without warning. This is the contract that keeps
-that from happening, and [`check_context_budget.py`](../scripts/check_context_budget.py)
+that from happening, and [`check_context_budget.py`](../../scripts/check_context_budget.py)
 is what enforces it.
 
 > **Root cause this prevents (2026-06-21 audit):** `MEMORY.md` silently grew past
@@ -53,7 +53,7 @@ The API is never a file to read: a search returns the few symbols asked for.
 3. **Don't ship a control the agent can't afford to use.** "Search before
    writing a helper" is only real because `api.search` answers in under a
    second with just the matching symbols, read live so it is never stale.
-4. **One SSoT for the package set.** [`m3trik/workspace.json`](../workspace.json)
+4. **One SSoT for the package set.** [`m3trik/workspace.json`](../../workspace.json)
    is canonical (`check_api_surface.ECOSYSTEM_PACKAGES` and `push.ps1` read it).
    The root dispatch table and the CI clone/commit loops restate it and are
    CI-asserted equal (`sync_workspace.py --check`) — never hand-maintained lists
@@ -74,17 +74,17 @@ python m3trik/scripts/check_context_budget.py --no-memory --no-runtime
 ## Maintenance cadence
 
 - **Repo-side (automated):** the guard runs in m3trik's
-  [`tests.yml`](../.github/workflows/tests.yml) on every push to `main`, over
+  [`tests.yml`](../../.github/workflows/tests.yml) on every push to `main`, over
   the seven packages cloned as siblings at `dev`. A hard budget breach fails it.
 - **Memory-side (local):** the auto-memory dir is local, so it can't be checked in
   the cloud. The **`ClaudeContextBudget`** Windows Scheduled Task runs the guard
   weekly (Mon ~09:07) via
-  [`Invoke-ContextBudgetCheck.ps1`](../scripts/Invoke-ContextBudgetCheck.ps1) —
+  [`Invoke-ContextBudgetCheck.ps1`](../../scripts/Invoke-ContextBudgetCheck.ps1) —
   logging to `%LOCALAPPDATA%\claude-context-budget.log` and raising a toast on a
   hard FAIL or when `MEMORY.md` is within 2 KB of cap. The agent also self-enforces
   the `MEMORY.md` cap whenever it writes a memory (the cap is in the header).
 - **Runtime API drift (local):** the same weekly task then runs
-  [`Check-RuntimeSurface.ps1`](../scripts/Check-RuntimeSurface.ps1) — the DCC half
+  [`Check-RuntimeSurface.ps1`](../../scripts/Check-RuntimeSurface.ps1) — the DCC half
   of the drift gate cloud CI can't run (no Maya/Qt/Blender). It dumps each
   package's live surface (`ApiSurface.members`) from a fresh session-safe DCC instance and
   diffs it against a static read of the source (`verify_runtime_surface.py`), logging to

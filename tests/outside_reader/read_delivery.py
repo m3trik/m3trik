@@ -1,6 +1,6 @@
 """Read a delivered FBX or GLB as an outside program would: from its format guide alone.
 
-Written from pythontk's ``DELIVERABLE_FORMAT.md``, the public FBX binary and glTF 2.0 / GLB
+Written from pythontk's ``deliverable_format.md``, the public FBX binary and glTF 2.0 / GLB
 specifications and the samples' bytes; standard library only, importing nothing of the workspace
 (``test_outside_reader`` holds that), so a delivery is held to its guide, not to its writer's code.
 Weighed before it: the workspace's own readers (the converter's resolver, the export verifier)

@@ -1,12 +1,12 @@
 # Agent instructions and operations — how agents read and act on this codebase
 
-**Nav**: [← m3trik](../AGENTS.md) · [Code standard](CODE_STANDARD.md) · [Context budget](CONTEXT_BUDGET.md) · [The plugin](../claude/README.md)
+**Nav**: [← m3trik](../../AGENTS.md) · [Code standard](CODE_STANDARD.md) · [Context budget](CONTEXT_BUDGET.md) · [The plugin](../../claude/README.md)
 
 Three pieces let an agent work in this codebase as it is meant to be worked in:
 
 - **Instructions** (`ptk.AgentInstructions`): the rules an agent reads, kept as a checked tree, so each session reads only what applies and every repo carries what it needs when it is cloned alone.
 - **Operations** (`ptk.OperationCatalog`): the codebase's named, typed actions, run from the command line (`python -m pythontk ops`) or over MCP, each with a dry run; one an application runs goes to an instance the tooling owns (a fresh one per command, one kept per session over MCP). An agent runs an operation rather than writing a script.
-- **The Claude Code plugin** ([`m3trik/claude/`](../claude/README.md)): Claude Code's machinery: the `reviewer` and `sweep` agents, the `/backlog` and `/prompts` skills, the hooks, and the two MCP servers that serve the operations.
+- **The Claude Code plugin** ([`m3trik/claude/`](../../claude/README.md)): Claude Code's machinery: the `reviewer` and `sweep` agents, the `/backlog` and `/prompts` skills, the hooks, and the two MCP servers that serve the operations.
 
 Set them up once per machine; every session then has them.
 
@@ -50,7 +50,7 @@ From the workspace root (Windows paths shown). On a new machine, clone `m3trik` 
 
 ### Elsewhere
 
-- **A repo cloned alone** carries its own rules and the shared packs: `AGENTS.md`, a `CLAUDE.md` stub, its packs and a SessionStart hook that adds them to a session rooted in it. The hook runs `python` with no shell: a virtual environment provides it, as does `python-is-python3` on Debian and Ubuntu; without it the packs are not added, and `AGENTS.md` still links them. The workspace's rules ([`agents/workspace.md`](../agents/workspace.md), rendered to the root `AGENTS.md`: operations, release, workspace specifics, the backlog) and the links from one repo to another resolve only in the workspace, which `setup_workspace.py` builds around a clone of `m3trik`. For the agents, `/backlog` and the MCP servers there too, add the plugin from that clone (step 4, pointing at a checkout of `m3trik`).
+- **A repo cloned alone** carries its own rules and the shared packs: `AGENTS.md`, a `CLAUDE.md` stub, its packs and a SessionStart hook that adds them to a session rooted in it. The hook runs `python` with no shell: a virtual environment provides it, as does `python-is-python3` on Debian and Ubuntu; without it the packs are not added, and `AGENTS.md` still links them. The workspace's rules ([`agents/workspace.md`](../../agents/workspace.md), rendered to the root `AGENTS.md`: operations, release, workspace specifics, the backlog) and the links from one repo to another resolve only in the workspace, which `setup_workspace.py` builds around a clone of `m3trik`. For the agents, `/backlog` and the MCP servers there too, add the plugin from that clone (step 4, pointing at a checkout of `m3trik`).
 - **Any other project** gets the operations and the whole API of the packages it installs, with no workspace and no plugin (Python 3.10 or later, in the environment that has them):
 
   ```powershell
@@ -65,7 +65,7 @@ From the workspace root (Windows paths shown). On a new machine, clone `m3trik` 
 
 ### The challenge plugin
 
-A second plugin in this marketplace, [`m3trik/claude-challenge/`](../claude-challenge/skills/challenge/SKILL.md): `/challenge` (`/challenge:challenge` where another skill shares the name) stress-tests a design, plan or proposal with independent agents. Critics attack it from named seats, advocates argue rival designs, scenarios are walked through every design, findings are verified and a judge scores. It names nothing of this workspace, so it installs at user scope and works in every project. Its one hook is the usage gate ([`usage_gate.py`](../claude-challenge/skills/challenge/usage_gate.py)): before any tool call that launches paid agents (`Agent`, `Task`, `Workflow`, a shell command starting `claude -p` or a challenge run) it reads the account's usage windows (`claude -p /usage`, free, reused for 90 s) and blocks the call, saying when the window resets, when the work would not fit what is left less a 5% reserve; the reserve is the person's to set (`python usage_gate.py --reserve 0` keeps nothing back, for every session at once and until the week resets; `--reserve default` restores it); it lets everything through when it cannot read the windows, and `CLAUDE_USAGE_GATE=off`, set before Claude Code starts, switches it off:
+A second plugin in this marketplace, [`m3trik/claude-challenge/`](../../claude-challenge/skills/challenge/SKILL.md): `/challenge` (`/challenge:challenge` where another skill shares the name) stress-tests a design, plan or proposal with independent agents. Critics attack it from named seats, advocates argue rival designs, scenarios are walked through every design, findings are verified and a judge scores. It names nothing of this workspace, so it installs at user scope and works in every project. Its one hook is the usage gate ([`usage_gate.py`](../../claude-challenge/skills/challenge/usage_gate.py)): before any tool call that launches paid agents (`Agent`, `Task`, `Workflow`, a shell command starting `claude -p` or a challenge run) it reads the account's usage windows (`claude -p /usage`, free, reused for 90 s) and blocks the call, saying when the window resets, when the work would not fit what is left less a 5% reserve; the reserve is the person's to set (`python usage_gate.py --reserve 0` keeps nothing back, for every session at once and until the week resets; `--reserve default` restores it); it lets everything through when it cannot read the windows, and `CLAUDE_USAGE_GATE=off`, set before Claude Code starts, switches it off:
 
 ```
 claude plugin install challenge@m3trik --scope user
@@ -73,7 +73,7 @@ claude plugin install challenge@m3trik --scope user
 
 The marketplace is declared for this workspace (step 4), so in another project add it at user scope first: `claude plugin marketplace add <path of the m3trik checkout> --scope user`.
 
-`challenge.py` runs the process from the command line, each agent its own headless `claude -p` session in an empty folder outside any project, with no MCP servers and no tools but those its stage needs (none for a reviewer; Read, with the evidence's folders opened to it, when the frame lists evidence; the web tools for a claim; Read, Grep and Glob, with the frame's roots opened to them, for the agents that settle findings against the files; a tool that reads files permitted by a rule per folder, `Read(//<folder>/**)`, never by its bare name, though no run has yet probed whether a headless session refuses a read elsewhere), its system prompt the [`critic`](../claude-challenge/agents/critic.md) agent's text, then what its stage's agents all read, so they share one cached context. So it needs Python and the `claude` command alone, in any session. The `plan` and `stub` modes spend nothing; a `run` needs the user's opt-in, and stops after its frame check when that finds the test wanting. A frame names the owner's `goals` and may start from a `template` for its kind of subject (`design`, `ground`).
+`challenge.py` runs the process from the command line, each agent its own headless `claude -p` session in an empty folder outside any project, with no MCP servers and no tools but those its stage needs (none for a reviewer; Read, with the evidence's folders opened to it, when the frame lists evidence; the web tools for a claim; Read, Grep and Glob, with the frame's roots opened to them, for the agents that settle findings against the files; a tool that reads files permitted by a rule per folder, `Read(//<folder>/**)`, never by its bare name, though no run has yet probed whether a headless session refuses a read elsewhere), its system prompt the [`critic`](../../claude-challenge/agents/critic.md) agent's text, then what its stage's agents all read, so they share one cached context. So it needs Python and the `claude` command alone, in any session. The `plan` and `stub` modes spend nothing; a `run` needs the user's opt-in, and stops after its frame check when that finds the test wanting. A frame names the owner's `goals` and may start from a `template` for its kind of subject (`design`, `ground`).
 
 ## Use
 
@@ -155,7 +155,7 @@ A panel calls the library function itself, never through an operation.
 
 ### Change a rule
 
-Edit its pack in [`m3trik/agents/packs/`](../agents/packs/) (a rule every repo shares), [`m3trik/agents/workspace.md`](../agents/workspace.md) (the workspace's: the root `AGENTS.md` is its render and is never edited) or the repo `AGENTS.md` it belongs to, plus CODE_STANDARD and the [README](../README.md)'s pitch where it describes the rule, then run `python m3trik/scripts/sync_workspace.py` ([Keeping it in line](#keeping-it-in-line)).
+Edit its pack in [`m3trik/agents/packs/`](../../agents/packs/) (a rule every repo shares), [`m3trik/agents/workspace.md`](../../agents/workspace.md) (the workspace's: the root `AGENTS.md` is its render and is never edited) or the repo `AGENTS.md` it belongs to, plus CODE_STANDARD and the [README](../../README.md)'s pitch where it describes the rule, then run `python m3trik/scripts/sync_workspace.py` ([Keeping it in line](#keeping-it-in-line)).
 
 ### Keep the ledgers' history
 
@@ -179,7 +179,7 @@ Edit its pack in [`m3trik/agents/packs/`](../agents/packs/) (a rule every repo s
 
 | File | Holds | Read by |
 |:---|:---|:---|
-| `AGENTS.md` | a folder's rules, at every level that has any (a nested one scopes its rules to its folder); the workspace root's is a render of [`m3trik/agents/workspace.md`](../agents/workspace.md) | every agent (the open convention) |
+| `AGENTS.md` | a folder's rules, at every level that has any (a nested one scopes its rules to its folder); the workspace root's is a render of [`m3trik/agents/workspace.md`](../../agents/workspace.md) | every agent (the open convention) |
 | `CLAUDE.md` | a stub, `@AGENTS.md` (the workspace root's also imports its packs) | Claude Code, which reads `AGENTS.md` only while no `CLAUDE.md` exists at or above the session root |
 | `.agents/packs/<name>.md` | a vendored pack: rules several repos share | the pack hook, the root stub, and any agent following the pointer block |
 | `.claude/rules/<name>.md` | a path-scoped pack (`paths:` frontmatter), or a repo's own rule for one kind of file | Claude Code, only when a matching file is touched |
@@ -189,14 +189,14 @@ Edit its pack in [`m3trik/agents/packs/`](../agents/packs/) (a rule every repo s
 
 ### Packs
 
-A pack is one Markdown file of rules shared word for word, written once in [`m3trik/agents/packs/`](../agents/packs/) and vendored, under a drift check, into each repo that takes it:
+A pack is one Markdown file of rules shared word for word, written once in [`m3trik/agents/packs/`](../../agents/packs/) and vendored, under a drift check, into each repo that takes it:
 
-- [principles](../agents/packs/principles.md): every repo, whatever its language;
-- [python](../agents/packs/python.md): how the principles are spelled in Python;
-- [csharp](../agents/packs/csharp.md): the same for C#, path-scoped to `*.cs` / `*.asmdef` (unitytk);
-- [docs](../agents/packs/docs.md): how a README, guide or reference is written, path-scoped to `README.md` and `docs/**/*.md` in every repo; its long form is [DOCS_STANDARD](DOCS_STANDARD.md#writing--each-doc-has-one-reader-and-one-job).
+- [principles](../../agents/packs/principles.md): every repo, whatever its language;
+- [python](../../agents/packs/python.md): how the principles are spelled in Python;
+- [csharp](../../agents/packs/csharp.md): the same for C#, path-scoped to `*.cs` / `*.asmdef` (unitytk);
+- [docs](../../agents/packs/docs.md): how every doc is written, path-scoped to `README.md` and `docs/**/*.md` in every repo; each kind's home and skeleton are [DOCS_STANDARD](DOCS_STANDARD.md)'s.
 
-The three layers are principles (packs, shared), spellings (one pack per language) and shapes (each repo's own `AGENTS.md`). Rules for a pack: one line each, the rationale cited as CODE_STANDARD `§N`, no work history, dates or counts (churn defeats prompt caching), no `@imports`; the only frontmatter key is `paths:`. Together a repo's unconditional packs stay under 10,000 characters, the most a SessionStart hook may add. Any rule, in a pack or an `AGENTS.md`, spends its words on design, architecture and tool behavior: it names an established standard (SOLID, Nielsen's heuristics) rather than restating it, and leaves what a tool checks (formatting, lint, a validator) to that tool, run at review.
+The three layers are principles (packs, shared), spellings (one pack per language) and shapes (each repo's own `AGENTS.md`). Rules for a pack: one line each, the rationale cited as its standard's `§N` (the docs pack's is DOCS_STANDARD, the others' CODE_STANDARD), no work history, dates or counts (churn defeats prompt caching), no `@imports`; the only frontmatter key is `paths:`. Together a repo's unconditional packs stay under 10,000 characters, the most a SessionStart hook may add. Any rule, in a pack or an `AGENTS.md`, spends its words on design, architecture and tool behavior: it names an established standard (SOLID, Nielsen's heuristics) rather than restating it, and leaves what a tool checks (formatting, lint, a validator) to that tool, run at review.
 
 ### How a session gets them (measured, Claude Code)
 
@@ -207,9 +207,9 @@ The three layers are principles (packs, shared), spellings (one pack per languag
 
 ### Keeping it in line
 
-[`m3trik/workspace.json`](../workspace.json) declares each unit's packs (and the root's). [`sync_workspace.py`](../scripts/sync_workspace.py) applies the declaration through `AgentInstructions.sync` (moving a `CLAUDE.md`'s rules into `AGENTS.md`, writing stubs, vendoring packs, the pointer block, the hook) and `--check` holds it: stubs, packs against their source, pointer blocks, hooks, `§N` citations against [CODE_STANDARD](CODE_STANDARD.md), dated lines, a row of CODE_STANDARD's section 16 for every pack rule (the check or the review that holds it), the starter set pythontk ships against the packs it is generated from, and every package's `operations.json` against its declarations. To change a shared rule, edit its pack in `m3trik/agents/packs/`, then run `python m3trik/scripts/sync_workspace.py`.
+[`m3trik/workspace.json`](../../workspace.json) declares each unit's packs (and the root's). [`sync_workspace.py`](../../scripts/sync_workspace.py) applies the declaration through `AgentInstructions.sync` (moving a `CLAUDE.md`'s rules into `AGENTS.md`, writing stubs, vendoring packs, the pointer block, the hook) and `--check` holds it: stubs, packs against their source, pointer blocks, hooks, `§N` citations against [CODE_STANDARD](CODE_STANDARD.md), dated lines, a row of CODE_STANDARD's section 16 for every pack rule (the check or the review that holds it), the starter set pythontk ships against the packs it is generated from, and every package's `operations.json` against its declarations. To change a shared rule, edit its pack in `m3trik/agents/packs/`, then run `python m3trik/scripts/sync_workspace.py`.
 
-Every instruction file is a source or a render. The workspace root is not a repository, so it holds only renders: its `AGENTS.md` is [`m3trik/agents/workspace.md`](../agents/workspace.md) with each link re-based (the source's links are valid where it sits, its Dispatch table rewritten from the manifest), its stub and packs written by the same sync. `--check` builds the root in a temporary folder and checks that build, so CI holds the workspace's rules with no root to read; where a root exists, it must be the build. The write copies that build over the root's own files (`AGENTS.md`, the stub, the packs) and touches nothing else: no other folder is walked, and an `AGENTS.md` there that is another project's stops it, never overwritten. A folder is the workspace when the cascade's first package is checked out beside this repo; a lone clone of `m3trik` writes nothing outside itself and treats no neighboring folder as a unit.
+Every instruction file is a source or a render. The workspace root is not a repository, so it holds only renders: its `AGENTS.md` is [`m3trik/agents/workspace.md`](../../agents/workspace.md) with each link re-based (the source's links are valid where it sits, its Dispatch table rewritten from the manifest), its stub and packs written by the same sync. `--check` builds the root in a temporary folder and checks that build, so CI holds the workspace's rules with no root to read; where a root exists, it must be the build. The write copies that build over the root's own files (`AGENTS.md`, the stub, the packs) and touches nothing else: no other folder is walked, and an `AGENTS.md` there that is another project's stops it, never overwritten. A folder is the workspace when the cascade's first package is checked out beside this repo; a lone clone of `m3trik` writes nothing outside itself and treats no neighboring folder as a unit.
 
 The same engine is a set of operations any codebase can use:
 
@@ -224,7 +224,7 @@ python -m pythontk ops run instructions.section standard=STANDARD.md number=9   
 python -m pythontk ops apply instructions.init root=.            # a codebase with no packs: start its tree
 ```
 
-`instructions.init` starts a codebase that takes no packs from the starter set pythontk ships: this workspace's principles pack without the rules that need its hosts, its standard or its other packs, and without the section citations. [`workspace.json`](../workspace.json) declares that rule (`starter`), and `sync_workspace.py` writes the set and checks it, so it is never edited by hand. The copies `init` vendors are that codebase's own to edit, and a second run changes nothing.
+`instructions.init` starts a codebase that takes no packs from the [starter set](../../../pythontk/pythontk/core_utils/agent_instructions/starter/principles.md) pythontk ships: this workspace's principles pack without the rules that need its hosts, its standard or its other packs, and without the section citations. [`workspace.json`](../../workspace.json) declares that rule (`starter`), and `sync_workspace.py` writes the set and checks it, so it is never edited by hand. The copies `init` vendors are that codebase's own to edit, and a second run changes nothing.
 
 ## Operations
 

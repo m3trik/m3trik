@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # coding=utf-8
 """Tests for the release runner: scripts/Invoke-RunnerRelease.ps1, scripts/Install-ReleaseRunner.ps1
-and release_runner/release.yml (docs/RELEASE_RUNNER.md).
+and release_runner/release.yml (docs/runbooks/release_runner.md).
 
 The driver resets and cleans every repo under its root, and its workflow runs on a
 self-hosted machine, so the refusals are what these pin first: no marker, no review,

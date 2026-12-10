@@ -37,7 +37,7 @@ Then the scene and the sheet both move on:
 ![The gasket added to the scene and found by Assess; the sheet returns with a step added, and Build inserts its shot as the later shots move with their keys](https://raw.githubusercontent.com/m3trik/mayatk/main/docs/images/shot_manifest_stays_current.gif)
 
 [At a glance](https://github.com/m3trik/tentacle/blob/main/docs/tools/shot_manifest.md) ·
-[the full reference](https://github.com/m3trik/mayatk/blob/main/docs/shot_manifest.md) ·
+[the full reference](https://github.com/m3trik/tentacle/blob/main/docs/tools/shot_manifest.md) ·
 [the whole demo (MP4)](https://github.com/m3trik/mayatk/blob/main/docs/images/shot_manifest.mp4)
 
 ## Shot Sequencer: the shots, timed by hand
@@ -53,7 +53,7 @@ Graph Editor, the sequencer and an export read the same curves.
 ![A shot's edge dragged: the later shots ripple with their keys and audio; Ctrl moves the edge alone, Shift retimes the shot's keys](https://raw.githubusercontent.com/m3trik/mayatk/main/docs/images/shot_sequencer_ripple.gif)
 
 [At a glance](https://github.com/m3trik/tentacle/blob/main/docs/tools/shot_sequencer.md) ·
-[the full reference](https://github.com/m3trik/mayatk/blob/main/docs/shot_sequencer.md) ·
+[the full reference](https://github.com/m3trik/tentacle/blob/main/docs/tools/shot_sequencer.md) ·
 [the whole demo (MP4)](https://github.com/m3trik/mayatk/blob/main/docs/images/shot_sequencer.mp4)
 
 ## Scene Exporter: checked, converted, carrying its data
@@ -73,7 +73,7 @@ copies; then what was staged is put back. So one authored scene serves several t
 ![An export stopped by a check: the dialog and the log name the shape on a default material; with that fixed, every check passes and the FBX and GLB are written](https://raw.githubusercontent.com/m3trik/mayatk/main/docs/images/scene_exporter_checks.gif)
 
 [At a glance](https://github.com/m3trik/tentacle/blob/main/docs/tools/scene_exporter.md) ·
-[the full reference](https://github.com/m3trik/mayatk/blob/main/docs/scene_exporter.md) ·
+[the full reference](https://github.com/m3trik/tentacle/blob/main/docs/tools/scene_exporter.md) ·
 [the whole demo (MP4)](https://github.com/m3trik/mayatk/blob/main/docs/images/scene_exporter.mp4)
 
 ## Unity Manifest: built in one click, then tuned
@@ -88,8 +88,8 @@ The scene it builds, played at its own pace:
 
 ![The built task played: the door seen into, the key taken and the latch turned, four screws backed out, the old filter out and the new one in, the fault light out and the green on](https://raw.githubusercontent.com/m3trik/unitytk/main/docs/images/unity_manifest_play.gif)
 
-[The Manifest's page](https://github.com/m3trik/unitytk/blob/main/docs/manifest.md) ·
-[the Tasks kit](https://github.com/m3trik/unitytk/blob/main/docs/tasks.md) ·
+[The Manifest's page](https://github.com/m3trik/unitytk/blob/main/docs/tools/manifest.md) ·
+[the Tasks kit](https://github.com/m3trik/unitytk/blob/main/docs/reference/tasks.md) ·
 [the whole demo (MP4)](https://github.com/m3trik/unitytk/blob/main/docs/images/unity_manifest.mp4)
 
 ## Behaviors: the building blocks
@@ -97,7 +97,7 @@ The scene it builds, played at its own pace:
 What Build wires is not a script per step. It is seventeen words, each a building block with one
 mechanism, and a specific behavior is a block with settings.
 
-[The sheet's format and its words](https://github.com/m3trik/pythontk/blob/main/docs/build_sheets.md)
+[The sheet's format and its words](https://github.com/m3trik/pythontk/blob/main/docs/reference/formats/build_sheets.md)
 
 ## How the clips are made
 

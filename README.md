@@ -38,7 +38,7 @@ Every unit, from the workspace down to a class, has one shape: one purpose, a sm
 
 - **Every public function, searchable.** `api.search` reads the source itself, C# included, so it never drifts from the code.
 - **An agent plans, then applies.** An operation plans on one MCP server and applies on a second, so a client can allow every plan and still approve each change.
-- **Your own agent, in any project.** `pip install "pythontk[mcp]" mayatk` and two `claude mcp add` lines give your agent the search and a console in a Maya of its own ([setup](https://github.com/m3trik/m3trik/blob/main/docs/AGENT_INSTRUCTIONS.md#elsewhere)).
+- **Your own agent, in any project.** `pip install "pythontk[mcp]" mayatk` and two `claude mcp add` lines give your agent the search and a console in a Maya of its own ([setup](https://github.com/m3trik/m3trik/blob/main/docs/design/AGENT_INSTRUCTIONS.md#elsewhere)).
 
 ## Data flow: one file, any reader
 
@@ -50,7 +50,7 @@ Every unit, from the workspace down to a class, has one shape: one purpose, a sm
 <!-- /diagram:data-flow -->
 
 - **Open standards first.** Our records only add to what each format's own standard states. The tests hold both hosts' GLBs to the Khronos validator and their USD to `usdchecker`.
-- **One declaration, every reader's types.** The records' C# and JavaScript types, JSON Schema and [format guide](https://github.com/m3trik/pythontk/blob/main/pythontk/core_utils/engines/scene_export/DELIVERABLE_FORMAT.md) are generated from it, and CI fails a stale copy. Logic ported to those languages, such as the articulated rig, must pass its Python reference's cases.
+- **One declaration, every reader's types.** The records' C# and JavaScript types, JSON Schema and [format guide](https://github.com/m3trik/pythontk/blob/main/docs/reference/formats/deliverable_format.md) are generated from it, and CI fails a stale copy. Logic ported to those languages, such as the articulated rig, must pass its Python reference's cases.
 - **Previews never touch the export.** A lookdev aid layers over the scene; the stock exporter reads what was authored.
 
 ## Held by checks: a rule without one is a wish
@@ -63,7 +63,7 @@ Every unit, from the workspace down to a class, has one shape: one purpose, a sm
 ## Read on
 
 - **[Tool examples](https://github.com/m3trik/m3trik/blob/main/docs/TOOL_DEMOS.md)**: a project manager's spreadsheet sets up and checks the scene in Maya, then builds the Unity scene in one click.
-- **[Code standard](https://github.com/m3trik/m3trik/blob/main/docs/CODE_STANDARD.md)**: every rule, with its reasoning.
-- **[Codebase manifest](https://github.com/m3trik/m3trik/blob/main/docs/CODEBASE_MANIFEST.md)**: the architecture, and the decisions that set it.
+- **[Code standard](https://github.com/m3trik/m3trik/blob/main/docs/design/CODE_STANDARD.md)**: every rule, with its reasoning.
+- **[Codebase manifest](https://github.com/m3trik/m3trik/blob/main/docs/design/CODEBASE_MANIFEST.md)**: the architecture, and the decisions that set it.
 
 ![m3trik](m3trik_github.png)

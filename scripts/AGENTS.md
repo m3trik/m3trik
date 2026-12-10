@@ -2,7 +2,7 @@
 
 **Role**: Repo-maintenance scripts: gates, generators, sync tools. Each script's docstring (or `-h`) is the SSoT for its behavior; this table is the map.
 
-**Nav**: [← parent](../AGENTS.md) · [← root](../../AGENTS.md) · standards: [CODE_STANDARD](../docs/CODE_STANDARD.md) · [DOCS_STANDARD](../docs/DOCS_STANDARD.md) · [CONTEXT_BUDGET](../docs/CONTEXT_BUDGET.md)
+**Nav**: [← parent](../AGENTS.md) · [← root](../../AGENTS.md) · standards: [CODE_STANDARD](../docs/design/CODE_STANDARD.md) · [DOCS_STANDARD](../docs/design/DOCS_STANDARD.md) · [CONTEXT_BUDGET](../docs/design/CONTEXT_BUDGET.md)
 
 **Everyday**: `affected_tests.py <files> [--run]` — the tests a change reaches, run headless one package at a time (CODE_STANDARD §9). `affected_gates.py <files> [--run]` — the fast gates of this table a change reaches, side by side (the plugin's Stop hook runs both). `ledger_drift.py check` — ledger entries whose named code moved.
 
@@ -24,7 +24,8 @@
 | Script | Fails on | Notes |
 |:--|:--|:--|
 | `check_context_budget.py` | `MEMORY.md` byte/entry caps + coverage, `AGENTS.md` sizes, broken instruction links, root dispatch ≠ `workspace.json`, Nav `Deps:` lagging pyproject | `--no-runtime` skips the live check. |
-| `check_docs.py --workspace <dir>` / `--root <pkg>` | broken relative links/anchors, orphan hand-written md, UNTRIAGED DOCMAP coverage | CHANGELOGs, vendored, `archive/`, generated exempt; `--root`: DOCMAP ledger suite. |
+| `check_docs.py --workspace <dir>` | broken relative links/anchors, orphan hand-written md, a doc outside its kind's home, over its cap or off its skeleton (DOCS_STANDARD sections 1, 9) | CHANGELOGs, vendored, `archive/`, generated exempt. |
+| `sync_doc_blocks.py --check` | an `embed:` block that differs from its owner's section, a `map:` table that differs from its packages' docstrings, or one that names none | Run without `--check` to rewrite them. |
 | `check_english_only.py [repo…]` | a non-Latin letter or a Greek word in any repo's text/paths; a file holding more British spellings in its prose than `american_spelling_baseline.json` froze for it | Lone Greek letter = notation; generated/vendored exempt. `american_spelling.py [repo…]` swaps them (comments, docstrings, docs; `--strings` adds messages and panel text) and refreezes: a count only falls. |
 | `check_lint.py [repo…]` | a finding of the `ruff check` commands a repo's own workflows run; no ruff here, or one that is not the version they pin | `push.ps1`, per package, before it commits. The workflow is the one place a lint command is written. |
 | `check_doc_line_refs.py --root <repo>` | `.py#L<line>` refs to a missing file / out-of-range line | `--exclude <glob>` skips a doc. |
@@ -55,7 +56,7 @@
 
 | Script | Does | Notes |
 |:--|:--|:--|
-| `Invoke-RunnerRelease.ps1` | the release runner's run: sync, m3trik main ⇐ dev, preflight, the receipts `push.ps1 -GateReport` says are owed (review pinned to a sha; full suites), release | Dedicated workspace only; [RELEASE_RUNNER](../docs/RELEASE_RUNNER.md). |
+| `Invoke-RunnerRelease.ps1` | the release runner's run: sync, m3trik main ⇐ dev, preflight, the receipts `push.ps1 -GateReport` says are owed (review pinned to a sha; full suites), release | Dedicated workspace only; [its runbook](../docs/runbooks/release_runner.md). |
 | `Install-ReleaseRunner.ps1` | once, on the Maya machine: private repo, workflow, runner, logon task | `-Uninstall`. |
 
 ## Rules

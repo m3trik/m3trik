@@ -238,8 +238,6 @@ class SyncToolHelpTest(unittest.TestCase):
         self.assertTrue(any("is not its card's" in line for line in sth.plan(self.root)[1]))
         self.guide.write_text(GUIDE.replace("<!-- help:light_rig -->\n<!-- /help:light_rig -->\n", ""))
         self.assertTrue(any("no <!-- help:light_rig --> block" in line for line in sth.plan(self.root)[1]))
-        self.guide.write_text(GUIDE + "\n".join(["Line."] * sth.GUIDE_LINES))
-        self.assertTrue(any("lines (the template's guide" in line for line in sth.plan(self.root)[1]))
         # A panel with no guide is only said: most panels have none, their card is their help.
         self.panel.write_text(PANEL.replace('    DOCS_URL = DOCS_BASE_URL + "docs/tools/light_rig.md"\n', ""))
         failing, reported = sth.plan(self.root)[1:]

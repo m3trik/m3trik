@@ -1,7 +1,7 @@
 # The cascade's Release workflow, run by the self-hosted release runner.
 # Published to the private release repo by m3trik/scripts/Install-ReleaseRunner.ps1
 # from m3trik/release_runner/release.yml: edit it there, never in the release repo.
-# Every step is m3trik's: scripts/Invoke-RunnerRelease.ps1 (docs/RELEASE_RUNNER.md).
+# Every step is m3trik's: scripts/Invoke-RunnerRelease.ps1 (docs/runbooks/release_runner.md).
 name: Release
 run-name: "Release ${{ inputs.packages || 'the cascade' }}${{ inputs.dry_run && ' (dry run)' || '' }}"
 

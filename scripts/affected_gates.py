@@ -76,7 +76,7 @@ _CONTRACTS = ("pythontk/*.py", "unitytk/*", "*.g.cs", "records.js")
 #: What the scene records are held to beside them: the doc table, the published format
 #: and schema, each host's producers, the product's entry points.
 _RECORD_READERS = (
-    "mayatk/docs/data_nodes.md", "DELIVERABLE_FORMAT.md", "scene_records.schema.json",
+    "mayatk/docs/reference/data_nodes.md", "deliverable_format.md", "scene_records.schema.json",
     "*/env_utils/fbx_utils.py", "tentacle/pyproject.toml",
 )
 
@@ -87,13 +87,14 @@ GATES: Tuple[Gate, ...] = (
         "english", "check_english_only.py", ("*",), scope="repo",
         own=("american_spelling_baseline.json",),
     ),
-    Gate("docs", "check_docs.py", ("*.md",), ("--workspace", "{workspace}")),
+    Gate("docs", "check_docs.py", ("*.md", "pyproject.toml", "m3trik/workspace.json"), ("--workspace", "{workspace}")),
+    Gate("doc blocks", "sync_doc_blocks.py", ("*.md", "*__init__.py", "pyproject.toml"), ("--check",)),
     Gate(
         "workspace",
         "sync_workspace.py",
         (
             "AGENTS.md", "CLAUDE.md", ".agents/*", "*/.agents/*", "*/.claude/rules/*", "m3trik/agents/*",
-            "m3trik/workspace.json", "m3trik/docs/CODE_STANDARD.md", "m3trik/docs/CODEBASE_MANIFEST.md",
+            "m3trik/workspace.json", "m3trik/docs/design/CODE_STANDARD.md", "m3trik/docs/design/CODEBASE_MANIFEST.md",
             "operations.py", "operations.json", "pyproject.toml", "*/.github/workflows/*",
             "*/agent_instructions/starter/*",
         ),

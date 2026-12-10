@@ -1,7 +1,7 @@
 # coding=utf-8
 """The Shot Sequencer's demo: the example's three shots edited on one timeline.
 
-Segments follow ``mayatk/docs/shot_sequencer.md``: the overview, shot edges and their ripple, clips,
+Segments follow ``tentacle/docs/tools/shot_sequencer.md``: the overview, shot edges and their ripple, clips,
 a track's attribute rows and audio, the Graph view, the shot lane's menus. Each segment starts from the
 clean three-shot layout: the one before it is undone through the timeline's own Ctrl+Z.
 """

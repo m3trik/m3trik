@@ -92,11 +92,8 @@ GENERATED = (
 #: for one: it never reaches PyPI, which has no use for the links.
 TILED = ("ecosystem",)
 
-#: Any comment that looks like a marker, well-formed or not.
-LOOKS_LIKE_MARKER = re.compile(r"<!--\s*(/?)\s*diagram\s*:\s*(.*?)\s*-->", re.S)
+#: A marker's name: lowercase words joined by hyphens, a focus after a slash.
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)?")
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1", re.S | re.M)
-CODE_SPAN = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
 
 
 class DiagramError(Exception):
@@ -414,7 +411,10 @@ def ecosystem(workspace: Path = WORKSPACE) -> Diagram:
     """The ecosystem packages and their declared links, implied ones left out."""
     sw = _script("sync_workspace")
     data = sw.load(workspace / "m3trik" / "workspace.json")
-    packages = sw.ecosystem_packages(data)
+    # In the dispatch table's reading order, not the release order: the picture
+    # must not move when a package moves in the cascade.
+    released = set(sw.ecosystem_packages(data))
+    packages = tuple(u["path"] for u in data["units"] if u["path"] in released)
     products = sw.products(data)
     missing = [p for p in packages if p not in CARDS]
     if missing:
@@ -1495,28 +1495,11 @@ def block(name: str, alt: str, width: int = 0, rows: Optional[List[List[Tuple[Ti
 
 
 def markers(text: str, where: str) -> List[Tuple[int, int, str]]:
-    """(start, end, name) of each marker pair in *text*, outside code."""
-    code = [m.span() for m in FENCE.finditer(text)]
-    blanked = text
-    for start, end in code:
-        blanked = blanked[:start] + " " * (end - start) + blanked[end:]
-    code += [m.span() for m in CODE_SPAN.finditer(blanked)]
-    found = [m for m in LOOKS_LIKE_MARKER.finditer(text) if not any(a <= m.start() < b for a, b in code)]
-    pairs, i = [], 0
-    usage = "write <!-- diagram:<name> --> ... <!-- /diagram:<name> -->, the name in lowercase-and-hyphens"
-    while i < len(found):
-        m = found[i]
-        closing, name = m.group(1) == "/", m.group(2)
-        if not NAME.fullmatch(name) or m.group(0) != f"<!-- {m.group(1)}diagram:{name} -->":
-            raise DiagramError(f"{where}: malformed marker {m.group(0)!r}: {usage}")
-        if closing:
-            raise DiagramError(f"{where}: marker {m.group(0)} closes nothing: {usage}")
-        close = f"<!-- /diagram:{name} -->"
-        if i + 1 >= len(found) or found[i + 1].group(0) != close:
-            raise DiagramError(f"{where}: <!-- diagram:{name} --> has no {close} after it")
-        pairs.append((m.start(), found[i + 1].end(), name))
-        i += 2
-    return pairs
+    """(start, end, name) of each marker pair in *text*, outside code: the shared parser's, its names :data:`NAME`."""
+    try:
+        return _script("sync_doc_blocks").markers(text, "diagram", where, names=NAME)
+    except ValueError as error:
+        raise DiagramError(f"{error} (a name is lowercase words joined by hyphens)") from error
 
 
 def readmes(workspace: Path) -> List[Path]:
@@ -1563,18 +1546,17 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[Path]]:
     wanted: Dict[Path, str] = {}
     blocks: Dict[str, str] = {}
     out_dir = workspace / OUT_SUBDIR
+    def block_of(name: str) -> str:
+        if name not in blocks:
+            blocks[name], files = _drawn(name, workspace, out_dir)
+            wanted.update(files)
+        return blocks[name]
+
     for readme in readmes(workspace):
         text = _read(readme) or ""
-        new, cursor = [], 0
-        for start, end, name in markers(text, readme.relative_to(workspace).as_posix()):
-            if name not in blocks:
-                blocks[name], files = _drawn(name, workspace, out_dir)
-                wanted.update(files)
-            new += [text[cursor:start], blocks[name]]
-            cursor = end
-        new.append(text[cursor:])
-        if "".join(new) != text:
-            wanted[readme] = "".join(new)
+        new = _script("sync_doc_blocks").splice(text, markers(text, readme.relative_to(workspace).as_posix()), block_of)
+        if new != text:
+            wanted[readme] = new
     unused = sorted(p for p in out_dir.glob("*.svg") if p not in wanted) if out_dir.is_dir() else []
     return wanted, unused
 

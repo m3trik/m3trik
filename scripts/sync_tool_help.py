@@ -6,8 +6,8 @@ A panel's help is declared once, on its Slots class (CODE_STANDARD section 15, *
 ``HELP_SPEC`` (``TooltipFormat.fmt``'s keywords, a literal), ``HELP_TERMS`` (its ``{name}`` words where no host fills
 them, a literal) and ``DOCS_URL`` (its package's ``DOCS_BASE_URL`` plus the guide's repo-relative path). This reads
 them from source, importing no panel, and writes the spec as markdown (``TooltipFormat.markdown``) into the guide
-between ``<!-- help:<tool> -->`` and ``<!-- /help:<tool> -->`` (DOCS_STANDARD, *A tool guide shares its panel's
-help*). A tool is its Slots module's name (an app's ``slots.py``: its folder's).
+between ``<!-- help:<tool> -->`` and ``<!-- /help:<tool> -->`` (DOCS_STANDARD section 4,
+*Tool page*). A tool is its Slots module's name (an app's ``slots.py``: its folder's).
 
     python m3trik/scripts/sync_tool_help.py            # write the blocks
     python m3trik/scripts/sync_tool_help.py --check    # exit 1 on a block that differs or cannot be drawn
@@ -17,8 +17,9 @@ package's ``CATEGORIES``, :data:`CATEGORY_TABLES`), each by its card's title and
 where it has one. It is the one tool list: no README keeps one of its own, so no hand-kept list goes stale.
 
 Each also fails the check, as drift does: a card over :data:`CARD_WORDS` words, a spec that is no literal, a guide its
-panel links that is missing, has no block, is titled otherwise than its card or runs over :data:`GUIDE_LINES` lines;
-and a category table that disagrees with the panels (a tool in no category, named twice, or naming no panel).
+panel links that is missing, has no block or is titled otherwise than its card; and a category table that disagrees
+with the panels (a tool in no category, named twice, or naming no panel). A guide's length is its kind's cap
+(``check_docs.py``). The blocks are parsed and spliced by the code every marker block shares (``sync_doc_blocks.py``).
 Only said: a panel with no guide (most have none; their card is their help).
 """
 import argparse
@@ -37,15 +38,12 @@ PANEL_ROOTS = (("tentacle", "tentacle/tentacle"), ("extapps", "extapps/extapps")
 GENERIC_MODULES = {"slots", "_slots", "_panel_slots", "header_menu"}
 #: A card is read at a glance (``Header.set_help_text``): about ten lines.
 CARD_WORDS = 150
-#: A guide holds the card, a GIF, what sets the tool apart and links (DOCS_STANDARD's template).
-GUIDE_LINES = 150
 #: A repo's tool list, and the block name that fills it.
 INDEX_FILE, INDEX = "docs/tools/README.md", "index"
 #: Where a package declares its tools' categories: ``CATEGORIES``, a literal ``{heading: (row, ...)}`` in the list's
 #: order, beside the tools it names. A row is a tool's name, or ``(tool, title, sentence)`` for a tool whose card is
 #: computed at runtime, so no literal says it.
 CATEGORY_TABLES = {"tentacle": "tentacle/tentacle/slots/tools/__init__.py"}
-MARKER = re.compile(r"<!--\s*(/?)\s*help\s*:\s*(.*?)\s*-->")
 GUIDE_URL = re.compile(r"https://github\.com/m3trik/([^/]+)/blob/[^/]+/(.+)")
 GENERATED = "<!-- Generated from the panel's HELP_SPEC by m3trik/scripts/sync_tool_help.py: change the panel, never this block. -->"
 
@@ -212,17 +210,14 @@ def catalog(
     return "\n".join(sections)
 
 
-def blocks(text: str, where: str) -> List[Tuple[int, int, str]]:
-    """``(start, end, tool)`` of each ``<!-- help:<tool> -->`` pair in *text*."""
-    found, pairs, index = list(MARKER.finditer(text)), [], 0
-    while index < len(found):
-        opening, tool = found[index], found[index].group(2)
-        close = f"<!-- /help:{tool} -->"
-        if opening.group(1) or index + 1 >= len(found) or found[index + 1].group(0) != close:
-            raise ValueError(f"{where}: {opening.group(0)} needs a {close} after it")
-        pairs.append((opening.start(), found[index + 1].end(), tool))
-        index += 2
-    return pairs
+def _doc_blocks():
+    """The shared marker parser and splice (``sync_doc_blocks.py``, beside this script)."""
+    scripts = str(Path(__file__).resolve().parent)
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import sync_doc_blocks
+
+    return sync_doc_blocks
 
 
 def _read(path: Path) -> Optional[str]:
@@ -273,23 +268,25 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
         """*path*'s text with each block filled by ``body_of(tool)`` (its markdown, or a ``ValueError``)."""
         where = path.relative_to(workspace).as_posix()
         text = _read(path) or ""
+        doc_blocks = _doc_blocks()
         try:
-            pairs = blocks(text, where)
+            pairs = doc_blocks.markers(text, "help", where)
         except ValueError as error:
             failing.append(str(error))
             return text, []
-        new, cursor = [], 0
-        for start, end, tool in pairs:
+        as_written = iter(text[start:end] for start, end, _ in pairs)  # splice asks for the blocks in order
+
+        def block(tool: str) -> str:
+            written = next(as_written)
             try:
-                body = body_of(tool)
-            except (TypeError, ValueError) as error:
+                return f"<!-- help:{tool} -->\n{GENERATED}\n\n{body_of(tool)}<!-- /help:{tool} -->"
+            except (TypeError, ValueError) as error:  # named, and the block kept as written
                 failing.append(f"{where}: <!-- help:{tool} -->: {error}")
-                continue
-            new += [text[cursor:start], f"<!-- help:{tool} -->\n{GENERATED}\n\n{body}<!-- /help:{tool} -->"]
-            cursor = end
-        new.append(text[cursor:])
-        if "".join(new) != text:
-            wanted[path] = "".join(new)
+                return written
+
+        new = doc_blocks.splice(text, pairs, block)
+        if new != text:
+            wanted[path] = new
         return text, [tool for _, _, tool in pairs]
 
     def card(tool: str) -> str:
@@ -323,7 +320,6 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
     for guide, linked in sorted(guides.items()):
         where = guide.relative_to(workspace).as_posix()
         text, named = fill(guide, card)
-        new_text = wanted.get(guide, text)
         for panel in linked:
             if panel.tool not in named:
                 failing.append(f"{where}: no <!-- help:{panel.tool} --> block for its panel ({panel.where})")
@@ -331,9 +327,6 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
             title = panel.spec.get("title", "")
             if title and heading != title:
                 failing.append(f"{where}: its title {heading!r} is not its card's {title!r}")
-        lines = len(new_text.splitlines())
-        if lines > GUIDE_LINES:
-            failing.append(f"{where}: {lines} lines (the template's guide: {GUIDE_LINES} at most)")
     return wanted, failing, reported
 
 

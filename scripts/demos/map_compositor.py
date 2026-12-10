@@ -1,5 +1,5 @@
 # coding=utf-8
-"""The Map Compositor demo, one GIF for its guide (``extapps/docs/map_compositor.md``): two texture sets that share
+"""The Map Compositor demo, one GIF for its guide (``extapps/docs/tools/map_compositor.md``): two texture sets that share
 one UV layout, each painted on its own islands, merged into one set, map type by map type.
 
 The two sets are the tools' maps (``example.prepare_tools``) split into halves of the layout, each half's set

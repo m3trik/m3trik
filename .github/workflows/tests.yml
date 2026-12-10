@@ -65,7 +65,7 @@ jobs:
           # clone without it.
           TOKEN: ${{ secrets.REPO_DISPATCH_TOKEN }}
         run: |
-          for repo in pythontk uitk mayatk blendertk tentacle unitytk extapps; do
+          for repo in pythontk uitk extapps mayatk blendertk tentacle unitytk; do
             url="https://m3trik:${TOKEN}@github.com/m3trik/${repo}.git"
             if ! git clone --branch dev "${url}" "${repo}" 2>/dev/null \
                && ! git clone "${url}" "${repo}"; then
@@ -78,7 +78,7 @@ jobs:
           # precisely the "a job that ran nothing is not green" failure the
           # sibling workflows already guard against on test counts.
           missing=""
-          for repo in pythontk uitk mayatk blendertk tentacle unitytk extapps; do
+          for repo in pythontk uitk extapps mayatk blendertk tentacle unitytk; do
             [ -d "${repo}" ] || missing="${missing} ${repo}"
           done
           if [ -n "${missing}" ]; then
@@ -314,8 +314,16 @@ jobs:
       - name: README diagrams match the declared packages
         run: python m3trik/scripts/generate_readme_diagrams.py --check
 
-      # A tool guide's help block is its panel's HELP_SPEC (DOCS_STANDARD, "A
-      # tool guide shares its panel's help"): a card edited in tentacle or
+      # A passage two pages need is written once and embedded in the other
+      # (DOCS_STANDARD section 8): a copy edited by hand, or an owner's
+      # section that changed without its copies, fails here until the
+      # generator is re-run. A front page's table of subpackages is their
+      # docstrings, held the same way.
+      - name: Embedded passages and package tables match their sources
+        run: python m3trik/scripts/sync_doc_blocks.py --check
+
+      # A tool page's help block is its panel's HELP_SPEC (DOCS_STANDARD
+      # section 4, "Tool page"): a card edited in tentacle or
       # extapps fails here until the generator is re-run, as does a block that
       # names no panel or a tag with no markdown form. The same red window as
       # the diagrams: the panels are read from the siblings' dev branches.
@@ -482,12 +490,12 @@ jobs:
           TOKEN: ${{ secrets.REPO_DISPATCH_TOKEN }}
         shell: bash
         run: |
-          for repo in pythontk uitk mayatk blendertk tentacle unitytk extapps; do
+          for repo in pythontk uitk extapps mayatk blendertk tentacle unitytk; do
             url="https://m3trik:${TOKEN}@github.com/m3trik/${repo}.git"
             git clone --branch dev "${url}" "${repo}" 2>/dev/null               || git clone "${url}" "${repo}" 2>/dev/null || true
           done
           missing=""
-          for repo in pythontk uitk mayatk blendertk tentacle unitytk extapps; do
+          for repo in pythontk uitk extapps mayatk blendertk tentacle unitytk; do
             [ -d "${repo}" ] || missing="${missing} ${repo}"
           done
           if [ -n "${missing}" ]; then

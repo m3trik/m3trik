@@ -1,6 +1,6 @@
 // The Unity Manifest's demo: the example's sheet and its Maya delivery become a built, playable task.
 //
-// Segments follow unitytk/docs/manifest.md and tasks.md: Assess, Build, a person's adjustments, a changed sheet,
+// Segments follow unitytk/docs/tools/manifest.md and reference/tasks.md: Assess, Build, a person's adjustments, a changed sheet,
 // then the task played at its own pace. Run by record_demos.py unity_manifest in a windowed editor of its own
 // (demos/unity_host.py); the window is driven through UI Toolkit events (pointer down and up on its own buttons,
 // chips, menus and rows), its scene changes as a person's would be (Undo-recorded), and read with GrabPixels.

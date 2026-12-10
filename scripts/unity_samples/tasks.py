@@ -1,7 +1,7 @@
 """The Tasks sample: a cabinet task, its sheet, its delivery and its plan, made with no DCC.
 
 A small task in the Interactive build-sheet format, written in cells (pythontk's
-``docs/build_sheets.md``: a step's own row, ``IN_01`` / ``A01`` / ``B03A`` step IDs, ``SECTION X:``
+``docs/reference/formats/build_sheets.md``: a step's own row, ``IN_01`` / ``A01`` / ``B03A`` step IDs, ``SECTION X:``
 rows, then one row per action: its word and the cells it takes, each name the node's own as the
 delivery spells it): ``cabinet.csv``, read with the ``interactive`` template and held to the strict
 check; the delivery its steps play, at life size (a cabinet with a hinged door, two latches on its

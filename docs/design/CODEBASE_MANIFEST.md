@@ -1,12 +1,12 @@
 # Codebase Manifest
 
-**Nav**: [← m3trik](../AGENTS.md) · [README](../README.md) · [Code standard](CODE_STANDARD.md) · [Docs standard](DOCS_STANDARD.md)
+**Nav**: [← m3trik](../../AGENTS.md) · [README](../../README.md) · [Code standard](CODE_STANDARD.md) · [Docs standard](DOCS_STANDARD.md)
 
 The architecture of record for the ecosystem: what each package is for, where each kind of code goes, how a tool is put together, which check holds each part of the shape, and the decisions behind it. The rules themselves live in [CODE_STANDARD.md](CODE_STANDARD.md); the public surface of each package is read from its source (`api.search`). This file replaces the 2026-10 restructure plan: what the plan decided is recorded here, what it scheduled is done.
 
 ## What we are building
 
-An open source technical art pipeline for real-time 3D production, built to seven principles: simplicity (always the search for the elegant solution), modularity, structure and foundation, general over specific, one source of truth, time-tested standards and best practices, and rails and QA everywhere. This is the concept of record: the [README](../README.md) and every pitch of the codebase are written from it ([DOCS_STANDARD](DOCS_STANDARD.md), "State the concept first").
+An open source technical art pipeline for real-time 3D production, built to seven principles: simplicity (always the search for the elegant solution), modularity, structure and foundation, general over specific, one source of truth, time-tested standards and best practices, and rails and QA everywhere. This is the concept of record: the [README](../../README.md) and every pitch of the codebase are written from it ([DOCS_STANDARD](DOCS_STANDARD.md), "State the concept first").
 
 Two products of tools on four general libraries:
 
@@ -28,8 +28,8 @@ Three properties follow from that and every placement decision serves them:
 | mayatk | library | Maya host operations and every tool's Maya API half; no UI | pythontk, uitk | MIT + Commons Clause | cascade |
 | blendertk | library | The Blender mirror of mayatk, by name and behavior (signature too where a shared panel calls it); no UI | pythontk, uitk | GPL-3.0+ | cascade |
 | tentacle | product | The marking-menu launcher, and every DCC tool's panel (`.ui`) and Slots class | the four libraries (mayatk / blendertk as extras) | GPL-3.0+ | cascade |
-| extapps | product | Standalone apps: each app's engine, panel and Slots in one package; the vendored Toolbag engine | pythontk, uitk | LGPL-3.0+ | standalone |
-| unitytk | library | Unity integration: the Unity package `com.m3trik.unitytk/` (installed by one manifest line; MIT, it compiles into player builds) and the Python that drives Unity from outside (the agent host, the on-demand project builder, the compile check) | pythontk | LGPL-3.0+ / MIT | standalone |
+| extapps | product | Standalone apps: each app's engine, panel and Slots in one package; the vendored Toolbag engine | pythontk, uitk | LGPL-3.0+ | cascade |
+| unitytk | library | Unity integration: the Unity package `com.m3trik.unitytk/` (installed by one manifest line; MIT, it compiles into player builds) and the Python that drives Unity from outside (the agent host, the on-demand project builder, the compile check) | pythontk | LGPL-3.0+ / MIT | cascade |
 
 The dependency chain is `pythontk → uitk → {mayatk, blendertk} → tentacle`, with `pythontk → unitytk` and `{pythontk, uitk} → extapps` beside it. Nothing depends on a product. tentacle reaches extapps only by app name through uitk's external-app handler, which installs a missing app within the version range tentacle declares (`tentacletk[apps]`: the floor and the next-minor cap).
 
@@ -62,7 +62,7 @@ A `_`-prefixed module is internal; other packages reach a package only through i
 
 ## How the shape is held
 
-Each part of the shape has a check, so the rule it holds is stated once, in the check and the table below; every gate, with what fails it, is mapped in [`scripts/AGENTS.md`](../scripts/AGENTS.md), and what holds each shared rule (a check, review, or both) in [CODE_STANDARD §16](CODE_STANDARD.md#16-how-each-rule-is-held). The checks run in the turn that makes a change, in CI and in `push.ps1` before a release.
+Each part of the shape has a check, so the rule it holds is stated once, in the check and the table below; every gate, with what fails it, is mapped in [`scripts/AGENTS.md`](../../scripts/AGENTS.md), and what holds each shared rule (a check, review, or both) in [CODE_STANDARD §16](CODE_STANDARD.md#16-how-each-rule-is-held). The checks run in the turn that makes a change, in CI and in `push.ps1` before a release.
 
 | Part of the shape | Check |
 |:--|:--|
@@ -102,6 +102,8 @@ The calls that set the shape, with the reason each one was made. A later decisio
 | 2026-11-11 | **Every instruction file is a source or a render.** The workspace root is not a repository, so its `AGENTS.md` is rendered from `agents/workspace.md` and checked from a temporary build. | The root file was unversioned state that no fresh machine or CI run could rebuild. A repository around the root would change what every session takes for "the repo"; importing the pack sources there would load each pack twice. |
 | 2026-12-02 | **USD is authored with OpenUSD's own library,** every call to it in pythontk's `file_utils` (the `usd` package and the USD converters) behind the optional `usd` extra. The one layer written by hand is a single textured mesh, so the OBJ converters need no `pxr`. | Weighed against hand-written `.usda` text, a vendor's exchange SDK (it bundles a locked USD that clashes with a host's), a host subprocess, a plan per host, and a package of its own: only the library reads and writes every layer form, and keeping its calls in one place keeps it out of every other import. |
 | 2026-12-02 | **Each shared rule names what holds it** ([CODE_STANDARD §16](CODE_STANDARD.md#16-how-each-rule-is-held): a check, review, or both), and the checks a change reaches run in the turn that makes it, again before a release, and in CI. | A rule nothing checks rests on a reader's memory, and a gate that runs only on main reports long after the edit. More rules were weighed and declined: a rule for a problem nobody has seen costs every session its words. |
+| 2026-12-10 | **unitytk releases in the cascade, last:** each pythontk release ratchets its floor, and `push.ps1` holds its merge for the `unity` status, which it posts by running the full suite, in Unity too, on the pushed release head. | Its floor was set by hand, so a pythontk release could ship while unitytk declared an older one than the code it reads; now every ratchet is tested in Unity before it merges. It goes last so a machine without Unity still releases the rest. |
+| 2026-12-10 | **extapps releases in the cascade, after uitk:** each pythontk or uitk release ratchets its floors and releases it before tentacle, whose `apps` range Prepare writes from the extapps the run released (supersedes the 2026-10-31 release half of "off the chain": nothing still imports it). | Its floors were raised by hand, and a release needing a new upstream had to be landed by hand mid-run, before tentacle's Prepare. |
 
 ## See also
 

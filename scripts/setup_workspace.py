@@ -12,7 +12,7 @@ only where it is missing:
    cloned from the remote this clone came from. A folder that exists is left
    as it is: never fetched, reset or overwritten.
 2. The workspace's ``.venv``, with every ecosystem package present installed
-   editable (``editable_mode=compat``: ``docs/AGENT_INSTRUCTIONS.md``, Set
+   editable (``editable_mode=compat``: ``docs/design/AGENT_INSTRUCTIONS.md``, Set
    up). An existing ``.venv`` is left as it is.
 3. The root's instruction files: ``AGENTS.md`` rendered from
    ``agents/workspace.md``, its stub and its packs
@@ -182,7 +182,7 @@ def apply(steps: Sequence[Dict[str, object]], workspace: Path) -> List[str]:
 def next_steps(workspace: Path) -> str:
     """What is left to the person: their own tools' configuration."""
     return (
-        "Left to you (docs/AGENT_INSTRUCTIONS.md, Set up, steps 2 to 6): uv on PATH, then, "
+        "Left to you (docs/design/AGENT_INSTRUCTIONS.md, Set up, steps 2 to 6): uv on PATH, then, "
         f"from {workspace}:\n"
         f"  claude plugin marketplace add {sw.M3TRIK} --scope project\n"
         "  claude plugin install m3trik@m3trik --scope project"

@@ -3081,11 +3081,11 @@ else:
             self.assertIn("RESULT=True", result.stdout, out)
             self.assertIn("private", out)
 
-    def test_a_standalone_floor_pypi_cannot_satisfy_is_reported(self):
-        """``Get-StandaloneFloorProblems`` names each hand-set floor on a standalone
-        package (``extapps>=0.7.0``) that PyPI has no release for yet, and none
-        once one exists: the Prepare pre-check refuses the release on a name.
-        The index is stubbed (``Get-PypiMaxVersion``), so no network is used."""
+    def test_a_range_pin_pypi_cannot_satisfy_is_reported(self):
+        """``Get-RangePinProblems`` names each range pin (``extapps>=0.7.0``, not
+        yet written as a range) that PyPI has no release for yet, and none once
+        one exists: the Prepare pre-check refuses the release on a name. The
+        index is stubbed (``Get-PypiMaxVersion``), so no network is used."""
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             repo = root / "tentacle"
@@ -3095,18 +3095,18 @@ else:
                 encoding="utf-8",
             )
             probe = (
-                "$STANDALONE_FLOORS = @{ 'tentacle' = @('extapps') }\n"
+                "$RANGE_PINS = @{ 'tentacle' = @('extapps') }\n"
                 "function Get-PypiMaxVersion { param([string]$ProjectName) "
                 "return $script:INDEX }\n"
                 "foreach ($published in @('0.6.0', '0.7.0', '0.10.1')) {\n"
                 "    $script:INDEX = $published\n"
-                f"    $unmet = @(Get-StandaloneFloorProblems 'tentacle' '{repo}')\n"
+                f"    $unmet = @(Get-RangePinProblems 'tentacle' '{repo}')\n"
                 '    Write-Output "INDEX=$published UNMET=$($unmet -join \',\')|"\n'
                 "}\n"
                 "$script:INDEX = $null\n"
-                f"$unmet = @(Get-StandaloneFloorProblems 'tentacle' '{repo}')\n"
+                f"$unmet = @(Get-RangePinProblems 'tentacle' '{repo}')\n"
                 'Write-Output "OFFLINE UNMET=$($unmet -join \',\')|"\n'
-                f"$unmet = @(Get-StandaloneFloorProblems 'uitk' '{repo}')\n"
+                f"$unmet = @(Get-RangePinProblems 'uitk' '{repo}')\n"
                 'Write-Output "UNLISTED UNMET=$($unmet -join \',\')|"\n'
             )
             result = self._run_push_functions(root, probe)
@@ -3118,48 +3118,59 @@ else:
             self.assertIn("OFFLINE UNMET=extapps>=0.7.0|", result.stdout, out)
             self.assertIn("UNLISTED UNMET=|", result.stdout, out)
 
-    def test_every_standalone_floor_a_cascade_package_sets_is_prechecked(self):
-        """The roster, not a hand-kept subset: every floor a cascade package's
-        pyproject sets on a standalone unit (``workspace.json`` ``release:
-        standalone``) is listed in push.ps1's ``$STANDALONE_FLOORS``."""
+    def test_every_floor_a_cascade_package_sets_on_another_is_a_pin(self):
+        """$REQUIRED_PINS is the cascade's dependency graph (what a -Strict run
+        auto-includes, and the floors Prepare ratchets) and $RANGE_PINS the
+        ranges Prepare writes without starting a release: together they are the
+        roster of every floor a cascade package's pyproject sets on another,
+        extras included, each in one table. A floor missing from both would
+        never ratchet, and one on a unit outside the cascade could not: the
+        version map holds the cascade alone."""
         import json
 
         manifest = json.loads((M3TRIK_DIR / "workspace.json").read_text(encoding="utf-8"))
-        standalone = [u["path"] for u in manifest["units"] if u["release"] == "standalone"]
+        cascade = manifest["cascade"]
+        others = [u["path"] for u in manifest["units"] if u["path"] not in cascade]
         source = (M3TRIK_DIR / "push.ps1").read_text(encoding="utf-8")
-        block = re.search(r"\$STANDALONE_FLOORS = @\{(.*?)\n\}", source, re.S)
-        self.assertIsNotNone(block, "push.ps1 declares no $STANDALONE_FLOORS table")
-        listed = {
-            pkg: set(re.findall(r'"([\w-]+)"', deps))
-            for pkg, deps in re.findall(r'"(\w+)"\s*=\s*@\(([^)]*)\)', block.group(1))
-        }
-        for pkg in manifest["cascade"]:
+
+        def table(name):
+            block = re.search(r"\$%s = @\{(.*?)\n\}" % name, source, re.S)
+            self.assertIsNotNone(block, f"push.ps1 declares no ${name} table")
+            return {
+                pkg: set(re.findall(r'"([\w-]+)"', deps))
+                for pkg, deps in re.findall(r'"(\w+)"\s*=\s*@\(([^)]*)\)', block.group(1))
+            }
+
+        def floors(pkg, text, units):
+            return {
+                other
+                for other in units
+                if other != pkg and re.search(r'"%s(\[[^\]]*\])?>=' % re.escape(other), text)
+            }
+
+        required, ranges = table("REQUIRED_PINS"), table("RANGE_PINS")
+        for pkg in cascade:
             toml = ROOT / pkg / "pyproject.toml"
             if not toml.is_file():
                 continue
             text = toml.read_text(encoding="utf-8")
-            for unit in standalone:
-                if re.search(r'"%s(\[[^\]]*\])?>=' % re.escape(unit), text):
-                    with self.subTest(package=pkg, floor=unit):
-                        self.assertIn(unit, listed.get(pkg, set()))
-        # A range is a floor too: each one is prechecked the same way.
-        ranges = re.search(r"\$STANDALONE_RANGES = @\{(.*?)\n\}", source, re.S)
-        self.assertIsNotNone(ranges, "push.ps1 declares no $STANDALONE_RANGES table")
-        for pkg, deps in re.findall(r'"(\w+)"\s*=\s*@\(([^)]*)\)', ranges.group(1)):
-            for dep in re.findall(r'"([\w-]+)"', deps):
-                with self.subTest(range_package=pkg, dep=dep):
-                    self.assertIn(dep, listed.get(pkg, set()))
+            with self.subTest(package=pkg):
+                pins, spans = required.get(pkg, set()), ranges.get(pkg, set())
+                self.assertEqual(floors(pkg, text, cascade), pins | spans)
+                self.assertFalse(pins & spans, "a floor is a required pin or a range, never both")
+                self.assertEqual(floors(pkg, text, others), set(), "a floor outside the cascade never ratchets")
 
-    def test_a_standalone_range_ratchets_to_the_published_minor(self):
-        """On a release of the depending package, ``Update-StandaloneRanges``
-        writes each ``$STANDALONE_RANGES`` floor as ``>=<latest published>,<<next
-        minor>``: the range a tentacle release declares and its runtime gates
+    def test_a_range_pin_ratchets_to_the_released_minor(self):
+        """On a release of the depending package, ``Update-RangePins`` writes each
+        ``$RANGE_PINS`` floor as ``>=<released>,<<next minor>``, the release read
+        off the run's version map (what this run released, else what is
+        published): the range a tentacle release declares and its runtime gates
         extapps with, so the two move together. The floor never lowers (a
-        hand-raised one keeps its place and the cap follows it), an unreadable
-        index changes nothing, the [extras] survive, and a floor-only standalone
-        (mayatk's unitytk) stays as written. ``Get-StandaloneFloorProblems``
-        reads the range and wants a release INSIDE it. The index is stubbed, so
-        no network is used."""
+        hand-raised one keeps its place and the cap follows it), a map without
+        the dep changes nothing, the [extras] survive, and a package the table
+        does not list stays as written. ``Get-RangePinProblems`` reads the range
+        and wants a release INSIDE it. The index is stubbed, so no network is
+        used."""
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             tentacle, mayatk = root / "tentacle", root / "mayatk"
@@ -3176,38 +3187,35 @@ else:
                 (repo / "pyproject.toml").write_text(body, encoding="utf-8")
             toml = tentacle / "pyproject.toml"
             probe = (
-                "$STANDALONE_FLOORS = @{ 'tentacle' = @('extapps'); 'mayatk' = @('unitytk') }\n"
-                "$STANDALONE_RANGES = @{ 'tentacle' = @('extapps') }\n"
-                "function Get-PypiMaxVersion { param([string]$ProjectName) "
-                "return $script:INDEX }\n"
+                "$RANGE_PINS = @{ 'tentacle' = @('extapps') }\n"
                 "function Get-PypiVersions { param([string]$ProjectName) "
                 "return $script:LISTED }\n"
                 "function Show-AppsLine([string]$Tag) {\n"
                 f"    $line = (Select-String -Path '{toml}' -Pattern '^apps').Line\n"
                 '    Write-Output "$Tag=$line|"\n'
                 "}\n"
-                "$script:INDEX = '0.8.3'; $script:LISTED = @('0.7.0', '0.8.3')\n"
-                f"$plan = Get-StandaloneRangeUpdates 'tentacle' '{tentacle}'\n"
+                "$v = @{ 'extapps' = '0.8.3' }; $script:LISTED = @('0.7.0', '0.8.3')\n"
+                f"$plan = Get-RangePinUpdates 'tentacle' '{tentacle}' $v\n"
                 "Write-Output \"PLAN=$($plan['extapps'].From)->$($plan['extapps'].To)|\"\n"
-                f"$null = Update-StandaloneRanges 'tentacle' '{tentacle}'\n"
+                f"$null = Update-RangePins 'tentacle' '{tentacle}' $v\n"
                 "Show-AppsLine 'FIRST'\n"
-                f"$unmet = @(Get-StandaloneFloorProblems 'tentacle' '{tentacle}')\n"
+                f"$unmet = @(Get-RangePinProblems 'tentacle' '{tentacle}')\n"
                 "Write-Output \"UNMET=$($unmet -join ',')|\"\n"
-                f"Write-Output \"AGAIN=$((Get-StandaloneRangeUpdates 'tentacle' '{tentacle}').Count)|\"\n"
+                f"Write-Output \"AGAIN=$((Get-RangePinUpdates 'tentacle' '{tentacle}' $v).Count)|\"\n"
                 "$script:LISTED = @('0.7.0', '0.9.0')\n"
-                f"$unmet = @(Get-StandaloneFloorProblems 'tentacle' '{tentacle}')\n"
+                f"$unmet = @(Get-RangePinProblems 'tentacle' '{tentacle}')\n"
                 "Write-Output \"OUTSIDE=$($unmet -join ',')|\"\n"
-                "$script:INDEX = '0.9.0'\n"
-                f"$null = Update-StandaloneRanges 'tentacle' '{tentacle}'\n"
+                "$v['extapps'] = '0.9.0'\n"
+                f"$null = Update-RangePins 'tentacle' '{tentacle}' $v\n"
                 "Show-AppsLine 'MINOR'\n"
-                "$script:INDEX = $null\n"
-                f"Write-Output \"OFFLINE=$((Get-StandaloneRangeUpdates 'tentacle' '{tentacle}').Count)|\"\n"
+                f"Write-Output \"ABSENT=$((Get-RangePinUpdates 'tentacle' '{tentacle}' @{{}}).Count)|\"\n"
                 f"(Get-Content '{toml}' -Raw) -replace '>=0\\.9\\.0,<0\\.10', '>=1.2.0' |"
                 f" Set-Content '{toml}' -NoNewline\n"
-                "$script:INDEX = '0.9.4'\n"
-                f"$null = Update-StandaloneRanges 'tentacle' '{tentacle}'\n"
+                "$v['extapps'] = '0.9.4'\n"
+                f"$null = Update-RangePins 'tentacle' '{tentacle}' $v\n"
                 "Show-AppsLine 'KEPT'\n"
-                f"Write-Output \"FLOOR_ONLY=$((Get-StandaloneRangeUpdates 'mayatk' '{mayatk}').Count)|\"\n"
+                "$v['unitytk'] = '0.9.0'\n"
+                f"Write-Output \"UNLISTED=$((Get-RangePinUpdates 'mayatk' '{mayatk}' $v).Count)|\"\n"
             )
             result = self._run_push_functions(root, probe)
             out = result.stdout + result.stderr
@@ -3218,9 +3226,9 @@ else:
             # Only a release past the cap is listed: nothing installs inside it.
             self.assertIn("OUTSIDE=extapps>=0.8.3,<0.9|", result.stdout, out)
             self.assertIn('MINOR=apps = ["extapps[x]>=0.9.0,<0.10"]|', result.stdout, out)
-            self.assertIn("OFFLINE=0|", result.stdout, out)
+            self.assertIn("ABSENT=0|", result.stdout, out)
             self.assertIn('KEPT=apps = ["extapps[x]>=1.2.0,<1.3"]|', result.stdout, out)
-            self.assertIn("FLOOR_ONLY=0|", result.stdout, out)
+            self.assertIn("UNLISTED=0|", result.stdout, out)
             self.assertEqual(
                 (mayatk / "pyproject.toml").read_text(encoding="utf-8"),
                 '[project]\ndependencies = ["unitytk>=0.1.0"]\n',
@@ -3926,6 +3934,168 @@ else:
             self.assertNotIn("No review receipt for the current tree", out2)
             self.assertIn("Review receipt valid", out2)
             self.assertIn("dev already carries Release 0.1.1", out2)
+
+    @unittest.skipUnless(_have_git.__func__(), "git is required")
+    def test_a_package_with_a_local_status_owes_a_review_and_no_tests_receipt(self):
+        """unitytk's suite evidence is the ``unity`` run push.ps1 makes on its pushed
+        release head ($LOCAL_STATUSES), so the gate asks it for a review alone."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo, _origin = self._init_dummy_repo(root, "unitytk", "0.1.0", ["pythontk>=0.1.0"])
+            self._git(repo, "checkout", "dev")
+            (repo / "feature.py").write_text("x = 1\n", encoding="utf-8")
+            self._git(repo, "add", "-A")
+            self._git(repo, "commit", "-m", "feature")
+            self._git(repo, "push", "origin", "dev")
+            r = self._run(
+                self._push_cmd(
+                    root, "-Packages", "unitytk", "-Strict", "-Merge", "-SkipPypiCheck", "-GateReport"
+                ),
+                cwd=root,
+                timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            rows = json.loads(r.stdout.strip().splitlines()[-1])
+            if isinstance(rows, dict):  # one row: ConvertTo-Json unwraps it
+                rows = [rows]
+            self.assertEqual(
+                [(x["package"], x["class"], x["missing"]) for x in rows],
+                [("unitytk", "artifact", ["review"])],
+            )
+
+    @unittest.skipUnless(_have_git.__func__(), "git is required")
+    def test_a_pythontk_release_carries_extapps_and_unitytk_last(self):
+        """extapps pins pythontk and uitk, unitytk pythontk ($REQUIRED_PINS), so a
+        -Strict run of pythontk includes both, transitively with the rest, in the
+        cascade's order: extapps after uitk, unitytk last."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._init_dummy_repo(root, "pythontk", "0.1.0", ["qtpy"])
+            self._init_dummy_repo(root, "uitk", "0.1.0", ["pythontk>=0.1.0"])
+            self._init_dummy_repo(root, "extapps", "0.1.0", ["pythontk>=0.1.0", "uitk>=0.1.0"])
+            self._init_dummy_repo(root, "unitytk", "0.1.0", ["pythontk>=0.1.0"])
+            r = self._run(
+                self._push_cmd(root, "-Packages", "pythontk", "-Strict", "-DryRun", "-SkipPypiCheck"),
+                cwd=root,
+                timeout=300,
+            )
+            out = r.stdout + r.stderr
+            included = [line for line in out.splitlines() if "Auto-including downstream dependencies" in line]
+            self.assertEqual(len(included), 1, out)
+            self.assertIn("extapps", included[0])
+            self.assertIn("unitytk", included[0])
+            processed = re.findall(r"^Processing (\w+)\.\.\.", out, re.M)
+            self.assertEqual(processed, ["pythontk", "uitk", "extapps", "unitytk"], out)
+
+    def _local_status_repo(self, root: Path, posted: str, command: str):
+        """A pushed unitytk dev head with a github.com origin, a `gh` whose
+        ``api`` answers *posted* (the commit's combined status) from status.json,
+        and a body that runs Confirm-LocalStatus with *command* as the package's
+        status run (a Python script in _bin). Returns (repo, env, body)."""
+        repo, origin = self._init_dummy_repo(root, "unitytk", "0.1.0", ["pythontk>=0.1.0"])
+        self._retarget_origin_to_github(repo, origin, "m3trik/unitytk")
+        self._git(repo, "push", "origin", "dev")
+        bin_dir = root / "_bin"
+        bin_dir.mkdir(exist_ok=True)
+        (bin_dir / "gh.cmd").write_bytes(
+            "\r\n".join(
+                [
+                    "@echo off",
+                    'set "HERE=%~dp0"',
+                    'echo %*>>"%HERE%gh_calls.log"',
+                    'if "%1"=="api" (',
+                    '  type "%HERE%status.json"',
+                    "  exit /b 0",
+                    ")",
+                    "exit /b 1",
+                    "",
+                ]
+            ).encode("ascii")
+        )
+        (bin_dir / "status.json").write_text(posted, encoding="ascii")
+        (bin_dir / "suite.py").write_text(command, encoding="utf-8")
+        env = os.environ.copy()
+        env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+        body = (
+            f"$PYTHON = '{sys.executable}'\n"
+            "$LOCAL_STATUSES = @{ 'unitytk' = @{ Context = 'unity'; "
+            f"Command = @('{bin_dir / 'suite.py'}') }} }}\n"
+            f"$ok = Confirm-LocalStatus 'unitytk' '{repo}'\n"
+            'Write-Output "CONFIRMED=$ok|"\n'
+        )
+        return repo, env, body
+
+    #: The suite stand-in: records that it ran, then posts (or not) by rewriting
+    #: the status the fake gh answers with.
+    _SUITE = (
+        "import pathlib, sys\n"
+        "here = pathlib.Path(sys.argv[0]).parent\n"
+        "(here / 'ran').write_text('1')\n"
+        "{post}"
+        "sys.exit({code})\n"
+    )
+    _POSTED = '{"statuses":[{"context":"unity","state":"success"}]}'
+
+    @unittest.skipUnless(os.name == "nt", "the gh stand-in is a .cmd")
+    @unittest.skipUnless(_have_git.__func__(), "git is required")
+    def test_a_head_carrying_the_local_status_is_not_run_again(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _repo, env, body = self._local_status_repo(
+                root, self._POSTED, self._SUITE.format(post="", code=1)
+            )
+            result = self._run_push_functions(root, body, env=env)
+            out = result.stdout + result.stderr
+            self.assertIn("CONFIRMED=True|", result.stdout, out)
+            self.assertFalse((root / "_bin" / "ran").exists(), out)
+
+    @unittest.skipUnless(os.name == "nt", "the gh stand-in is a .cmd")
+    @unittest.skipUnless(_have_git.__func__(), "git is required")
+    def test_a_missing_local_status_is_run_on_the_pushed_head(self):
+        """Absent, the package's run goes on the head; it passes only when the
+        run passed AND the status is then on the head."""
+        post = (
+            "(here / 'status.json').write_text("
+            + repr(self._POSTED)
+            + ")\n"
+        )
+        cases = [
+            ("posted", post, 0, "CONFIRMED=True|"),
+            ("failed", "", 1, "CONFIRMED=False|"),
+            # A run that exits 0 and posts nothing (no gh sign-in) is no pass.
+            ("silent", "", 0, "CONFIRMED=False|"),
+        ]
+        for name, posts, code, want in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                _repo, env, body = self._local_status_repo(
+                    root, '{"statuses":[]}', self._SUITE.format(post=posts, code=code)
+                )
+                result = self._run_push_functions(root, body, env=env)
+                out = result.stdout + result.stderr
+                self.assertTrue((root / "_bin" / "ran").exists(), out)
+                self.assertIn(want, result.stdout, out)
+                if want.endswith("False|"):
+                    self.assertIn("run did not pass", out)
+
+    @unittest.skipUnless(os.name == "nt", "the gh stand-in is a .cmd")
+    @unittest.skipUnless(_have_git.__func__(), "git is required")
+    def test_an_unpushed_head_is_never_run_for_its_status(self):
+        """GitHub takes a status only on a commit it holds: a head ahead of
+        origin/dev is refused before the run."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo, env, body = self._local_status_repo(
+                root, '{"statuses":[]}', self._SUITE.format(post="", code=0)
+            )
+            (repo / "feature.py").write_text("x = 1\n", encoding="utf-8")
+            self._git(repo, "add", "-A")
+            self._git(repo, "commit", "-m", "unpushed")
+            result = self._run_push_functions(root, body, env=env)
+            out = result.stdout + result.stderr
+            self.assertIn("CONFIRMED=False|", result.stdout, out)
+            self.assertIn("is not origin/dev", out)
+            self.assertFalse((root / "_bin" / "ran").exists(), out)
 
     @unittest.skipUnless(_have_git.__func__(), "git is required")
     def test_gate_report_is_the_gates_verdict_as_data_and_mutates_nothing(self):
@@ -4816,9 +4986,11 @@ class TestPyprojectPins(unittest.TestCase):
     def test_internal_pins_present(self):
         expectations = {
             "uitk": ["pythontk"],
+            "extapps": ["pythontk", "uitk"],
             "mayatk": ["pythontk", "uitk"],
             "blendertk": ["pythontk", "uitk"],
             "tentacle": ["pythontk", "uitk", "mayatk", "blendertk"],
+            "unitytk": ["pythontk"],
         }
 
         for pkg, deps in expectations.items():
@@ -4841,7 +5013,7 @@ class TestPyprojectPins(unittest.TestCase):
         """
 
         pinned = []
-        for pkg in ["uitk", "mayatk", "blendertk", "tentacle"]:
+        for pkg in ["uitk", "extapps", "mayatk", "blendertk", "tentacle", "unitytk"]:
             pins = self._read_pins(pkg)
             for dep in ["pythontk", "uitk", "mayatk", "blendertk"]:
                 if dep in pins:

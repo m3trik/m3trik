@@ -3,12 +3,10 @@ Repository Manager (push.ps1)
 
 Purpose
 - Safely push changes on dev and (optionally) promote dev -> main in a controlled release order.
-- Designed for the core package chain: pythontk -> uitk -> {mayatk, blendertk} -> tentacle
-  (tentacle publishes as tentacletk on PyPI).
-- Publish order the standalone ranges impose: pythontk and uitk first, then extapps (a standalone,
-  published by its own publish.yml on main; its pythontk>=/uitk>= floors must already be on PyPI),
-  then tentacle (its extapps>=X,<Y range must resolve). push.ps1 does not release extapps: push
-  it between the uitk and tentacle releases.
+- Designed for the core package chain: pythontk -> uitk -> {extapps, mayatk, blendertk} -> tentacle
+  (tentacle publishes as tentacletk on PyPI), then unitytk (on pythontk alone; last, because
+  its merge waits on a full local Unity run, $LOCAL_STATUSES). extapps goes before tentacle,
+  whose apps extra holds a range on it ($RANGE_PINS) written from the extapps this run released.
 
 Release phases (Strict+Merge) — every phase is idempotent with an entry predicate, so a
 re-run after ANY abort resumes at the right place instead of re-doing or skipping work.
@@ -30,8 +28,8 @@ re-run after ANY abort resumes at the right place instead of re-doing or skippin
 - Prepare    classifies the dev delta (Test-ReleaseDelta). An ARTIFACT delta (anything
              that ships, or an upstream floor that must ratchet) becomes ONE commit,
              `Release X.Y.Z`: the version (Resolve-ReleaseVersion — stepped from what is
-             PUBLISHED, never from the file), the internal floors, the standalone
-             ranges ($STANDALONE_RANGES), and (tentacle) fresh parity artifacts. One release = one version = one commit; every version number
+             PUBLISHED, never from the file), the internal floors, the ranges
+             ($RANGE_PINS), and (tentacle) fresh parity artifacts. One release = one version = one commit; every version number
              reaches PyPI. A hand-edited __version__ above the published one is honored
              as a deliberate minor/major bump.
 - Push       dev -> origin/dev when ahead.
@@ -69,6 +67,11 @@ Core safety rules (Strict+Merge)
   differ from a fresh export of their recipes (Test-UnitySamples: sync_unity_samples.py
   --check in a headless mayapy; a machine without Maya fails it), after the cheap pre-passes
   and before any mutation.
+- Refuses to merge a package whose main requires a status no CI runner can post (unitytk's
+  `unity`: its full suite, the Edit Mode tests in Unity included) until its pushed head
+  carries it, and runs that suite there to post it (Confirm-LocalStatus): every floor the
+  cascade ratchets is tested in Unity before it merges. That run is the package's suite
+  evidence, so the release gate asks it for no "tests" receipt.
 - Refuses to commit, push or release a package whose own CI lint fails here (Test-Lint:
   scripts/check_lint.py runs the `ruff check` commands its workflows run, with the ruff they
   pin), on every run, before the layout's guardrails. A release once merged with that check
@@ -233,8 +236,8 @@ $SCRIPT_DIR = Split-Path -Parent $MyInvocation.MyCommand.Definition
 # The cascade -- the release order, and the packages that support strict validation --
 # is declared once, in workspace.json beside this script (CODE_STANDARD section 0).
 # blendertk releases in parallel with mayatk (both consume uitk), so it sits after mayatk
-# and before tentacle; unitytk and extapps are "standalone" there (floor-pinned, not
-# cascaded). Nothing here re-lists the set: sync_workspace.py checks what cannot read it.
+# and before tentacle, as extapps does; unitytk goes last. Nothing here re-lists the set:
+# sync_workspace.py checks what cannot read it.
 $WORKSPACE_MANIFEST = Get-Content -Raw -Encoding UTF8 (Join-Path $SCRIPT_DIR "workspace.json") | ConvertFrom-Json
 $RELEASE_ORDER = @($WORKSPACE_MANIFEST.cascade)
 $STRICT_PACKAGES = @($WORKSPACE_MANIFEST.cascade)
@@ -252,32 +255,37 @@ $M3TRIK_SCRIPTS = Join-Path (Join-Path $ROOT "m3trik") "scripts"
 
 # Internal (in-chain) pins each package carries — the SAME set is kept in sync in
 # its pyproject.toml AND checked for availability on PyPI, so it lives in one place.
-# unitytk is intentionally excluded everywhere (off-chain: floor-pinned, not cascaded).
+# It is the dependency graph too: a -Strict run releases every package that pins one
+# in the run ($CASCADE_DEPENDENTS), since that floor ratchets.
 $REQUIRED_PINS = @{
     "uitk"      = @("pythontk")
+    "extapps"   = @("pythontk", "uitk")
     "mayatk"    = @("pythontk", "uitk")
     "blendertk" = @("pythontk", "uitk")
     "tentacle"  = @("pythontk", "uitk", "mayatk", "blendertk")
+    "unitytk"   = @("pythontk")
 }
 
-# Floors a package sets by hand on a standalone (off-cascade) unit -- one that publishes
-# on its own `publish.yml`. Nothing here syncs them (except the $STANDALONE_RANGES below);
-# Prepare checks that PyPI already carries a release each one accepts (Get-StandaloneFloorProblems), so a release cannot
-# ship a floor that installs nowhere: the standalone package publishes first.
-# test_push pins this table to every such floor the cascade's pyprojects declare.
-$STANDALONE_FLOORS = @{
-    "tentacle"  = @("extapps")
+# Upstream -> the packages that pin it directly, read off $REQUIRED_PINS; the auto-cascade
+# below follows it transitively.
+$CASCADE_DEPENDENTS = @{}
+foreach ($dependent in $REQUIRED_PINS.Keys) {
+    foreach ($upstream in $REQUIRED_PINS[$dependent]) {
+        if (-not $CASCADE_DEPENDENTS.ContainsKey($upstream)) { $CASCADE_DEPENDENTS[$upstream] = @() }
+        $CASCADE_DEPENDENTS[$upstream] += $dependent
+    }
 }
 
-# The standalone floors of $STANDALONE_FLOORS that Prepare writes as a RANGE on the
-# depending package's release (Update-StandaloneRanges): the floor rises to the latest
-# published release, never lower than declared, and a cap follows it to the next minor
-# (`extapps>=0.8.3,<0.9`) -- the releases that package was released against. Its runtime
-# reads the range back from its own metadata to gate the provider it opens (uitk's
-# ExternalAppHandler.add_provider), so the two cannot drift. A ratchet alone is not a
-# reason to release: it rides on a release the package makes anyway. A floor listed
-# above and not here keeps its hand-set value.
-$STANDALONE_RANGES = @{
+# Floors a package states as a RANGE on another cascade package, which Prepare writes on
+# the depending package's release (Update-RangePins): the floor rises to the release this
+# run made, else the published one ($Versions), never lower than declared, and a cap follows
+# it to the next minor (`extapps>=0.8.3,<0.9`) -- the releases that package was released
+# against. Its runtime reads the range back from its own metadata to gate the provider it
+# opens (uitk's ExternalAppHandler.add_provider), so the two cannot drift. Unlike a required
+# pin, a range starts no release: it rides on one the package makes anyway. Prepare checks
+# that PyPI carries a release inside it (Get-RangePinProblems). test_push holds the two
+# tables to every floor the cascade's pyprojects set.
+$RANGE_PINS = @{
     "tentacle" = @("extapps")
 }
 
@@ -287,6 +295,22 @@ $STANDALONE_RANGES = @{
 # to a Release asset (a blob link hands "Save link as" an HTML page).
 $RELEASE_ASSETS = @{
     "tentacle" = @("tentacle/tentacle_installer.py")
+}
+
+# Commit statuses a package's main requires that no CI runner can post, because the suite
+# needs an application and a license a runner lacks: unitytk's `unity`, its full suite with
+# the Edit Mode tests in Unity (unitytk/AGENTS.md, "The release receipt"). Command runs from
+# the repo, on a clean tree, and posts Context on HEAD only when everything passed. Before
+# the merge, push.ps1 runs it on the pushed release head unless that head already carries
+# the status (Confirm-LocalStatus): on exactly what merges, against the workspace's
+# upstreams -- in a cascade, the trees this run has just released -- so a ratcheted floor
+# is tested before it ships. That run is the package's suite evidence, so the release gate
+# asks it for no "tests" receipt (Get-GateVerdict).
+$LOCAL_STATUSES = @{
+    "unitytk" = @{
+        Context = "unity"
+        Command = @("tests/run_tests.py", "--all", "--strict-env", "--post-status")
+    }
 }
 
 # ------------------------------------------------------------------------------------------------
@@ -743,7 +767,10 @@ function Get-GateVerdict {
         return $verdict
     }
     $checks = @('review')
-    if (-not $SkipTestsReceipt) { $checks += 'tests' }
+    # A package with a local status gets its suite evidence from that run, on the release
+    # head itself (Confirm-LocalStatus), never from a receipt.
+    $localStatus = $LOCAL_STATUSES -and $LOCAL_STATUSES.ContainsKey($PackageName)
+    if (-not $SkipTestsReceipt -and -not $localStatus) { $checks += 'tests' }
     foreach ($c in $checks) {
         if (-not (Test-Receipt -PackageName $PackageName -RepoPath $RepoPath -Check $c -TreeHash $verdict.Hash)) {
             $verdict.Missing += $c
@@ -1271,21 +1298,21 @@ function Get-InternalPinUpdates {
     return $updates
 }
 
-function Get-StandaloneFloorProblems {
-    # The hand-set floors in *PackageName*'s pyproject.toml on standalone units
-    # ($STANDALONE_FLOORS) that PyPI has no release for: "<dep>>=<floor>" each, with
-    # its cap when it is a range ("<dep>>=<floor>,<<cap>": a release inside it).
-    # Check only, never an edit. An unreadable index proves nothing, so a floor it
-    # cannot confirm is reported too (as the in-chain pre-check refuses offline).
+function Get-RangePinProblems {
+    # The range pins in *PackageName*'s pyproject.toml ($RANGE_PINS) that PyPI has no
+    # release for: "<dep>>=<floor>,<<cap>" each (a release inside it), or "<dep>>=<floor>"
+    # for one not yet written as a range. Check only, never an edit. An unreadable index
+    # proves nothing, so a floor it cannot confirm is reported too (as the pin pre-check
+    # refuses offline).
     param([string]$PackageName, [string]$RepoPath)
     $problems = @()
-    if (-not $STANDALONE_FLOORS -or -not $STANDALONE_FLOORS.ContainsKey($PackageName)) {
+    if (-not $RANGE_PINS -or -not $RANGE_PINS.ContainsKey($PackageName)) {
         return $problems
     }
     $tomlFile = Join-Path $RepoPath "pyproject.toml"
     if (-not (Test-Path $tomlFile)) { return $problems }
     $content = Get-Content $tomlFile -Raw
-    foreach ($dep in $STANDALONE_FLOORS[$PackageName]) {
+    foreach ($dep in $RANGE_PINS[$PackageName]) {
         $pattern = '"' + $dep + '(\[[^\]]*\])?>=([0-9.]+)(?:\s*,\s*<\s*([0-9.]+))?"'
         if ($content -notmatch $pattern) { continue }
         $floorText = $Matches[2]
@@ -1316,36 +1343,36 @@ function ConvertTo-VersionOrBound {
     return ConvertTo-VersionOrNull $Text
 }
 
-function Get-StandaloneRangeUpdates {
-    # The range edits Update-StandaloneRanges would make on *PackageName*'s
-    # pyproject.toml: @{ dep = @{ From; To } }, each the specifier after the name
-    # (">=0.7.0" -> ">=0.8.3,<0.9"). Pure computation over the file and the
-    # index's latest release ($STANDALONE_RANGES): the floor rises to what is
-    # published and is NEVER lowered (a declared floor above it stays, and the cap
-    # follows it), the cap is the floor's next minor. Nothing for a dep the index
-    # cannot answer for -- a ratchet that cannot see what is published keeps what
-    # is declared -- or whose specifier is not a floor with an optional cap (a
-    # hand-written spec is left alone).
-    param([string]$PackageName, [string]$RepoPath)
+function Get-RangePinUpdates {
+    # The range edits Update-RangePins would make on *PackageName*'s pyproject.toml:
+    # @{ dep = @{ From; To } }, each the specifier after the name (">=0.7.0" ->
+    # ">=0.8.3,<0.9"). Pure computation over the file and the version map ($RANGE_PINS;
+    # *Versions* holds what this run released, else what is published): the floor rises
+    # to it and is NEVER lowered (a declared floor above it stays, and the cap follows
+    # it), the cap is the floor's next minor. Nothing for a dep the map does not hold --
+    # a ratchet that cannot see what is published keeps what is declared -- or whose
+    # specifier is not a floor with an optional cap (a hand-written spec is left alone).
+    param([string]$PackageName, [string]$RepoPath, [hashtable]$Versions)
     $updates = @{}
-    if (-not $STANDALONE_RANGES -or -not $STANDALONE_RANGES.ContainsKey($PackageName)) {
+    if (-not $RANGE_PINS -or -not $RANGE_PINS.ContainsKey($PackageName)) {
         return $updates
     }
     $tomlFile = Join-Path $RepoPath "pyproject.toml"
     if (-not (Test-Path $tomlFile)) { return $updates }
     $content = Get-Content $tomlFile -Raw
-    foreach ($dep in $STANDALONE_RANGES[$PackageName]) {
+    foreach ($dep in $RANGE_PINS[$PackageName]) {
         $pattern = '"' + $dep + '(\[[^\]]*\])?(?<spec>>=\s*(?<floor>[0-9.]+)(?:\s*,\s*<\s*[0-9.]+)?)"'
         if ($content -notmatch $pattern) { continue }
         $current = $Matches['spec']
         $floorText = $Matches['floor']
         $floor = ConvertTo-VersionOrBound $floorText
-        $published = ConvertTo-VersionOrNull (Get-PypiMaxVersion (Get-PypiProjectName $dep))
+        $published = $null
+        if ($Versions -and $Versions.ContainsKey($dep)) { $published = ConvertTo-VersionOrNull $Versions[$dep] }
         if (-not $floor -or -not $published) { continue }
         $target = $published
         $targetText = $published.ToString()
         if ($floor -gt $published) {
-            Write-Host "    Keeping $dep>=$floorText (declared floor is above the published $published)" -ForegroundColor DarkGray
+            Write-Host "    Keeping $dep>=$floorText (declared floor is above the released $published)" -ForegroundColor DarkGray
             $target = $floor
             $targetText = $floorText
         }
@@ -1357,12 +1384,12 @@ function Get-StandaloneRangeUpdates {
     return $updates
 }
 
-function Update-StandaloneRanges {
-    # Apply Get-StandaloneRangeUpdates to pyproject.toml, at every place the dep
-    # is required (a dependency and an extra alike), keeping its [extras]. Pure
+function Update-RangePins {
+    # Apply Get-RangePinUpdates to pyproject.toml, at every place the dep is
+    # required (a dependency and an extra alike), keeping its [extras]. Pure
     # edit: no version bump, no commit -- Prepare folds it into the Release commit.
-    param([string]$PackageName, [string]$RepoPath)
-    $updates = Get-StandaloneRangeUpdates $PackageName $RepoPath
+    param([string]$PackageName, [string]$RepoPath, [hashtable]$Versions)
+    $updates = Get-RangePinUpdates $PackageName $RepoPath $Versions
     if ($updates.Count -eq 0) { return $false }
     $tomlFile = Join-Path $RepoPath "pyproject.toml"
     $content = Get-Content $tomlFile -Raw
@@ -2215,6 +2242,77 @@ function Merge-ToMainViaPR {
     return (Wait-ForPRMerged $repoSlug $pr $PRMergeTimeoutSeconds)
 }
 
+function Get-CommitStatusState {
+    # The latest state of the commit status *Context* on *Sha* ("success", "failure",
+    # "error", "pending"); "" when none is posted; $null when GitHub cannot be read.
+    param([string]$RepoSlug, [string]$Sha, [string]$Context)
+    $json = gh api "repos/$RepoSlug/commits/$Sha/status" 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $json) { return $null }
+    try { $statuses = @(($json | ConvertFrom-Json).statuses) } catch { return $null }
+    $match = @($statuses | Where-Object { $_.context -eq $Context })
+    if ($match.Count -eq 0) { return "" }
+    return [string]$match[0].state
+}
+
+function Confirm-LocalStatus {
+    # $true when *PackageName*'s pushed head carries the status its main requires and no
+    # CI runner can post ($LOCAL_STATUSES); $true for a package with none. Absent, the
+    # package's own command runs on that head, posting the status when everything passed,
+    # and the head is read again. After the push, before the merge: GitHub takes a status
+    # only on a commit it holds, and the run must be on exactly what merges.
+    param([string]$PackageName, [string]$RepoPath)
+    if (-not $LOCAL_STATUSES -or -not $LOCAL_STATUSES.ContainsKey($PackageName)) { return $true }
+    $context = $LOCAL_STATUSES[$PackageName].Context
+    $command = @($LOCAL_STATUSES[$PackageName].Command)
+    $slug = Get-GitHubRepoSlug $RepoPath
+    if (-not $slug -or -not (Get-Command gh -ErrorAction SilentlyContinue)) {
+        Write-Err "$PackageName's main requires the '$context' status, and GitHub cannot be read here (gh, or a GitHub origin)"
+        return $false
+    }
+    Push-Location $RepoPath
+    try {
+        git fetch origin dev --quiet 2>&1 | Out-Null
+        $head = "$(git rev-parse HEAD 2>$null)".Trim()
+        $pushed = "$(git rev-parse origin/dev 2>$null)".Trim()
+    }
+    finally { Pop-Location }
+    if (-not $head -or $head -ne $pushed) {
+        Write-Err "$PackageName's HEAD ($head) is not origin/dev ($pushed): the '$context' status goes on the pushed head"
+        return $false
+    }
+    $short = $head.Substring(0, 7)
+    $state = Get-CommitStatusState $slug $head $context
+    if ($null -eq $state) {
+        Write-Err "Cannot read the '$context' status of $PackageName $short (gh api failed)"
+        return $false
+    }
+    if ($state -eq "success") {
+        Write-Skip "'$context' already passed on $PackageName $short"
+        return $true
+    }
+    Write-Step "Running $PackageName's '$context' suite on $short (its main requires it, and no CI runner can run it)..."
+    Write-Host "    $PYTHON $($command -join ' ')" -ForegroundColor DarkGray
+    Push-Location $RepoPath
+    try {
+        & $PYTHON @command | Out-Host
+        $code = $LASTEXITCODE
+    }
+    finally { Pop-Location }
+    $state = Get-CommitStatusState $slug $head $context
+    if ($code -eq 0 -and $state -eq "success") {
+        Write-Success "'$context' passed and posted on $PackageName $short"
+        return $true
+    }
+    Write-Err "$PackageName's '$context' run did not pass on $short (exit $code), so its main cannot take this release."
+    Write-Host @"
+  The run is the full suite with --strict-env, so a skipped environment fails it too:
+  Unity's CLI and an editor with its license, and the fixtures (UNITYTK_TEST_ASSETS).
+  Fix on dev (or stage the environment), then re-run this same command: every phase
+  resumes, and the suite runs again on the new head.
+"@ -ForegroundColor Yellow
+    return $false
+}
+
 function Invoke-GitStdout {
     # Run git with $Arguments in $RepoPath (absolute), copying its stdout UNTOUCHED
     # into the writable stream $Destination; stderr is discarded. Returns git's exit
@@ -2690,7 +2788,7 @@ function Invoke-PreparePhase {
         foreach ($dep in $pins.Keys) {
             Write-Step "[DryRun] Would pin $dep>=$($pins[$dep].To) (was >=$($pins[$dep].From))"
         }
-        $ranges = Get-StandaloneRangeUpdates $PackageName $RepoPath
+        $ranges = Get-RangePinUpdates $PackageName $RepoPath $Versions
         foreach ($dep in $ranges.Keys) {
             Write-Step "[DryRun] Would pin $dep$($ranges[$dep].To) (was $($ranges[$dep].From))"
         }
@@ -2721,7 +2819,7 @@ function Invoke-PreparePhase {
             $changed = $true
         }
         if (Update-InternalPins $PackageName $RepoPath $Versions) { $changed = $true }
-        if (Update-StandaloneRanges $PackageName $RepoPath) { $changed = $true }
+        if (Update-RangePins $PackageName $RepoPath $Versions) { $changed = $true }
         # push.ps1's own edit is the new pinned tree: what the Release commit holds.
         $null = Set-GatedTree $PackageName $RepoPath
 
@@ -2814,9 +2912,12 @@ function Invoke-PreparePhase {
     if (-not $postHash) { $postHash = Get-TreeHash $RepoPath }
     Copy-ReceiptsToTree $PackageName $preHash $postHash
 
-    # Upstream floors this release pins must already be installable.
-    if (-not $SkipPypiCheck -and $REQUIRED_PINS.ContainsKey($PackageName)) {
-        foreach ($dep in $REQUIRED_PINS[$PackageName]) {
+    # Upstream floors this release pins, ranges included, must already be installable.
+    if (-not $SkipPypiCheck) {
+        $pinned = @()
+        if ($REQUIRED_PINS.ContainsKey($PackageName)) { $pinned += $REQUIRED_PINS[$PackageName] }
+        if ($RANGE_PINS -and $RANGE_PINS.ContainsKey($PackageName)) { $pinned += $RANGE_PINS[$PackageName] }
+        foreach ($dep in $pinned) {
             if (-not $Versions.ContainsKey($dep)) { continue }
             $depVer = $Versions[$dep]
             $pypiName = Get-PypiProjectName $dep
@@ -2829,12 +2930,12 @@ function Invoke-PreparePhase {
             }
         }
     }
-    # So must its hand-set floors on standalone packages, which publish on their own.
+    # And a range must hold a release: a floor raised by hand above every one fails here.
     if (-not $SkipPypiCheck) {
-        $unmet = @(Get-StandaloneFloorProblems $PackageName $RepoPath)
+        $unmet = @(Get-RangePinProblems $PackageName $RepoPath)
         if ($unmet.Count -gt 0) {
             Write-Err "PyPI has no release satisfying $($unmet -join ', ') yet (or cannot be reached)."
-            Write-Err "Publish the standalone package first (its own publish.yml on main), then re-run."
+            Write-Err "Release that package first (list it in -Packages), then re-run."
             Write-Err "Use -SkipPypiCheck to override, but this can break installs."
             return $null
         }
@@ -2948,23 +3049,18 @@ if ($reposToProcess.Count -eq 0) {
 # This ensures that version bumps propagate correctly through the ecosystem.
 # ------------------------------------------------------------------------------------------------
 if ($Strict) {
-    # Define the dependency graph (Upstream -> [Downstream1, Downstream2...])
-    $dependencyGraph = @{
-        "pythontk"  = @("uitk", "mayatk", "blendertk", "tentacle")
-        "uitk"      = @("mayatk", "blendertk", "tentacle")
-        "mayatk"    = @("tentacle")
-        "blendertk" = @("tentacle")
-    }
-
+    # Every package that pins one in the run, transitively ($CASCADE_DEPENDENTS).
     $initialNames = @($reposToProcess.Name)
     $cascadeExtras = @()
-
-    foreach ($pkgName in $initialNames) {
-        if ($dependencyGraph.ContainsKey($pkgName)) {
-            foreach ($downstream in $dependencyGraph[$pkgName]) {
-                if ($initialNames -notcontains $downstream -and $cascadeExtras -notcontains $downstream) {
-                    $cascadeExtras += $downstream
-                }
+    $queue = [System.Collections.Generic.Queue[string]]::new()
+    foreach ($pkgName in $initialNames) { $queue.Enqueue($pkgName) }
+    while ($queue.Count -gt 0) {
+        $upstreamName = $queue.Dequeue()
+        if (-not $CASCADE_DEPENDENTS.ContainsKey($upstreamName)) { continue }
+        foreach ($downstream in $CASCADE_DEPENDENTS[$upstreamName]) {
+            if ($initialNames -notcontains $downstream -and $cascadeExtras -notcontains $downstream) {
+                $cascadeExtras += $downstream
+                $queue.Enqueue($downstream)
             }
         }
     }
@@ -3170,7 +3266,9 @@ if ($Merge -and $Strict -and -not $SkipReview) {
         } else {
             Write-Success "Review receipt valid: $gateName@$gateHash"
         }
-        if ($SkipTestsReceipt) {
+        if ($LOCAL_STATUSES.ContainsKey($gateName)) {
+            Write-Skip "Tests: $gateName's are its '$($LOCAL_STATUSES[$gateName].Context)' run on the release head, before the merge"
+        } elseif ($SkipTestsReceipt) {
             $testsBypassed += "$gateName@$gateHash"
         } elseif ($gateVerdict.Missing -contains 'tests') {
             $testsMissing += "$gateName@$gateHash"
@@ -3334,7 +3432,7 @@ foreach ($repo in $reposToProcess) {
     #     so a merged release finishes whatever dev has gained since; after the safety
     #     preflight, since the checks parse pyproject.toml and an unsafe tree is the
     #     preflight's to report. The budget counts every package of the run as the run would
-    #     commit it, the rest as committed (docs/CONTEXT_BUDGET.md). A failure in a cascade
+    #     commit it, the rest as committed (docs/design/CONTEXT_BUDGET.md). A failure in a cascade
     #     holds the packages after it rather than breaking, so each still finishes its own
     #     merged release first.
     if ($holdNewReleases) {
@@ -3462,9 +3560,19 @@ foreach ($repo in $reposToProcess) {
             continue
         }
         if ($DryRun) {
+            if ($LOCAL_STATUSES.ContainsKey($pkgName)) {
+                Write-Step "[DryRun] Would require '$($LOCAL_STATUSES[$pkgName].Context)' on the pushed head, running its suite there when absent"
+            }
             if ($prepared.Class -eq 'must-reach-main') { Write-Step "[DryRun] Would merge to main WITHOUT a version (CI/docs-only delta)" }
             else { Write-Step "[DryRun] Would merge to main and push" }
         } else {
+            # Branch protection requires it, so a merge without it could only sit BLOCKED.
+            if (-not (Confirm-LocalStatus $pkgName $repoPath)) {
+                $results[$pkgName] = "status-failed"
+                $anyErrors = $true
+                if ($stopOnFailure) { break }
+                continue
+            }
             $mergeOk = $false
             if ($UsePR) {
                 $verdict = Merge-ToMainViaPR $repoPath $pkgName
@@ -3526,6 +3634,7 @@ foreach ($repo in $reposToProcess) {
         "push-failed" { Write-Err "$pkg - Push failed" }
         "tree-moved" { Write-Err "$pkg - Changed after the release gate passed it; nothing committed (see above)" }
         "merge-dead" { Write-Err "$pkg - PR cannot merge (conflict, a red REQUIRED check, or a missing review; see above)" }
+        "status-failed" { Write-Err "$pkg - Its '$($LOCAL_STATUSES[$pkg].Context)' run did not pass on the pushed head; not merged (see above)" }
         "merge-failed" { Write-Err "$pkg - Merge failed" }
         "merge-conflict" { Write-Err "$pkg - Merge conflicts" }
         "workflow-failed" { Write-Err "$pkg - Workflow failed/timed out" }

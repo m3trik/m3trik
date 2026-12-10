@@ -68,7 +68,7 @@ class TestUnits(unittest.TestCase):
     def test_the_real_default_is_what_the_m3trik_distribution_installs(self):
         self.assertEqual(
             setup.default_units(),
-            ["pythontk", "uitk", "mayatk", "blendertk", "tentacle", "extapps"],
+            ["pythontk", "uitk", "mayatk", "blendertk", "tentacle", "unitytk", "extapps"],
         )
 
     def test_all_names_each_declared_repo_once_and_an_unknown_name_is_refused(self):

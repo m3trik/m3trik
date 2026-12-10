@@ -15,16 +15,19 @@ Usage:
     python check_api_surface.py mayatk --changes   # the delta since the last
                                                    # release, and retirement debt
     python check_api_surface.py --shadows          # names two packages define
-    python check_api_surface.py --floors           # a standalone package's floors
-                                                   # carry the names it uses
+    python check_api_surface.py extapps --floors   # its floors carry the names
+                                                   # it uses
     python check_api_surface.py mayatk --semver --since v0.30.0   # another baseline
     python check_api_surface.py unitytk --semver --published 0.6.0 --release 0.7.0
                                                    # the whole gate as an exit code,
-                                                   # for a standalone publish.yml
+                                                   # for a publish.yml that judges
+                                                   # a push to main itself
 
-``--floors`` fails when a standalone package's hand-set floor on an
-ecosystem package (unitytk's ``pythontk>=``) names a release that lacks a
-name its Python reaches there: no cascade ratchets such a floor. It reads the
+``--floors`` fails when a package's floor on an ecosystem package (extapps'
+``uitk>=``) names a release that lacks a name its Python reaches there: a
+cascade release ratchets a floor to the release it was tested with, and this
+holds it there between releases (with no package named, it reads the
+standalone ones, which no cascade ratchets). It reads the
 floor's ``v<floor>`` tag, or the working tree for a floor above the newest
 tag (the pending release, which publishes first), so it needs the upstream's
 tags (a CI checkout's ``fetch-depth: 0``); without them it says so and passes.

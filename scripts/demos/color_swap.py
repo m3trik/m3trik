@@ -1,5 +1,5 @@
 # coding=utf-8
-"""The Color Swap demo, one GIF for its guide (``extapps/docs/color_swap.md``): the tools' base color map (the key
+"""The Color Swap demo, one GIF for its guide (``extapps/docs/tools/color_swap.md``): the tools' base color map (the key
 tag bright green, the screwdriver's handle orange: ``example.prepare_tools``) opened, a swap added and its From picked
 on the tag, which turns the app's orange with every scratch and shade kept.
 

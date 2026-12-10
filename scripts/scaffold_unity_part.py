@@ -3,7 +3,7 @@
 """Start a part of unitytk's Unity package from its scaffold.
 
 The base architecture's rails: every part starts from a scaffold, which writes a
-failing test (unitytk/docs/parts/<kind>.md say what each part holds). Each kind
+failing test (unitytk/docs/design/<kind>.md say what each part holds). Each kind
 writes its folders, its assembly definitions, every file's and folder's ``.meta``
 (a fresh GUID, in the format Unity writes, so the editor rewrites nothing), its
 main type with a ``Prior art:`` record to fill in, and for a feature a failing
@@ -106,10 +106,10 @@ class UnityScaffold:
     def feature(self, feature: str) -> None:
         base = f"Features/{feature}"
         if (self.root / base).exists():
-            raise SystemExit(f"{self.root / base} exists: split today's code into it by hand (docs/parts/feature.md)")
+            raise SystemExit(f"{self.root / base} exists: move the code into it by hand (docs/design/feature.md)")
         core = ["M3trik.Unitytk.Core", "M3trik.Unitytk.Contracts"]
         # The actions class is the feature's plural, or <Feature>Actions where the
-        # name is plural already (docs/parts/feature.md: RenderEffectsActions).
+        # name is plural already (docs/design/feature.md: RenderEffectsActions).
         actions = f"{feature}Actions" if feature.endswith("s") else f"{feature}s"
         self.asmdef(f"{base}/Runtime", f"M3trik.Unitytk.{feature}", core)
         self.asmdef(f"{base}/Editor", f"M3trik.Unitytk.{feature}.Editor",

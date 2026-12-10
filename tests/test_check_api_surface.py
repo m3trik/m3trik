@@ -1027,10 +1027,10 @@ class TestBackCompatWaiver(_NoticeFixture):
 
 class TestSemverJudgesARelease(_NoticeFixture):
     """``--semver --published <PyPI's> --release <this>``: the whole gate as
-    an exit code, for a release no push.ps1 makes (unitytk's and extapps'
+    an exit code, for a merge push.ps1 did not make (unitytk's and extapps'
     ``publish.yml``): a removal nothing accounts for, a held one, or a release
     below the bump its removals owe exits 1. With nothing published, or no
-    release tag in the repo yet (extapps), there is nothing to judge against:
+    release tag in the repo yet, there is nothing to judge against:
     exit 0, said; a published version whose tag is missing among others has
     no verdict (exit 2), as push.ps1 refuses it. Added: 2026-11-08"""
 
@@ -1088,8 +1088,20 @@ class TestSemverJudgesARelease(_NoticeFixture):
         self.assertEqual(rc, 2, err)
         self.assertIn("v0.1.0", err)
 
+    @staticmethod
+    def _gated_publishes():
+        """(package, publish.yml) for each ecosystem package whose publish
+        workflow judges a push to ``main`` itself (a ``version`` job): unitytk's
+        and extapps', kept for a merge push.ps1 did not make."""
+        import yaml
+
+        for name in g.ECOSYSTEM_PACKAGES:
+            path = g.REPO_ROOT / name / ".github" / "workflows" / "publish.yml"
+            if path.is_file() and "version" in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]:
+                yield name, path
+
     def test_the_workflows_read_pypi_or_fail_never_guess_none(self):
-        """Each standalone ``publish.yml``'s version step, run under bash with
+        """Each gated ``publish.yml``'s version step, run under bash with
         a stand-in ``pip`` and ``python``: a version PyPI lists is the
         baseline, a package PyPI has never heard of is ``none``, and any other
         pip failure (the network) fails the step instead of reading as a first
@@ -1105,10 +1117,7 @@ class TestSemverJudgesARelease(_NoticeFixture):
             "unknown": ("echo 'ERROR: No matching distribution found for pkg' >&2", 1),
             "offline": ("echo 'ERROR: Could not fetch URL: connection error' >&2", 1),
         }
-        for name in g.standalone_packages():
-            path = g.REPO_ROOT / name / ".github" / "workflows" / "publish.yml"
-            if not path.is_file():
-                continue
+        for name, path in self._gated_publishes():
             steps = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["version"]["steps"]
             script = next(s["run"] for s in steps if s.get("id") == "version")
             for mode, (body, code) in pips.items():
@@ -1142,16 +1151,13 @@ class TestSemverJudgesARelease(_NoticeFixture):
                     self.assertIn(f"--published {want}", (Path(td) / "calls").read_text(), said)
                     self.assertIn(f"published={want}", out.read_text(), said)
 
-    def test_every_standalone_publish_runs_the_gate_before_it_publishes(self):
-        """The workflows that publish a package no cascade releases (unitytk,
+    def test_every_gated_publish_runs_the_gate_before_it_publishes(self):
+        """The workflows that judge a push to ``main`` themselves (unitytk,
         extapps) run it: a ``semver`` job ``publish`` needs, judging the
         version it publishes against PyPI's."""
         import yaml
 
-        for name in g.standalone_packages():
-            path = g.REPO_ROOT / name / ".github" / "workflows" / "publish.yml"
-            if not path.is_file():
-                continue
+        for name, path in self._gated_publishes():
             with self.subTest(package=name):
                 jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
                 self.assertIn("semver", jobs["publish"]["needs"])

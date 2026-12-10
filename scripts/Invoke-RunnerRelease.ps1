@@ -1,7 +1,7 @@
 <#
 Invoke-RunnerRelease.ps1 -- release the cascade from the release runner, gates intact.
 
-What the private release repo's Release workflow runs (docs/RELEASE_RUNNER.md) on the
+What the private release repo's Release workflow runs (docs/runbooks/release_runner.md) on the
 self-hosted runner Install-ReleaseRunner.ps1 sets up on the machine that has Maya and
 Blender. It never touches a person's working trees: it runs in a DEDICATED workspace
 (-Root, marked by the installer's .release-runner file) that it resets to origin/dev
@@ -50,9 +50,12 @@ $RUNNER_MARKER = ".release-runner"
 
 #: Each cascade package's FULL suite, relative to the workspace root: what a tests
 #: receipt asserts ran green against the tree being published (m3trik/AGENTS.md).
+#: unitytk has none here: its suite needs Unity, and push.ps1 runs it on the release
+#: head itself ($LOCAL_STATUSES), which a runner without Unity cannot pass.
 $SUITES = @{
     "pythontk"  = @("pythontk/tests/run_tests.py")
     "uitk"      = @("uitk/tests/run_tests.py")
+    "extapps"   = @("extapps/tests/run_tests.py")
     "mayatk"    = @("mayatk/tests/run_tests.py", "--all")
     "blendertk" = @("blendertk/tests/run_tests.py")
     "tentacle"  = @("tentacle/tests/run_tests.py", "--in-maya")
@@ -73,8 +76,7 @@ function Read-Manifest {
 }
 
 function Get-WorkspaceRepos {
-    # The repos a release reads: the cascade, the standalone units (unitytk's samples are
-    # checked against Maya's export; tentacle's extapps floor), and m3trik.
+    # The repos a release reads: the cascade, any standalone unit, and m3trik.
     param($Manifest)
     $standalone = @($Manifest.units | Where-Object { $_.release -eq "standalone" } | ForEach-Object { $_.path })
     return @(@($Manifest.cascade) + $standalone + @("m3trik") | Select-Object -Unique)

@@ -510,7 +510,7 @@ class TestGeneratedTypes(unittest.TestCase):
                 self.assertEqual(s._cs_member("k", node, "TestRecord"), expected)
 
     def test_the_deliverable_format_reference_is_current(self):
-        """``DELIVERABLE_FORMAT.md`` is generated whole from the declarations
+        """``deliverable_format.md`` is generated whole from the declarations
         (the same check as ``--check``): a row and a section per record, each
         at the version every file states it in, where it states it: the note at
         each format's head, every other record on ``data_export``.
@@ -532,7 +532,7 @@ class TestGeneratedTypes(unittest.TestCase):
         self.assertEqual(
             _text(s.FORMAT_MD),
             text,
-            "stale DELIVERABLE_FORMAT.md -- run m3trik/scripts/sync_scene_records.py",
+            "stale deliverable_format.md -- run m3trik/scripts/sync_scene_records.py",
         )
 
     def test_a_record_types_guid_is_its_records_alone(self):

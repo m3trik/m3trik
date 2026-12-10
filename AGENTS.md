@@ -10,7 +10,7 @@ Shared rules (packs; Claude Code loads them, other agents read them first): [doc
 
 ## Primary tool — `push.ps1`
 
-**The** release path for the cascade packages: never `git push` them manually. extapps and unitytk publish from their own `publish.yml` on `main`; release extapps after uitk and **before** tentacle (Prepare ratchets tentacle's `extapps` range and refuses a floor PyPI lacks). A consumer of a new upstream symbol or behavior waits for the upstream to publish, its floor proven in the published source, never by `hasattr` on the editable install ([CODE_STANDARD](docs/CODE_STANDARD.md) §12).
+**The** release path for the cascade packages: never `git push` them manually. extapps goes after uitk and before tentacle, whose `apps` range on it Prepare writes from the extapps the run released (`$RANGE_PINS`). unitytk goes last: its main requires the `unity` status, which push.ps1 posts by running its full suite, in Unity too, on the pushed release head (`$LOCAL_STATUSES`; a machine without Unity stops there). A consumer of a new upstream symbol or behavior waits for the upstream to publish, its floor proven in the published source, never by `hasattr` on the editable install ([CODE_STANDARD](docs/design/CODE_STANDARD.md) §12).
 
 ```powershell
 .\m3trik\push.ps1 -Packages pythontk,uitk -Strict -Merge -UsePR
@@ -20,7 +20,7 @@ Shared rules (packs; Claude Code loads them, other agents read them first): [doc
 
 `-UsePR` is the default release form — without it the dev→main merge bypasses branch protection. Auto-merge arms only on a gated PR, and **a settled red check fails in one poll, by name**. Recovery: fix → push dev (auto-merge stays armed) → re-run push.ps1.
 
-**No Maya (cloud)? Release via the [runner](docs/RELEASE_RUNNER.md)**: review `origin/dev`, then dispatch `release.yml` on `m3trik/release-runner` with `reviewed=<pkg@sha,...>`; never bypass a gate.
+**No Maya (cloud)? Release via the [runner](docs/runbooks/release_runner.md)**: review `origin/dev`, then dispatch `release.yml` on `m3trik/release-runner` with `reviewed=<pkg@sha,...>`; never bypass a gate.
 
 **Push THIS repo first when `scripts/` changed.** Each package's PR runs `check_api_surface.py <pkg> --check` against **m3trik@main**. Enforced: the Strict+Merge pre-pass fails when `m3trik/scripts` (its `demos/` aside: no gate reads them) differs from `origin/main` (bypass: `-SkipReview`). This repo's CI (siblings' `dev`) reads red until the sibling lands, then clears on a re-run.
 
@@ -28,7 +28,7 @@ Shared rules (packs; Claude Code loads them, other agents read them first): [doc
 
 `-Strict -Merge` refuses to release a package whose **artifact** delta (dirty tree, unpushed dev, or `origin/main..dev` touching anything that ships) lacks **both** a `review` and a `tests` receipt for the **current** tree. Receipts (`.claude/receipts.json`, written only by push.ps1) are keyed to the **source** tree, generated `docs/PARITY_*` excluded: a parity refresh never voids one, any source edit does; they last 7 days. Must-reach-main / rides-along deltas and untouched packages are exempt.
 
-`tests` is a **hard** gate: the `pull_request` suite `mayatk`/`blendertk` run is the no-DCC subset (mocks / Qt-only) and gates no publish, so the local receipt is the only evidence the FULL suite ran against the published tree.
+`tests` is a **hard** gate: the `pull_request` suite `mayatk`/`blendertk` run is the no-DCC subset (mocks / Qt-only) and gates no publish, so the local receipt is the only evidence the FULL suite ran against the published tree. unitytk owes none: its `unity` run on the release head is that evidence.
 
 **On gate failure, do the preflight unprompted:**
 1. Review the release diff (`git diff origin/main...dev` + working tree): correctness → DRY → simplification → efficiency; fix what it finds.
@@ -59,11 +59,11 @@ Bypasses: `-SkipTestsReceipt` waives the `tests` half alone (with a banner); `-S
 
 ## Cross-repo standards (this repo owns them)
 
-- [docs/TEST_BADGE_STANDARD.md](docs/TEST_BADGE_STANDARD.md) — README **Tests** badges count *individual test cases* (never suites or modules), skips excluded. One writer: `ptk.StatusBadge`. Read it before touching a `tests/run_tests.py` or a CI badge step.
-- [docs/CODE_STANDARD.md](docs/CODE_STANDARD.md) — the long form of the root one-line rules.
-- [docs/CODEBASE_MANIFEST.md](docs/CODEBASE_MANIFEST.md) — architecture of record: roles, placement, decisions.
-- [docs/DOCS_STANDARD.md](docs/DOCS_STANDARD.md) · [docs/CONTEXT_BUDGET.md](docs/CONTEXT_BUDGET.md) — markdown wiring + instruction-surface size caps.
-- [docs/AGENT_INSTRUCTIONS.md](docs/AGENT_INSTRUCTIONS.md) — agent instructions (stubs, [packs](agents/packs/)) and operations (CLI, MCP).
+- [docs/design/TEST_BADGE_STANDARD.md](docs/design/TEST_BADGE_STANDARD.md) — README **Tests** badges count *individual test cases* (never suites or modules), skips excluded. One writer: `ptk.StatusBadge`. Read it before touching a `tests/run_tests.py` or a CI badge step.
+- [docs/design/CODE_STANDARD.md](docs/design/CODE_STANDARD.md) — the long form of the root one-line rules.
+- [docs/design/CODEBASE_MANIFEST.md](docs/design/CODEBASE_MANIFEST.md) — architecture of record: roles, placement, decisions.
+- [docs/design/DOCS_STANDARD.md](docs/design/DOCS_STANDARD.md) · [docs/design/CONTEXT_BUDGET.md](docs/design/CONTEXT_BUDGET.md) — every doc's kind, home and skeleton + instruction-surface size caps.
+- [docs/design/AGENT_INSTRUCTIONS.md](docs/design/AGENT_INSTRUCTIONS.md) — agent instructions (stubs, [packs](agents/packs/)) and operations (CLI, MCP).
 - [agents/workspace.md](agents/workspace.md) — the workspace's rules: the root `AGENTS.md` is its render (`scripts/sync_workspace.py`), so edit the source, never the root.
 
 ## The front door

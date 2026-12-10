@@ -1,6 +1,6 @@
 """Any reader can use a delivery: the outside reader on every unitytk sample, FBX and GLB.
 
-``read_delivery.py`` beside this file was written from pythontk's ``DELIVERABLE_FORMAT.md``
+``read_delivery.py`` beside this file was written from pythontk's ``deliverable_format.md``
 alone, with the standard library alone (held below). It reads each sample FBX under unitytk's
 ``Samples~/`` in place, and the GLB the workspace's own converter makes of it in a temp folder
 (``ptk.MeshConvert.fbx_to_glb``; skipped where FBX2glTF is not installed, as nothing is

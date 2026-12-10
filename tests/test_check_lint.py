@@ -365,7 +365,7 @@ class TestTheRealWorkspace(unittest.TestCase):
         # The pin is written in each package's workflow (a workflow reads no other repo) and
         # in the standard: a bump is made in all of them, or a release stops on a linter
         # that is not the one its pull request ran.
-        standard = (ROOT / "docs" / "CODE_STANDARD.md").read_text(encoding="utf-8")
+        standard = (ROOT / "docs" / "design" / "CODE_STANDARD.md").read_text(encoding="utf-8")
         named = set(re.findall(r"ruff==(\d+(?:\.\d+)+)", standard))
         self.assertEqual(len(named), 1, f"CODE_STANDARD names {sorted(named) or 'no pin'}")
         for name in self.packages:

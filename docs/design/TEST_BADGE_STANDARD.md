@@ -4,7 +4,7 @@ Every repo in `_scripts/` stamps a shields.io **Tests** badge into its README. T
 contract for what that number counts, so a reader can compare `pythontk`'s badge with
 `server`'s and get a true picture.
 
-**Nav**: [← m3trik](../AGENTS.md) · [Docs standard](DOCS_STANDARD.md) · [Context budget](CONTEXT_BUDGET.md)
+**Nav**: [← m3trik](../../AGENTS.md) · [Docs standard](DOCS_STANDARD.md) · [Context budget](CONTEXT_BUDGET.md)
 
 ## The rule
 
@@ -66,7 +66,7 @@ shell alike) tests this case first.
 
 ## Implementation — one shared writer
 
-`ptk.StatusBadge` ([`pythontk/core_utils/status_badge.py`](../../pythontk/pythontk/core_utils/status_badge.py))
+`ptk.StatusBadge` ([`pythontk/core_utils/status_badge.py`](../../../pythontk/pythontk/core_utils/status_badge.py))
 is the single source of truth. Every Python runner calls it; none of them re-derive the
 wording, colors, escaping or insert position:
 
@@ -92,7 +92,7 @@ It replaces an existing badge in place (matching any alt text or label casing, l
 bare, so legacy badges migrate rather than duplicate), and on first use inserts at the end
 of the README's leading badge block — or above the title when there is none.
 
-Tests: [`pythontk/tests/test_status_badge.py`](../../pythontk/tests/test_status_badge.py).
+Tests: [`pythontk/tests/test_status_badge.py`](../../../pythontk/tests/test_status_badge.py).
 
 ## Who writes what
 

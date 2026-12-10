@@ -34,7 +34,7 @@ them spells the package set. What cannot read JSON is checked here:
 4. Each package's committed operation catalog (``<package>/operations.json``)
    against the declarations it is generated from (``pythontk.OperationCatalog``).
 5. The dependency chain the prose states (:data:`CHAIN_STATEMENTS`: the
-   workspace's rules and ``docs/CODEBASE_MANIFEST.md``) against the ecosystem
+   workspace's rules and ``docs/design/CODEBASE_MANIFEST.md``) against the ecosystem
    packages' pyproject dependencies, each direction, through other packages
    too; skipped where a pyproject is absent (a partial checkout).
 6. The ``m3trik`` distribution (``m3trik/pyproject.toml``): dependencies only,
@@ -73,7 +73,7 @@ WORKFLOWS = M3TRIK / ".github" / "workflows"
 #: The packs' source: every unit's vendored copy is checked against it.
 PACKS = M3TRIK / "agents" / "packs"
 #: The standard the instructions cite as ``§N``.
-STANDARD = M3TRIK / "docs" / "CODE_STANDARD.md"
+STANDARD = M3TRIK / "docs" / "design" / "CODE_STANDARD.md"
 
 RELEASE_MODES = ("cascade", "standalone", "none")
 ROLES = ("product",)
@@ -83,7 +83,7 @@ SIBLING_LOOP = re.compile(r"for repo in ([\w ]+); do")
 #: anchors the line under it; other text, the line it starts.
 CHAIN_STATEMENTS = (
     (ROOT_SOURCE, "## Ecosystem chain"),
-    (M3TRIK / "docs" / "CODEBASE_MANIFEST.md", "The dependency chain is "),
+    (M3TRIK / "docs" / "design" / "CODEBASE_MANIFEST.md", "The dependency chain is "),
 )
 #: A code span holding an arrow: one stated chain.
 CHAIN_SPAN = re.compile(r"`([^`]*→[^`]*)`")

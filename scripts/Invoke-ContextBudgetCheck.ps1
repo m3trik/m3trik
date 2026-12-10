@@ -79,8 +79,8 @@ if (Test-Path $driftScript) {
     Add-Content -Path $LogPath -Value "----- runtime-surface drift: exit $driftCode (detail in claude-runtime-surface.log) -----" -Encoding UTF8
 }
 
-# Workspace docs sweep — link/orphan integrity for every repo's hand-written
-# markdown, plus the uitk DOCMAP ledger suite (policy: m3trik/docs/DOCS_STANDARD.md).
+# Workspace docs sweep — link/orphan integrity, each doc's home and cap, for every
+# repo's hand-written markdown (policy: m3trik/docs/design/DOCS_STANDARD.md).
 $docsScript = Join-Path $RepoRoot 'm3trik\scripts\check_docs.py'
 $docsCode = 0
 if (Test-Path $docsScript) {

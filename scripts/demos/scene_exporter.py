@@ -5,7 +5,7 @@ The panel alone is the stage: nothing an export does shows in a viewport (it sus
 hands the scene back as it was), so a view of the scene would hold still for the whole demo (USER 11-30: "When
 nothing is happening in the scene, show only the tool panel").
 
-Segments follow ``mayatk/docs/scene_exporter.md``: the panel set up for a target (a versioned file name, a format
+Segments follow ``tentacle/docs/tools/scene_exporter.md``: the panel set up for a target (a versioned file name, a format
 Maya does not write itself, the target's texture layout, the checks, all saved as a preset); an export a check
 stops, its dialog and its log naming the shape, the fix, and the export that passes; then that run's log, read for
 what it changed for the file alone and put back. Each segment starts from what the one before it left (the panel as

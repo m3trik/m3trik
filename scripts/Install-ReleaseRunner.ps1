@@ -1,7 +1,7 @@
 <#
 Install-ReleaseRunner.ps1 -- set up (or remove) the release runner on this machine, once.
 
-Run it on the machine that has Maya, Blender and a `gh` login (docs/RELEASE_RUNNER.md).
+Run it on the machine that has Maya, Blender and a `gh` login (docs/runbooks/release_runner.md).
 After it, a release is one workflow dispatch, from any session or the GitHub app:
 
     1. The PRIVATE release repo (-Repo, made when missing; refused if public). A

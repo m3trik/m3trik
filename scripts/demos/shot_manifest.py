@@ -1,7 +1,7 @@
 # coding=utf-8
 """The Shot Manifest's demo: the example's sheet becoming shots, and the panel keeping the two in line.
 
-Segments follow ``mayatk/docs/shot_manifest.md``: the sheet loaded, Assess and Build, behaviors, the
+Segments follow ``tentacle/docs/tools/shot_manifest.md``: the sheet loaded, Assess and Build, behaviors, the
 scene and the sheet moving on, Local Edits, Export. The stage: the Shot Sequencer's timeline along
 the top (so what Build makes is seen landing), the panel under it, and no viewport (nothing the panel
 does shows in one); for the first segment the sheet itself stands where the timeline does.

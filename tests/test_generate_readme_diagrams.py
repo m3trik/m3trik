@@ -449,6 +449,15 @@ class TestCommittedState(unittest.TestCase):
         wanted, _ = g.plan()
         self.assertEqual([p.as_posix() for p in g.drift(wanted)], [])
 
+    def test_the_picture_reads_the_dispatch_order_not_the_release_order(self):
+        # extapps releases before tentacle (workspace.json's cascade) but reads
+        # after it in the dispatch table: the picture keeps the reading order,
+        # so the profile page's first product stays tentacle.
+        data = g._script("sync_workspace").load(g.WORKSPACE / "m3trik" / "workspace.json")
+        self.assertLess(data["cascade"].index("extapps"), data["cascade"].index("tentacle"))
+        products = [node.id for node in g.ecosystem().nodes if node.product]
+        self.assertEqual(products, ["tentacle", "extapps"])
+
     def test_tentacle_requires_uitk_in_the_picture(self):
         # tentacle's hosts are install extras, so only its own requirement
         # stands for uitk (a plain `pip install tentacletk` brings uitk).

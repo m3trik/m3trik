@@ -32,7 +32,7 @@
 | `check_temp_artifacts.py` | production temp outside `ptk.TempArtifacts` (`mkstemp`, `mkdtemp`, a kept `NamedTemporaryFile`, `gettempdir()`, `TEMP`); stale allowlist entries; stray package files | Self-cleaning forms and tests pass. §10. |
 | `check_tooltips.py --workspace` | a tooltip Qt would eat (bare `<`); a reset control off `ResetGesture` | Renders, then parses. |
 | `check_ui_spacers.py [--root] [--max-gap]` | a `Fixed` vertical spacer taller than the panels' ~10 px gap | Sweeps the UI repos; tentacle pins it. |
-| `check_api_surface.py [pkg…] --check` | a retirement past its window | `--semver` (push.ps1; exit 1 if HELD) / `--changes`: the delta since the last `v*` tag (`--since REF`); `--shadows`: cross-package names; `--floors`: standalone floors carry what they use. |
+| `check_api_surface.py [pkg…] --check` | a retirement past its window | `--semver` (push.ps1; exit 1 if HELD) / `--changes`: the delta since the last `v*` tag (`--since REF`); `--shadows`: cross-package names; `--floors`: a package's floors carry what it uses. |
 | `verify_runtime_surface.py verify <pkg>` / `dump` | a member the source declares that the live class lacks | Catches mixin injection `ApiSurface.read` misses; DCC packages: `Check-RuntimeSurface.ps1` (weekly). |
 | `sync_rpc_core.py [--check]` | drift between `pythontk/net_utils/rpc/plugin_core.py` and its staged `_rpc_core.py` plugin copies | Never hand-edit a staged copy. |
 | `sync_shadow_shaders.py [--check]` | drift between `pythontk/geo_utils/shadow_horizon.glsl` and its generated mirrors (`shadow_rig.js`, `unitytk` `ShadowPlaneHorizon.hlsl`) | Marker-spliced; each keeps its prologue. |
@@ -48,7 +48,7 @@
 | `check_csharp.py [--check]` / `--update` | editor code bypassing the `kernel` (`Undo`, progress bars, `Debug.Log`); an assembly with no `Prior art:`; a `*.g.cs` its generator did not write | `*.g.cs`: strict. |
 | `check_dcc_twins.py [--written-once]` | a ledgered twin drifting; an 8+-line body written twice | |
 | `check_saved_names.py` / `--update` | a frozen `.ui` stem, widget or record name gone | §5 |
-| `check_version_bump.py <pkg> --published <v>` | an off-chain push to `main` shipping changes unversioned | |
+| `check_version_bump.py <pkg> --published <v>` | a push to `main` push.ps1 did not make shipping changes unversioned | unitytk's and extapps' `publish.yml` |
 | `check_js_types.py` | `tsc --checkJs` errors in `PROJECTS` | No compiler = exit 2. |
 
 ## Release

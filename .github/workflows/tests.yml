@@ -65,7 +65,7 @@ jobs:
           # clone without it.
           TOKEN: ${{ secrets.REPO_DISPATCH_TOKEN }}
         run: |
-          for repo in pythontk uitk mayatk blendertk tentacle unitytk extapps; do
+          for repo in pythontk uitk extapps mayatk blendertk tentacle unitytk; do
             url="https://m3trik:${TOKEN}@github.com/m3trik/${repo}.git"
             if ! git clone --branch dev "${url}" "${repo}" 2>/dev/null \
                && ! git clone "${url}" "${repo}"; then
@@ -78,7 +78,7 @@ jobs:
           # precisely the "a job that ran nothing is not green" failure the
           # sibling workflows already guard against on test counts.
           missing=""
-          for repo in pythontk uitk mayatk blendertk tentacle unitytk extapps; do
+          for repo in pythontk uitk extapps mayatk blendertk tentacle unitytk; do
             [ -d "${repo}" ] || missing="${missing} ${repo}"
           done
           if [ -n "${missing}" ]; then
@@ -482,12 +482,12 @@ jobs:
           TOKEN: ${{ secrets.REPO_DISPATCH_TOKEN }}
         shell: bash
         run: |
-          for repo in pythontk uitk mayatk blendertk tentacle unitytk extapps; do
+          for repo in pythontk uitk extapps mayatk blendertk tentacle unitytk; do
             url="https://m3trik:${TOKEN}@github.com/m3trik/${repo}.git"
             git clone --branch dev "${url}" "${repo}" 2>/dev/null               || git clone "${url}" "${repo}" 2>/dev/null || true
           done
           missing=""
-          for repo in pythontk uitk mayatk blendertk tentacle unitytk extapps; do
+          for repo in pythontk uitk extapps mayatk blendertk tentacle unitytk; do
             [ -d "${repo}" ] || missing="${missing} ${repo}"
           done
           if [ -n "${missing}" ]; then

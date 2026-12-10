@@ -414,7 +414,10 @@ def ecosystem(workspace: Path = WORKSPACE) -> Diagram:
     """The ecosystem packages and their declared links, implied ones left out."""
     sw = _script("sync_workspace")
     data = sw.load(workspace / "m3trik" / "workspace.json")
-    packages = sw.ecosystem_packages(data)
+    # In the dispatch table's reading order, not the release order: the picture
+    # must not move when a package moves in the cascade.
+    released = set(sw.ecosystem_packages(data))
+    packages = tuple(u["path"] for u in data["units"] if u["path"] in released)
     products = sw.products(data)
     missing = [p for p in packages if p not in CARDS]
     if missing:

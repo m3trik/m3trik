@@ -2,8 +2,9 @@
 # coding=utf-8
 """Refuse a push to main that changes what ships without bumping the version.
 
-The off-chain packages (``unitytk``, ``extapps``) are not released by
-``push.ps1``: a push to their ``main`` runs ``publish.yml``, which uploads only
+``extapps`` and ``unitytk`` keep this gate from before they joined the
+cascade, for a merge ``push.ps1`` did not make: a push to their ``main`` runs
+``publish.yml``, which uploads only
 when ``__version__`` differs from what PyPI already has. When it does not, the
 job used to print "already on PyPI" and go GREEN -- so a merge carrying real
 changes at an unchanged version uploaded nothing and nothing said so (extapps,

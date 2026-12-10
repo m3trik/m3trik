@@ -23,7 +23,11 @@ DRIVER = os.path.join(REPO, "scripts", "Invoke-RunnerRelease.ps1")
 INSTALLER = os.path.join(REPO, "scripts", "Install-ReleaseRunner.ps1")
 WORKFLOW = os.path.join(REPO, "release_runner", "release.yml")
 POWERSHELL = shutil.which("pwsh") or shutil.which("powershell")
-CASCADE = ["pythontk", "uitk", "mayatk", "blendertk", "tentacle"]
+#: The release order and the standalone units, as workspace.json declares them.
+with open(os.path.join(REPO, "workspace.json"), encoding="utf-8") as _manifest:
+    _MANIFEST = json.load(_manifest)
+CASCADE = list(_MANIFEST["cascade"])
+STANDALONE = {u["path"] for u in _MANIFEST["units"] if u["release"] == "standalone"}
 
 
 def _ps(script, *, cwd=None):
@@ -97,7 +101,7 @@ class TestDriverFunctions(unittest.TestCase):
     def test_the_workspace_repos_are_the_cascade_the_standalones_and_m3trik(self):
         got = self._call(f"Get-WorkspaceRepos (Read-Manifest {_quote(os.path.dirname(REPO))})")
         self.assertEqual(got[: len(CASCADE)], CASCADE)
-        self.assertEqual(set(got[len(CASCADE):]), {"unitytk", "extapps", "m3trik"})
+        self.assertEqual(set(got[len(CASCADE):]), STANDALONE | {"m3trik"})
 
     def test_the_hygiene_denylist_is_copied_where_push_reads_it(self):
         tmp = tempfile.mkdtemp(prefix="release_runner_deny_")
@@ -116,8 +120,16 @@ class TestDriverFunctions(unittest.TestCase):
         self.assertIn("no hygiene denylist", out)
 
     def test_every_cascade_package_has_a_full_suite(self):
+        """Every package whose release asks a tests receipt: one with a local
+        status (push.ps1's $LOCAL_STATUSES) has its suite run by push.ps1, on
+        the release head, and none here."""
+        push = open(os.path.join(REPO, "push.ps1"), encoding="utf-8").read()
+        block = re.search(r"\$LOCAL_STATUSES = @\{(.*?)\n\}", push, re.S)
+        self.assertIsNotNone(block, "push.ps1 declares no $LOCAL_STATUSES table")
+        local = set(re.findall(r'^\s*"(\w+)"\s*=\s*@\{', block.group(1), re.M))
+        self.assertIn("unitytk", local)
         got = self._call("$SUITES.Keys | Sort-Object")
-        self.assertEqual(got, sorted(CASCADE))
+        self.assertEqual(got, sorted(set(CASCADE) - local))
         self.assertEqual(self._call("$SUITES['mayatk']"), ["mayatk/tests/run_tests.py", "--all"])
         self.assertEqual(self._call("$SUITES['tentacle']"), ["tentacle/tests/run_tests.py", "--in-maya"])
 

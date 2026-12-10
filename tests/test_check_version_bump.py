@@ -1,6 +1,6 @@
 #!/usr/bin/python
 # coding=utf-8
-"""Tests for check_version_bump.py -- the off-chain publish.yml's bump gate.
+"""Tests for check_version_bump.py -- the bump gate of a publish.yml that judges a push itself.
 
 Each case builds a throwaway git repo shaped like unitytk/extapps (a package
 dir, pyproject.toml, CHANGELOG.md, docs/, tests/), makes one "push" on top of a

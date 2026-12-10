@@ -14,12 +14,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "m3trik"
 version = "1.0.0"
-description = "One install of the tech-art ecosystem: pythontk, uitk, mayatk, blendertk, tentacle and extapps."
+description = "One install of the tech-art ecosystem: pythontk, uitk, mayatk, blendertk, tentacle, extapps and unitytk."
 requires-python = ">=3.10"
 authors = [{name = "Ryan Simpson", email = "m3trik@outlook.com"}]
 dependencies = [
     # The product with every host's library and the standalone apps.
     "tentacletk[maya,blender,apps]",
+    # The Unity automation (the agent host, the project builder, the sheet reader).
+    "unitytk",
 ]
 
 [project.optional-dependencies]
@@ -31,15 +33,15 @@ mcp = ["pythontk[mcp]"]
 content-type = "text/markdown"
 text = """
 One install of the whole ecosystem: `pythontk`, `uitk`, `mayatk`, `blendertk`,
-`tentacle` (published as `tentacletk`) and `extapps`. It holds no code of its
-own; each package is documented in its repository.
+`tentacle` (published as `tentacletk`), `extapps` and `unitytk`. It holds no
+code of its own; each package is documented in its repository.
 
 ```
 pip install m3trik
 ```
 
 Install it into the Python that will run the tools: Maya's `mayapy`, Blender's
-Python, or a virtual environment for scripts. Beyond the six packages it brings
+Python, or a virtual environment for scripts. Beyond the seven packages it brings
 only what they need (NumPy, Pillow, QtPy) and no Qt binding: Maya and Blender
 provide their own.
 

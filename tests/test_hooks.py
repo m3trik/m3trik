@@ -632,6 +632,23 @@ class TestGates(_HookCase):
         )
         self.assertEqual(self.ended(self.REPORT), "")
 
+    def test_the_hooks_own_slow_gates_leave_git_time_to_answer(self):
+        # Git's wait counted from the hook's start, so a gate run of the hook's own that took most
+        # of it left none: a turn that had checked itself was asked again (11.1 s, logged 2026-12-11).
+        self.gate_selector('import time\ntime.sleep(6)\nprint("=== affected gates: all passed (docs) ===")')
+        self._repo()
+        self.aged(self.code("a.py"))
+        self.ran("echo 'x = 1' > pkg/b.py", "")
+        self.aged(self.project / "pkg" / "b.py")
+        self.ran(
+            "python m3trik/scripts/affected_gates.py pkg/a.py pkg/b.py --run && "
+            "python m3trik/scripts/affected_tests.py pkg/a.py pkg/b.py --run",
+            self.GATES_PASSED + "\n" + self.TESTS_PASSED,
+        )
+        self.assertEqual(self.ended(self.REPORT, budget=12), "")
+        entry = self.log()[-1]
+        self.assertEqual((entry["tests"], entry["gates"], entry["asked"]), ("turn", "turn", False))
+
     def test_a_failed_run_that_quotes_the_pass_line_checks_nothing(self):
         # The hook and its tests hold the pass line: a failing run over them prints it in a
         # traceback or a captured output, and only the selector's own verdict, its last, counts.
@@ -789,6 +806,75 @@ class TestGates(_HookCase):
         self.assertIn("affected_gates.py <the files you changed> plus any file you changed through the shell --run", line)
         self.assertEqual(self.gate_calls(), [], "the selector has no file to be handed")
         self.assertEqual(self.log()[-1]["gates"], "partial")
+
+    # -- a turn that wrote only through the shell: git says what it changed ---------
+    def test_a_shell_only_turn_that_changed_no_repo_file_is_asked_nothing(self):
+        # 117 of 146 passes after a turn that wrote only through the shell changed nothing (the
+        # hook's log, four weeks): a probe, a log, a scratch file. Git says what changed.
+        self.gate_selector()
+        repo = self._repo()
+        (repo / "a.py").write_text("x = 5\n", encoding="utf-8")  # dirty since an hour before this turn
+        stamp = time.time() - 3600
+        os.utime(repo / "a.py", (stamp, stamp))
+        self.ran("python - <<'EOF'\nprint(1)\nEOF\necho done > /tmp/probe.log", "1")
+        self.assertEqual(self.ended("They pass."), "", "a turn that ran: no check, and no report owed")
+        self.assertEqual(self.gate_calls(), [])
+        entry = self.log()[-1]
+        self.assertEqual(
+            (entry["asked"], entry["critique"], entry["shell"], entry["tests"], entry["gates"]),
+            (False, False, True, "skipped", "skipped"),
+        )
+        self.assertFalse(self.marker().exists(), "the marker is spent")
+
+    def test_a_shell_turn_that_also_wrote_a_ledger_is_still_held_to_its_report(self):
+        # A ledger or a file outside the project is work to report, with the shell or without it.
+        self.gate_selector()
+        self._repo()
+        self.edit(str(self.project / ".claude" / "PROMPTS.md"))
+        self.ran("echo done > /tmp/probe.log", "")
+        line = self.ended("Logged it.")
+        self.assertIn("a ledger or files outside the project", line)
+        self.assertNotIn("for bugs", line)
+        entry = self.log()[-1]
+        self.assertEqual((entry["asked"], entry["critique"], entry["shell"]), (True, False, True))
+        self.edit(str(self.project / ".claude" / "PROMPTS.md"))
+        self.ran("echo done > /tmp/probe.log", "")
+        self.assertEqual(self.ended(self.REPORT), "", "reported: nothing is owed")
+
+    def test_a_shell_only_turn_that_changed_a_code_file_still_gets_the_pass(self):
+        self.gate_selector()
+        repo = self._repo()
+        for name in ("b.py", "new.py"):  # one git tracks, one it has never seen
+            with self.subTest(name=name):
+                (repo / name).write_text("x = 2\n", encoding="utf-8")
+                self.ran(f"echo 'x = 2' > pkg/{name}", "")
+                self.assertIn("for bugs", self.ended(self.REPORT))
+                self.assertIs(self.log()[-1]["critique"], True)
+
+    def test_a_shell_only_turn_that_changed_only_documents_is_pointed_at_their_gates(self):
+        self.gate_selector()
+        repo = self._repo()
+        (repo / "guide.md").write_text("text\n", encoding="utf-8")
+        self.ran("echo text > pkg/guide.md", "")
+        line = self.ended(self.REPORT)
+        self.assertIn("affected_gates.py", line)
+        self.assertNotIn("for bugs", line, "documents: their gates are their whole check")
+        self.assertNotIn("affected_tests.py", line)
+        entry = self.log()[-1]
+        self.assertEqual((entry["asked"], entry["critique"], entry["tests"], entry["gates"]), (True, False, "docs", "partial"))
+
+    def test_a_shell_only_turn_whose_own_gates_reached_its_documents_is_asked_nothing(self):
+        # A turn that wrote documents through the shell and ran their gates after them was
+        # still asked to run them: the hook cannot name the files, so its own run is partial.
+        self.gate_selector()
+        repo = self._repo()
+        (repo / "guide.md").write_text("text\n", encoding="utf-8")
+        self.ran("echo text > pkg/guide.md", "")
+        self.aged(repo / "guide.md")
+        self.ran("python m3trik/scripts/affected_gates.py pkg/guide.md --run", self.GATES_PASSED)
+        self.assertEqual(self.ended(self.REPORT), "")
+        entry = self.log()[-1]
+        self.assertEqual((entry["asked"], entry["critique"], entry["tests"], entry["gates"]), (False, False, "docs", "turn"))
 
     def test_a_change_no_gate_reaches_says_nothing_of_gates(self):
         self.gate_selector('print("No gate reaches these changes.")')

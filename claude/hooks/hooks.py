@@ -28,7 +28,12 @@ its last change, and no file git calls dirty changed after it, the turn gets its
 and gates, and a word only when one fails (the pass, and the message that ends it,
 came after the report, and the user read them as repeats). A turn that changed only
 documents gets their gates and no critique, and a word only when one fails or could
-not run. A turn that changed any file but a memory note is also held to its report: the
+not run. A turn that wrote only through the shell is judged by what git says it changed
+(:func:`_shell_changed`): no file of a repo here, and it is a turn that ran, asked
+nothing (four in five passes after such a turn changed nothing); documents alone, and
+it is pointed at their gates unless its own run reached them; a code file, or git unable
+to say, and it gets the pass.
+A turn that changed any file but a memory note is also held to its report: the
 last message closes with what is still open, or says nothing is (``REPORT_CLOSE``), and
 one that does not is asked for it once; after a critique the report stands, the check
 ends on one line, and the closing block is given again only where the check changed it
@@ -123,6 +128,8 @@ SHELL_WRITE = re.compile(
 )
 #: What a marker line holds for a write made through the shell (its paths are unknown).
 SHELL = "(shell)"
+#: How the ask opens for a turn whose file tools wrote nothing the gates can check.
+OUTSIDE = "This turn changed a ledger or files outside the project. "
 #: What a marker line starts with for a check the turn ran itself and saw pass, tab-separated:
 #: the tag, ``tests`` or ``gates``, when it ended (``CHECK_MARGIN`` early) and the files it named.
 CHECKED = "(checked)"
@@ -937,48 +944,82 @@ def _covers(names: list, rel: str, root: Path) -> bool:
     return False
 
 
-def _unreached(root: Path, since: float, runs: list, code_only: bool, deadline: float) -> bool:
-    """Whether any file of a repo under *root* (or *root* itself), dirty or new, changed
-    after *since* and no run of *runs* (``(ended, names)``) that ended after it reached it:
-    what the shell may have written, read from git and each file's time, never from the
-    command (most commands that look like writes only read). Code files only with
-    *code_only*; ``.claude/`` never; ``True`` when git cannot say in time."""
+def _repos(root: Path) -> list:
+    """The repos git can be asked about: *root* and each folder in it that is one, ``.claude`` apart."""
+    return [path for path in [root, *sorted(root.iterdir())] if path.name != ".claude" and (path / ".git").exists()]
 
-    def changed(repo: Path) -> bool:
+
+def _dirty_since(root: Path, since: float, deadline: float):
+    """Each file of a repo under *root* (:func:`_repos`), dirty or new, that changed after
+    *since*, as ``(its path under root, when)``: what the shell may have written, read
+    from git and each file's time, never from the command (most commands that look like
+    writes only read). ``None`` when git cannot say in time."""
+
+    def changed(repo: Path):
         wait = deadline - time.monotonic()
         if wait <= 0:
-            return True
+            return None
         done = subprocess.run(
             ["git", "-C", str(repo), "status", "--porcelain", "-uall", "-z"], capture_output=True, timeout=wait
         )
         if done.returncode:
-            return True
+            return None
+        found = []
         entries = done.stdout.decode("utf-8", "replace").split("\0")
         for index, entry in enumerate(entries):
             if len(entry) < 4 or (index and entries[index - 1][:1] == "R"):
                 continue  # a rename's second field is the path it had
             path = repo / entry[3:]
-            if code_only and path.suffix.lower() in DOCS:
-                continue
             try:
-                changed = path.stat().st_mtime
+                when = path.stat().st_mtime
             except OSError:
                 continue  # removed: nothing left to check
-            if changed > since:
-                rel = path.relative_to(root).as_posix()
-                if not any(ended >= changed and _covers(names, rel, root) for ended, names in runs):
-                    return True
-        return False
+            if when > since:
+                found.append((path.relative_to(root).as_posix(), when))
+        return found
 
     # Imported here: 27 ms the guard, which runs before every shell call, never needs.
     from concurrent.futures import ThreadPoolExecutor
 
     try:
-        repos = [path for path in [root, *sorted(root.iterdir())] if path.name != ".claude" and (path / ".git").exists()]
+        repos = _repos(root)
         with ThreadPoolExecutor(max_workers=max(1, len(repos))) as pool:
-            return any(pool.map(changed, repos))
+            found = list(pool.map(changed, repos))
     except (OSError, subprocess.SubprocessError):
+        return None
+    return None if None in found else [item for part in found for item in part]
+
+
+def _unreached(root: Path, since: float, runs: list, code_only: bool, deadline: float) -> bool:
+    """Whether any file the shell may have written since *since* (:func:`_dirty_since`) was
+    reached by no run of *runs* (``(ended, names)``) that ended after it changed. Code
+    files only with *code_only*; ``True`` when git cannot say in time."""
+    found = _dirty_since(root, since, deadline)
+    if found is None:
         return True
+    return any(
+        not any(ended >= when and _covers(names, rel, root) for ended, names in runs)
+        for rel, when in found
+        if not (code_only and Path(rel).suffix.lower() in DOCS)
+    )
+
+
+def _shell_changed(root: Path, first_write: float, deadline: float):
+    """What a turn that wrote only through the shell changed, as git says it
+    (:func:`_dirty_since`, from ``SHELL_SPAN`` before its *first_write*): ``"code"``,
+    ``"docs"`` (documents alone), ``""`` (no file of a repo here), or ``None`` where
+    git cannot say: no repo to ask, or not in time. A file of no repo is not seen."""
+    try:
+        if not _repos(root):
+            return None
+    except OSError:
+        return None
+    found = _dirty_since(root, first_write - SHELL_SPAN, deadline)
+    if found is None:
+        return None
+    if any(Path(rel).suffix.lower() not in DOCS for rel, _ in found):
+        return "code"
+    return "docs" if found else ""
 
 
 def _checked(checks: list, kind: str, files: list, shell, root: Path, deadline: float) -> bool:
@@ -1007,7 +1048,8 @@ def stop(data: dict) -> None:
     close (:func:`_close`). No critique when the turn ran its own passing tests after
     its last change (:func:`_checked`): only a lint or gate failure, or a report owed.
     Nothing when the turn is already that pass, changed nothing, changed only
-    documents, ``.claude/`` or files outside the project and closed as a report, or
+    documents, ``.claude/`` or files outside the project and closed as a report, wrote
+    only through the shell and changed no file git sees (:func:`_shell_changed`), or
     waits on a background task for the first time (its
     marker is kept for the turn that finishes the work: a gate run then would judge
     work in progress). A task still in flight at a later stop is nothing a turn waits
@@ -1046,7 +1088,7 @@ def stop(data: dict) -> None:
     owed = _owed(data)
     if not files and not shell:
         if owed:  # a ledger, a setting, a file elsewhere: nothing to check, a turn to report
-            _emit("Stop", "This turn changed a ledger or files outside the project. " + owed)
+            _emit("Stop", OUTSIDE + owed)
             _log({
                 "event": "stop", "session": session, "code": 0, "docs": 0, "shell": False, "lines": 0, **_ending(data),
                 "asked": True, "critique": False, "tests": "skipped", "gates": "skipped", "lint": 0,
@@ -1075,6 +1117,39 @@ def stop(data: dict) -> None:
     )
     shell_note = " plus any file you changed through the shell" if shell else ""
 
+    if not files:
+        # Only shell writes, their paths unknown: git says what they changed, where it can.
+        changed = _shell_changed(workspace, first_write, time.monotonic() + max(0.0, min(left() - 2, DIRTY_WAIT)))
+        if changed == "":
+            # No file of a repo here: the shell's part is a turn that ran (a probe, a log, a
+            # scratch file), with nothing to check and no report owed. What a file tool wrote
+            # beside it, a ledger or a file elsewhere, is a turn to report, as without the shell.
+            asked = bool(owed) and any(line.split("\t")[0] != SHELL for line in lines)
+            if asked:
+                _emit("Stop", OUTSIDE + owed)
+            _log(dict(
+                record, asked=asked, critique=False, tests="skipped", gates="skipped", lint=0,
+                seconds=round(time.monotonic() - started, 1),
+            ))
+            return
+        if changed == "docs":
+            # Documents alone: their gates are their whole check, and the hook cannot name them.
+            gates, gate_detail = _gates(workspace, files, left() - 2, shell=True)
+            deadline = time.monotonic() + max(0.0, min(left() - 2, DIRTY_WAIT))
+            if gates in ("partial", "timeout", "error") and checks and _checked(checks, "gates", files, first_write, workspace, deadline):
+                gates = "turn"  # the turn's own passing run reached each of them after it changed
+            failed = gates in ("failed", "partial", "timeout", "error")  # a gate nobody ran is no pass
+            asked = failed or bool(owed)
+            if failed:
+                _emit("Stop", _ask(listed, target, shell_note, "docs", "", [], gates, gate_detail, critique=False) + _close(data))
+            elif asked:
+                _emit("Stop", f"This turn changed {listed}. {owed}")
+            _log(dict(
+                record, asked=asked, critique=False, tests="docs", gates=gates, lint=0,
+                seconds=round(time.monotonic() - started, 1),
+            ))
+            return
+
     if not code and not shell:
         # Documents: their gates are their whole check, and only a failing one earns a word.
         gates, gate_detail = _gates(workspace, files, left() - 2)
@@ -1089,7 +1164,8 @@ def stop(data: dict) -> None:
 
     lint = _lint(workspace, code, min(left() - 1, 10))
     gates, gate_detail = _gates(workspace, files, left() - 2, shell=shell)
-    deadline = started + max(0.0, min(left() - 2, DIRTY_WAIT))
+    # From now, never from the start: the lint and gates above may have taken most of the budget.
+    deadline = time.monotonic() + max(0.0, min(left() - 2, DIRTY_WAIT))
     if checks and _checked(checks, "tests", code, first_write, workspace, deadline):
         # The turn checked itself after its last change, before its report: no second pass,
         # and only what the hook's own seconds-long run contradicts, or a report owed, is said.

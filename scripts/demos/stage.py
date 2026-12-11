@@ -330,6 +330,10 @@ class Stage:
             # lands on whatever the widget makes of a point outside itself (a header's divider, dragged).
             raise ValueError("a press at (%d, %d) is outside its widget (%d x %d): what it was meant for is not in view"
                              % (local.x(), local.y(), widget.width(), widget.height()))
+        window = widget.window()
+        if not window.isActiveWindow() and not window.testAttribute(Qt.WA_ShowWithoutActivating):
+            window.activateWindow()  # as a real press first does: a list an inactive window opens closes as it activates
+            QtTest.QTest.qWaitForWindowActive(window, 500)
         self.cursor = widget.mapToGlobal(local)
         self.buttons = button
         self._grabbed = widget

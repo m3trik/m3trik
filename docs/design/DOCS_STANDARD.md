@@ -112,18 +112,18 @@ Not here: a values list (the claim headings carry the values), licenses, a repo 
 # <Name>
 **<what it is>.**     then what it puts in reach: one paragraph, no mechanics a user of the host knows
 <the product at work> one GIF of the product's own gesture
-## What it solves     at most seven, ranked: the user's problem, then what the product does about it
-## The apps           where each part is itself a solution: in place of What it solves (below)
+## What you get       the product as a whole, in a few lines: its tools are one link to the generated
+                      list, never named here one by one
+## The apps           where each part is itself a solution: in place of What you get (below)
 ## Install            the quick start, embedded from the user guide
 ## Install and run    Install, for a product of apps
 ## Using it           the product's own map, no lesson in the host's conventions
-## The tools          one link to the generated tool list
 ## Links              the user guide (with what it covers), contributing, the changelog
 <diagram>             the ecosystem map, generated
 ## License
 ```
 
-Where each part is itself a solution (extapps' apps), `## The apps`, one line each (name, command, what it does) under a heading per kind, takes the place of What it solves, Using it and The tools, and Install is `## Install and run`. Not here: an architecture section, updating, settings, customizing, troubleshooting (the user guide's), a tool tour.
+Where each part is itself a solution (extapps' apps), `## The apps`, one line each (name, command, what it does) under a heading per kind, takes the place of What you get and Using it, and Install is `## Install and run`. Not here: an architecture section, updating, settings, customizing, troubleshooting (the user guide's), a tool tour.
 
 **Library page** (pythontk, uitk, mayatk, blendertk, unitytk): what the package is, and its breadth.
 
@@ -261,7 +261,7 @@ A fact two pages show is declared once and copied by a generator, whose `--check
 
 An embed is `<!-- embed:<path>#<anchor> -->` ... `<!-- /embed -->`, the path relative to the repo: the owner's section below its heading, its links re-pointed for where the copy lands (absolute on a front page). A package table is `<!-- map:<package> -->` ... `<!-- /map -->`, a row per subpackage (or the paths listed after a colon). A `<kind>:<name>` block of any kind is parsed and spliced by the same code (`sync_doc_blocks.markers`).
 
-**Diagrams.** A picture of how parts relate is generated: place a `<!-- diagram:<name> -->` marker pair and run the generator, which draws it as light and dark SVGs from what the workspace declares. Never Mermaid or a hand-drawn image in a page that ships to PyPI: PyPI shows Mermaid as code, and a drawing drifts. Mermaid is fine in a doc only GitHub renders.
+**Diagrams.** A picture of how parts relate is generated: place a `<!-- diagram:<name> -->` marker pair and run the generator, which draws it as light and dark SVGs from what the workspace declares; a map of packages is one image a card, each opening its own repo. Never Mermaid or a hand-drawn image in a page that ships to PyPI: PyPI shows Mermaid as code, and a drawing drifts. Mermaid is fine in a doc only GitHub renders.
 
 **Generated files**, never linted (their links still count toward reachability):
 

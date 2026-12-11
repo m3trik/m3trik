@@ -66,4 +66,4 @@ Every unit, from the workspace down to a class, has one shape: one purpose, a sm
 - **[Code standard](https://github.com/m3trik/m3trik/blob/main/docs/design/CODE_STANDARD.md)**: every rule, with its reasoning.
 - **[Codebase manifest](https://github.com/m3trik/m3trik/blob/main/docs/design/CODEBASE_MANIFEST.md)**: the architecture, and the decisions that set it.
 
-![m3trik](m3trik_github.png)
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/m3trik/m3trik/main/assets/m3trik_calendar_dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/m3trik/m3trik/main/assets/m3trik_calendar_light.svg"><img alt="m3trik, written on a GitHub contribution calendar" src="https://raw.githubusercontent.com/m3trik/m3trik/main/assets/m3trik_calendar_light.svg"></picture></p>

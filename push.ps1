@@ -297,6 +297,13 @@ $RELEASE_ASSETS = @{
     "tentacle" = @("tentacle/tentacle_installer.py")
 }
 
+# Files, relative to a package's repo, that state its version beside __init__.py's: a release is
+# one version everywhere (Set-PackageVersion). unitytk's Unity package, which the Package Manager
+# installs from the release's tag.
+$VERSION_FILES = @{
+    "unitytk" = @("com.m3trik.unitytk/package.json")
+}
+
 # Commit statuses a package's main requires that no CI runner can post, because the suite
 # needs an application and a license a runner lacks: unitytk's `unity`, its full suite with
 # the Edit Mode tests in Unity (unitytk/AGENTS.md, "The release receipt"). Command runs from
@@ -305,11 +312,12 @@ $RELEASE_ASSETS = @{
 # the status (Confirm-LocalStatus): on exactly what merges, against the workspace's
 # upstreams -- in a cascade, the trees this run has just released -- so a ratcheted floor
 # is tested before it ships. That run is the package's suite evidence, so the release gate
-# asks it for no "tests" receipt (Get-GateVerdict).
+# asks it for no "tests" receipt (Get-GateVerdict). It stamps no badge: the head it
+# posts on is what merges, so it leaves the tree as it found it.
 $LOCAL_STATUSES = @{
     "unitytk" = @{
         Context = "unity"
-        Command = @("tests/run_tests.py", "--all", "--strict-env", "--post-status")
+        Command = @("tests/run_tests.py", "--all", "--strict-env", "--post-status", "--no-badge")
     }
 }
 
@@ -1241,9 +1249,28 @@ function Test-SemverGate {
 }
 
 function Set-PackageVersion {
-    # Write __version__ in <pkg>/<pkg>/__init__.py (or src/__init__.py). Returns
-    # $true when the file changed. Detection and replacement are both anchored
-    # to the real assignment line ($VERSION_LINE, common.ps1).
+    # Write __version__ in <pkg>/<pkg>/__init__.py (or src/__init__.py), and the version
+    # each of the package's $VERSION_FILES states. Returns $true when a file changed.
+    param([string]$PackagePath, [string]$Version)
+    $changed = Set-InitVersion $PackagePath $Version
+    $name = Split-Path $PackagePath -Leaf
+    if ($VERSION_FILES -and $VERSION_FILES.ContainsKey($name)) {
+        foreach ($rel in $VERSION_FILES[$name]) {
+            $file = Join-Path $PackagePath $rel
+            $content = [System.IO.File]::ReadAllText($file)
+            # The first "version" is the package's own; a nested one (a dependency's) stays.
+            $newContent = ([regex]'("version"\s*:\s*")[^"]*').Replace($content, "`${1}$Version", 1)
+            if ($newContent -ceq $content) { continue }
+            [System.IO.File]::WriteAllText($file, $newContent, (New-Object System.Text.UTF8Encoding $false))
+            $changed = $true
+        }
+    }
+    return $changed
+}
+
+function Set-InitVersion {
+    # __version__ alone (Set-PackageVersion). Detection and replacement are both
+    # anchored to the real assignment line ($VERSION_LINE, common.ps1).
     param([string]$PackagePath, [string]$Version)
     $rel = Get-VersionFile $PackagePath
     if (-not $rel) { return $false }

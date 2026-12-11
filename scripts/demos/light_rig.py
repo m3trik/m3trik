@@ -24,7 +24,7 @@ VIEW = (ORIGIN[0], ORIGIN[1], 1280, 720)
 PANEL_WIDTH, PANEL_MARGIN = 400, 16
 #: The rig the demo swaps in: a warm work lamp on the unit's front, the room's light at :data:`DIMMED` of its own.
 LAMP = {"name": "INSPECT_LAMP", "type": "spot", "pos": [60, 175, 140], "aim": [0, 141, -5], "cone": 34,
-        "penumbra": 8, "attrs": {"intensity": 1.3, "color": [1.0, 0.86, 0.66]}}
+        "penumbra": 8, "attrs": {"intensity": 0.6, "color": [1.0, 0.86, 0.66]}}
 DIMMED = 0.12
 GROUP = "LIGHT_RIG"
 
@@ -41,10 +41,15 @@ def s_setup(run):
     TestSandbox.activate()  # the rig library is the sandbox's
     MayaHost.workspace(run.work)
     example.build_scene(look="flat")
+    example.show_baked(live=True)
     camera = example.camera()
-    # The room's light: its fixtures, and the viewport's own bounce and fill, which carry most of what it shows.
-    lit = sorted(cmds.ls("LIGHT_*_spot*", type="transform")) + ["BOUNCE", "FILL"]
-    fixtures = [cmds.listRelatives(s, shapes=True)[0] for s in lit]
+    # The room's light: its fixtures' lamps, whose level drives the room's baked light and their lenses' glow.
+    fixtures = [cmds.listRelatives(s, shapes=True)[0] for s in sorted(cmds.ls("LIGHT_*_lamp", type="transform"))]
+    level = cmds.createNode("multDoubleLinear")
+    cmds.setAttr(level + ".input2", 1.0 / example._Lights.INTENSITY)
+    cmds.connectAttr(fixtures[0] + ".intensity", level + ".input1")
+    for plug in ["DIFFUSER_MAT.emission"] + [f + ".colorGain" + c for f in cmds.ls("*_baked", type="file") for c in "RGB"]:
+        cmds.connectAttr(level + ".output", plug)
     cmds.group(empty=True, name=GROUP)
     rig = mtk.LightRig(group=GROUP)
     rig.save("Room", description="The room's fixtures, as built")
@@ -85,7 +90,7 @@ def s_light_rig(run):
     run.log("applied", rig=run.state["rig"].applied())
     stage.say("Turn the lamp up in the scene: the panel knows its rig was edited since it went in")
     lamp = cmds.listRelatives(LAMP["name"], shapes=True)[0]
-    for value in (1.7, 2.1, 2.6, 3.0):
+    for value in (0.9, 1.2, 1.5, 1.8):
         cmds.setAttr(lamp + ".intensity", value)
         MayaHost.idle(0.2, redraw=True)
         stage.wait(0.25)
@@ -95,7 +100,7 @@ def s_light_rig(run):
     run.log("edited", footer=ui.footer.text() if hasattr(ui.footer, "text") else None)
     stage.say("+ saves it as a rig of its own, named and described")  # the caption font has no fullwidth ＋
     save = next(b for b in ui.findChildren(QtWidgets.QAbstractButton) if b.toolTip().startswith("Save the scene's rig"))
-    run.fill_form({"name": "Inspection Bright", "description": "The work lamp at 3.0"})
+    run.fill_form({"name": "Inspection Bright", "description": "The work lamp at 1.8"})
     stage.click(save, None, seconds=0.5, hold=0.1)
     stage.settle(0.5)
     stage.wait(1.2)

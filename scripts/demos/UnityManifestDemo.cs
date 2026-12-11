@@ -244,6 +244,7 @@ namespace M3trik.Demos
             if (TheManifest != null) AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(TheManifest));
             Manifest manifest = ManifestsActions.Create(plan, new OpContext());
             Delivered(manifest);
+            M3trik.Unitytk.Lightmaps.LightmapsActions.SwitchOcclusionOff();  // the package's own fix: it speckles baked surfaces
             EditorSceneManager.SaveScene(scene, manifest.scene);
             // The task's own choice over the kit's defaults: no debug tools (their F1 panel would be in frame). A page on every
             // step is the plan's (its sheet read with the option), its placard rows made by the reader.

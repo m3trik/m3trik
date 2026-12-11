@@ -42,12 +42,12 @@ class MayaHost:
                          displayLights="all", shadows=False, rendererName="vp2Renderer")
         # The scene's own lights, no shadow maps: a lens spot's is as wide as its cone, and VP2 drew it as blocky
         # steps (the cart on the wall, the filter on the tray; USER 11-29: "make sure all shadow artifacts are
-        # resolved"). Ambient occlusion keeps the contact; a shadow a tool makes (Shadow Rig's) is a mesh.
+        # resolved"), and no ambient occlusion, which drew black specks along thin edges: the room's baked light
+        # (``example.show_baked``) holds the contact; a shadow a tool makes (Shadow Rig's) is a mesh.
         cmds.showWindow(window)
         cmds.window(window, edit=True, topLeftCorner=(y, x), widthHeight=(width, height))
-        # The light limit: the room's six spots, its bounce and its fill are the default eight, none to spare.
-        for attribute, value in (("multiSampleEnable", 1), ("multiSampleCount", 8), ("ssaoEnable", 1),
-                                 ("ssaoAmount", 1.0), ("ssaoRadius", 12), ("lineAAEnable", 1),
+        # The light limit: the room's lights and a demo's own can pass the default eight.
+        for attribute, value in (("multiSampleEnable", 1), ("multiSampleCount", 8), ("lineAAEnable", 1),
                                  ("maxHardwareLights", 16)):
             cmds.setAttr("hardwareRenderingGlobals." + attribute, value)
         widget = wrapInstance(int(omui.MQtUtil.findWindow(window)), QtWidgets.QWidget)
@@ -85,10 +85,14 @@ class MayaHost:
     @classmethod
     def refresh(cls):
         """Redraw the viewport; the first redraw waits out the images Maya streams in (the floor stood bare in a
-        clip's first frames)."""
+        clip's first frames), then has it draw them anew: a surface first drawn without its images stays flat."""
         if not cls._streamed:
             cls._streamed = True
             cls.idle(cls.STREAMING, redraw=True)
+            for on in (False, True):
+                for panel in cmds.getPanel(type="modelPanel"):
+                    cmds.modelEditor(panel, edit=True, displayTextures=on)
+                cmds.refresh(force=True)
         cmds.refresh(force=True)
 
     @classmethod

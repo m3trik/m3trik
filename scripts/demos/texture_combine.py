@@ -35,6 +35,7 @@ def s_setup(run):
     TestSandbox.activate()
     MayaHost.workspace(run.work)
     example.build_scene(look="photo", combine=False)
+    example.show_baked(plain=("CART", "KEY", "SCREWDRIVER", "DECAL_*"))
     # Close on what it combines: the unit's labels and the tools on the cart's top.
     camera = example.camera(name="combine_cam", eye=(80.0, 190.0, 235.0), aim=(12.0, 118.0, 28.0), focal=35.0)
     view = MayaHost.viewport(VIEW, camera=camera)

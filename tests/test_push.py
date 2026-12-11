@@ -1939,6 +1939,30 @@ class TestPushScriptRegressions(unittest.TestCase):
             env=env,
         )
 
+    @unittest.skipUnless(POWERSHELL, "PowerShell is required")
+    def test_a_files_version_is_written_with_the_packages(self):
+        """A release is one version, stated once more by a file $VERSION_FILES
+        names: unitytk's Unity package, left a version behind the wheel by its
+        first cascade release. Added: 2026-12-10"""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            repo = root / "unitytk"
+            (repo / "unitytk").mkdir(parents=True)
+            (repo / "unitytk" / "__init__.py").write_text('__version__ = "0.16.1"\n', encoding="utf-8")
+            manifest = repo / "package.json"
+            stated = '{\r\n  "version": "%s",\r\n  "displayName": "caf\u00e9",\r\n  "other": {"version": "1.0.0"}\r\n}\r\n'
+            manifest.write_bytes((stated % "0.16.0").encode("utf-8"))
+            result = self._run_push_functions(
+                root,
+                "$VERSION_FILES = @{ 'unitytk' = @('package.json') }\n"
+                f"Write-Output \"CHANGED=$(Set-PackageVersion '{repo}' '0.16.1')|\"\n"
+                f"Write-Output \"AGAIN=$(Set-PackageVersion '{repo}' '0.16.1')|\"\n",
+            )
+            out = result.stdout + result.stderr
+            self.assertIn("CHANGED=True|", result.stdout, out)
+            self.assertIn("AGAIN=False|", result.stdout, out)
+            self.assertEqual(manifest.read_bytes().decode("utf-8"), stated % "0.16.1", out)
+
     def _commit_date(self, repo: Path, ref: str) -> str:
         """*ref*'s commit date (YYYY-MM-DD): where push.ps1 cuts release notes."""
         return self._git(repo, "log", "-1", "--format=%cs", ref).stdout.strip()

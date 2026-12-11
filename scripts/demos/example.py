@@ -493,23 +493,23 @@ class _Lights:
     its origin, and ``FIXTURE_LIGHT``, the real light: an ``areaLight`` with its settings), hung from the ceiling.
 
     The scene's lighting is these lights alone, declared here once. Each fixture's light is spot lights along its lens,
-    the real light's colour, decay and shadow, facing down with a Lambertian lens's cosine falloff: Viewport 2.0 draws
-    nothing of an area light (measured: none lights a surface at any intensity, decay, size or facing, where a point
-    light lights the room), and an engine's real-time lights have no area light either, so a spot is what every reader
-    of the delivery draws as it is (Maya's viewport, Arnold, the FBX's lights in Unity).
+    with the real light's decay and shadow, facing down with a Lambertian lens's cosine falloff, and white, as a camera
+    balances to its lamps (in the real light's warm color the bake turned the pale cool walls plain gray). A spot,
+    because Viewport 2.0 draws nothing of an area light (measured: none lights a surface at any intensity, decay, size
+    or facing, where a point light lights the room), and an engine's real-time lights have no area light either: a spot
+    is what every reader of the delivery draws as it is (Maya's viewport, Arnold, the FBX's lights in Unity).
     """
 
     #: What a spot is given of the real light.
-    SETTINGS = ("color", "decayRate", "emitDiffuse", "emitSpecular", "useDepthMapShadows", "aiExposure",
-                "aiCastShadows", "aiShadowDensity", "aiDiffuse", "aiSpecular", "aiIndirect", "aiUseColorTemperature",
-                "aiColorTemperature")
+    SETTINGS = ("decayRate", "emitDiffuse", "emitSpecular", "useDepthMapShadows", "aiExposure", "aiCastShadows",
+                "aiShadowDensity", "aiDiffuse", "aiSpecular", "aiIndirect")
     #: Spots along a lens, its cone and edge (degrees), its falloff (a lens's cosine), its shadow map. The cone is one a
     #: shadow map can hold, 120 degrees across with its edge: a spot's shadow map is a perspective as wide as its cone,
     #: and at 180 (a lens's whole half space) a texel spread over a meter of wall, in bands (measured, Unity and VP2).
     SPOTS, CONE, PENUMBRA, DROPOFF, SHADOW_MAP = 2, 100.0, 10.0, 1.0, 2048
     #: What a lens gives the work below it, straight down at :data:`UNIT_Y`: an exposed white, which a viewport with no
     #: exposure of its own shows as it is (the real light's own intensity is Arnold's radiance for its baked course).
-    WORK_LIGHT = 1.3
+    WORK_LIGHT = 1.2
     #: The light the room's surfaces bounce, which neither the viewport nor an engine's real-time lights work out,
     #: stood in for by two lights of the viewport's own (beside the delivery, not in it, and no part of its bake,
     #: :func:`bake_lightmaps`; white, as a camera balances to its lamps): a flat ambient term
@@ -521,7 +521,7 @@ class _Lights:
     #: own shell shades all of it), and this spot's shadow map, spread over so wide a cone, drew its texels as steps
     #: across the cabinet's inside in the Scene Exporter's close view.
     BOUNCE = 0.28
-    FILL, FILL_AT, FILL_CONE = 0.45, (60.0, 230.0, 460.0), 110.0
+    FILL, FILL_AT, FILL_CONE = 0.48, (60.0, 230.0, 460.0), 110.0
     #: Stops of Arnold exposure a spot gets over the real light's: Arnold reads its own exposure where the viewport and
     #: an engine read the intensity alone, and at the real light's the Lightmap Baker's floor map averaged 0.07 and the
     #: bake warned it was essentially unlit.
@@ -554,7 +554,7 @@ class _Lights:
         light = cmds.listRelatives(kept, shapes=True, fullPath=True)[0]
         _Parts.material("DIFFUSER")
         cmds.setAttr("DIFFUSER_MAT.emission", 1.0)
-        cmds.setAttr("DIFFUSER_MAT.emissionColor", *cmds.getAttr(light + ".color")[0], type="double3")
+        cmds.setAttr("DIFFUSER_MAT.emissionColor", 1.0, 1.0, 1.0, type="double3")
         settings = {a: cmds.getAttr(light + "." + a) for a in _Lights.SETTINGS
                     if cmds.attributeQuery(a, node=light, exists=True)}
         at = cmds.getAttr(kept + ".translate")[0]  # under the lens, in the fixture's space
@@ -573,11 +573,7 @@ class _Lights:
                 lamp = cmds.rename(cmds.listRelatives(shape, parent=True, fullPath=True)[0], "%s_spot%d" % (name, k + 1))
                 shape = cmds.listRelatives(lamp, shapes=True, fullPath=True)[0]
                 for attribute, value in settings.items():
-                    if not cmds.attributeQuery(attribute, node=shape, exists=True):
-                        continue
-                    if isinstance(value, list):  # a colour
-                        cmds.setAttr(shape + "." + attribute, *value[0], type="double3")
-                    else:
+                    if cmds.attributeQuery(attribute, node=shape, exists=True):
                         cmds.setAttr(shape + "." + attribute, value)
                 cmds.setAttr(shape + ".dmapResolution", _Lights.SHADOW_MAP)
                 if cmds.attributeQuery("aiExposure", node=shape, exists=True):  # Arnold's, where it is loaded

@@ -31,6 +31,7 @@ def s_setup(run):
     TestSandbox.activate()
     MayaHost.workspace(run.work)
     example.build_scene(look="flat")
+    example.show_baked()
     at = example.CART_AT
     camera = example.camera(name="shadow_cam", eye=(at[0] - 150.0, 210.0, at[2] + 260.0),
                             aim=(at[0] + 20.0, 35.0, at[2]), focal=32.0)

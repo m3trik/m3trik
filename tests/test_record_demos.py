@@ -99,23 +99,14 @@ class ExampleSheetTest(unittest.TestCase):
 
 
 class ExampleLightsTest(unittest.TestCase):
-    def test_no_fixture_spot_stands_over_the_services_run(self):
-        """A spot over the run shone down through the pipes and the tray (49% of its light blocked) and striped the
-        baked floor with their shadows: each spot stands past the run's far edge by ``CLEAR`` at least."""
-        from demos import example_models as models
-
-        lights = example._Lights
-        run_edge = example.ROOM[2] + models.ROOM_WALL / 2.0 + models.TRAY[2]
-        at_x, length = 0.0, 358.0  # the fixture's light, as the real one sits in it (its lens: 3.58 m)
-        for _x, z in example.FIXTURES:
-            low, high = lights.lens_span(at_x, length, z)
-            for k in range(lights.SPOTS):
-                local = low + (high - low) * (k + 0.5) / lights.SPOTS
-                with self.subTest(fixture_z=z, spot=k):
-                    self.assertGreaterEqual(z - local, run_edge + lights.CLEAR)  # the fixture's X runs along world -Z
-        # A lens half over the run keeps its clear half; one wholly over it keeps its whole length rather than none.
-        self.assertEqual(lights.lens_span(0.0, 100.0, run_edge), (-50.0, -lights.CLEAR))
-        self.assertEqual(lights.lens_span(0.0, 100.0, run_edge - 100.0), (-50.0, 50.0))
+    def test_the_fixtures_hang_as_the_office_hangs_them(self):
+        """USER 12-11: "the overhead lighting is oddly placed in the room vs the placement in the office": one at the
+        middle of each quarter of the room, the unit (x 0) midway between the two rows."""
+        x0, _y0, z0, x1, _y1, z1 = example.ROOM
+        quarters = [(x0 + (x1 - x0) * i, z0 + (z1 - z0) * k) for k in (0.25, 0.75) for i in (0.25, 0.75)]
+        for hung, quarter in zip(example.FIXTURES, quarters):
+            self.assertEqual([round(v, 1) for v in hung], [round(v, 1) for v in quarter])
+        self.assertAlmostEqual(sum(x for x, _z in example.FIXTURES), 0.0)
 
 
 class WaitForTest(unittest.TestCase):

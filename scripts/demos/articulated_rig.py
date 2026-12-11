@@ -40,6 +40,7 @@ def s_setup(run):
     TestSandbox.activate()
     MayaHost.workspace(run.work)
     example.build_scene(look="flat", combine=False)
+    example.show_baked()
     x, z = example.CART_AT[0] + LAMP_FROM_CART[0], example.CART_AT[2] + LAMP_FROM_CART[1]
     lamp = example_models.desk_lamp((x, example._Parts.top("CART", x, z), z), example._Parts.material,
                                     turn=LAMP_TURN)

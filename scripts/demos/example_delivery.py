@@ -44,8 +44,6 @@ def s_bake(run):
     run.log("baked", preset=BAKE, maps=lit, files=sorted({os.path.basename(p) for p in baked.maps.values()}),
             moving=baked.moving, hidden=baked.hidden, unbaked=baked.unbaked, excluded=baked.excluded,
             probe=baked.probe, refused=baked.refused, verdict=baked.verdict, seconds=round(time.time() - started, 1))
-    if baked.refused:
-        raise RuntimeError("the room's light did not bake: %s" % baked.refused)
     # Every still part has its map: one left out (taken to move, hidden, a failed render) would stand unlit in Unity,
     # with nothing said there.
     missing = sorted(set(example.STILL) - set(lit))

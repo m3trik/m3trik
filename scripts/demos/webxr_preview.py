@@ -43,15 +43,13 @@ def s_setup(run):
     os.makedirs(os.path.join(run.work, "scene"), exist_ok=True)
     cmds.file(rename=os.path.join(run.work, "scene", "webxr_demo.ma"))
     view = MayaHost.viewport(VIEW, camera=example.camera(name="user_pos"))  # the page opens through user_pos
-    # The door swings open on camera: it bakes in a pass of its own (the Lightmap Baker's Isolate set), out of the
-    # cabinet's render. Baked closed with the rest, it shut every light out and the cabinet's inside baked black.
-    mtk.LightmapIsolateSet.define(["DOOR"])
-    meshes = mtk.LightmapBaker.scope_meshes("visible")
-    lights = mtk.LightmapBaker.scope_lights("visible") or []
-    baked = mtk.LightmapBaker.from_preset("preview").bake(list(meshes) + [x for x in lights if x not in meshes],
-                                                          output_dir=os.path.join(run.work, "sourceimages", "lightmaps"))
-    run.log("baked", maps=len(baked.maps), refused=baked.refused, verdict=baked.verdict)
-    cmds.file(save=True, type="mayaAscii")
+    # The door swings open on camera: a part that moves is left out of a bake, and the room's probe lights it. Baked
+    # closed, the door's inside was black and streaked as it opened, and the cabinet behind it dark.
+    out = ("DOOR",) + tuple(example.LED_START)
+    baked = example.bake_lightmaps(objects=example.parts(out), out=out)
+    run.log("baked", maps=len(baked.maps), verdict=baked.verdict, probe=baked.probe)
+    cmds.file(save=True, type="mayaAscii")  # its maps and its probe are the scene's from here
+    example.show_baked(result=baked)
     ui = MayaHost.app("webxr_preview", engine=mtk.WebXrPreview, rect=PANEL)
     page = PageView(VIEW, os.path.join(run.work, "page")).route_browser(lambda url: run.log("page", url=url))
     run.state.update(ui=ui, view=view, page=page)
@@ -65,6 +63,21 @@ def _showing(stage, page):
     stage.before_frame = lambda: (MayaHost.refresh(), page.refresh() if page.window.isVisible() else None)
 
 
+def _push(stage, ui):
+    """*Push to Preview* clicked: the scene's own materials go out, the viewport holding the picture it shows."""
+    import maya.cmds as cmds
+
+    from demos import example
+
+    cmds.refresh(suspend=True)
+    example.wear_baked(False)
+    try:
+        stage.click(ui.b000, None, seconds=0.5, hold=0.1)
+    finally:
+        example.wear_baked(True)
+        cmds.refresh(suspend=False)
+
+
 def s_webxr_preview(run):
     import maya.cmds as cmds
 
@@ -76,7 +89,7 @@ def s_webxr_preview(run):
     stage.cursor_visible = True
     stage.say("Pick the Source, then Push to Preview: a tab opens on the scene, lightmaps and all")
     run.log("source", how=stage.pick(ui.cmb000, SOURCE), items=[ui.cmb000.itemText(i) for i in range(ui.cmb000.count())])
-    stage.click(ui.b000, None, seconds=0.5, hold=0.1)
+    _push(stage, ui)
     page.wait(PAGE_LOAD)
     _showing(stage, page)
     stage.settle(0.5)
@@ -90,7 +103,7 @@ def s_webxr_preview(run):
         cmds.setAttr("DOOR.rotateY", DOOR_OPEN * step / DOOR_STEPS)
         stage.frame()
     stage.wait(0.6)
-    stage.click(ui.b000, None, seconds=0.5, hold=0.1)
+    _push(stage, ui)
     page.wait(8.0)  # the page polls, then swaps the model in
     page.window.show()
     stage.settle(0.5)

@@ -286,6 +286,7 @@ def s_setup(run):
     run.log("built", takes=made["takes"], keyed=made["keyed"], shots=made["shots"],
             statuses=[(r.step_id, r.status, [o.name + ":" + o.status for o in r.objects if o.status != "valid"])
                       for r in (made["controller"]._last_results or [])])
+    example.show_baked()
     camera = example.camera()
     view = MayaHost.viewport(VIEW, camera=camera)
     # Made with menuBarVisible=False, the panel still shows its menu bar: hidden once it is up.

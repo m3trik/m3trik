@@ -26,7 +26,7 @@ REFERENCES = (
     "M3trik.Unitytk.Tools.Manifests", "M3trik.Unitytk.Kits.Tasks.Editor", "M3trik.Unitytk.Steps",
     "M3trik.Unitytk.Interaction", "M3trik.Unitytk.Interaction.UGUI", "UnityEngine.UI", "M3trik.Unitytk.Panels",
     "M3trik.Unitytk.Indicators", "M3trik.Unitytk.RenderEffects", "M3trik.Unitytk.Viewpoints",
-    "M3trik.Unitytk.Lightmaps",
+    "M3trik.Unitytk.Lightmaps", "M3trik.Unitytk.Lightmaps.Editor",
 )
 
 

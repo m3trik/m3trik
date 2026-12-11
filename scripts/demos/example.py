@@ -104,12 +104,12 @@ VIEW_TURN = 180.0 + math.degrees(math.atan2(VIEW_AT[0], VIEW_AT[2]))  # facing t
 #: The room's interior (x0, y0, z0, x1, y1, z1), cm, its floor on the ground and its back wall the unit's: every
 #: camera the demos use stands inside it (the Maya demos' cameras, the user's eyes and their start 2 m behind
 #: VIEW_FRONT, the Unity window segments' Scene view).
-ROOM = (-350.0, 0.0, -24.0, 400.0, 320.0, 650.0)
+ROOM = (-394.3, 0.0, -24.0, 394.3, 390.0, 764.6)
 SCREW_SIZE = 3.0  # the course's screw, at three times its size: a head that reads from where the user stands
 SCREWDRIVER_SIZE = 1.25  # the course's screwdriver a size up, to match: at its own it read small beside the filter
-#: The overhead fixtures' centers (x, z), each on a ceiling cell's centre, their long sides along Z: one over the
-#: work (the unit's front, the cart, the user's spot), one over each side of the room.
-FIXTURES = ((30.0, 210.0), (-270.0, 210.0), (330.0, 210.0))
+#: The overhead fixtures' centers (x, z), as the office they come from hangs them: a quarter of the room in from each
+#: wall, in two rows out from the unit's wall, the unit midway between them.
+FIXTURES = ((-197.15, 173.15), (197.15, 173.15), (-197.15, 567.45), (197.15, 567.45))
 
 
 def write_sheet(folder):
@@ -490,98 +490,58 @@ class _Tools:
 
 class _Lights:
     """The room's overhead fixtures: copies of the real one ``demo_tools.ma`` holds (``FIXTURE``, its top's centre at
-    its origin, and ``FIXTURE_LIGHT``, the real light: an ``areaLight`` with its settings), hung from the ceiling.
+    its origin, and ``FIXTURE_LIGHT``, its real area light), hung as the office they come from hangs them.
 
-    The scene's lighting is these lights alone, declared here once. Each fixture's light is spot lights along its lens,
-    with the real light's decay and shadow, facing down with a Lambertian lens's cosine falloff, and white, as a camera
-    balances to its lamps (in the real light's warm color the bake turned the pale cool walls plain gray). A spot,
-    because Viewport 2.0 draws nothing of an area light (measured: none lights a surface at any intensity, decay, size
-    or facing, where a point light lights the room), and an engine's real-time lights have no area light either: a spot
-    is what every reader of the delivery draws as it is (Maya's viewport, Arnold, the FBX's lights in Unity).
+    Each carries its area light (``LIGHT_<n>_lamp``), which a bake renders by, and a spot (``LIGHT_<n>_spot``), which
+    lights what moves: Viewport 2.0 draws nothing of an area light (measured: none lights a surface at any intensity,
+    decay, size or facing, where a point light lights the room), and an engine's real-time lights have none either.
     """
 
-    #: What a spot is given of the real light.
-    SETTINGS = ("decayRate", "emitDiffuse", "emitSpecular", "useDepthMapShadows", "aiExposure", "aiCastShadows",
-                "aiShadowDensity", "aiDiffuse", "aiSpecular", "aiIndirect")
-    #: Spots along a lens, its cone and edge (degrees), its falloff (a lens's cosine), its shadow map. The cone is one a
-    #: shadow map can hold, 120 degrees across with its edge: a spot's shadow map is a perspective as wide as its cone,
-    #: and at 180 (a lens's whole half space) a texel spread over a meter of wall, in bands (measured, Unity and VP2).
-    SPOTS, CONE, PENUMBRA, DROPOFF, SHADOW_MAP = 2, 100.0, 10.0, 1.0, 2048
-    #: What a lens gives the work below it, straight down at :data:`UNIT_Y`: an exposed white, which a viewport with no
-    #: exposure of its own shows as it is (the real light's own intensity is Arnold's radiance for its baked course).
-    WORK_LIGHT = 1.2
+    #: The lens's light: its intensity (the office's own lamps are at 35), the stops Arnold's exposure takes it down
+    #: (no reader of a map exposes it as a camera does: at none, the floor's was past 3), and its color, a warm white.
+    INTENSITY, STOPS, COLOR = 30.0, -2.5, (1.0, 0.87, 0.74)
+    #: A spot's cone and edge (degrees) and its falloff (a lens's cosine).
+    CONE, PENUMBRA, DROPOFF = 100.0, 10.0, 1.0
+    #: A light of the viewport's and an engine's alone: none of Arnold's, and no shadow.
+    VIEWPORT = {"useDepthMapShadows": 0, "aiDiffuse": 0.0, "aiSpecular": 0.0}
+    #: What a spot gives what moves below it, straight down at :data:`UNIT_Y`: as bright as the baked room around it.
+    WORK_LIGHT = 0.5
     #: The light the room's surfaces bounce, which neither the viewport nor an engine's real-time lights work out,
-    #: stood in for by two lights of the viewport's own (beside the delivery, not in it, and no part of its bake,
-    #: :func:`bake_lightmaps`; white, as a camera balances to its lamps): a flat ambient term
-    #: (``BOUNCE``), so no surface the lenses miss reads as a void, and a wide soft spot with no decay (``FILL``,
-    #: :data:`FILL` times the work light, from :data:`FILL_AT` in the room onto the unit, casting no shadow), which
-    #: gives the unit's wall and its face the light a lit room's far side throws back. On the ambient alone, in the
-    #: lens's warm colour, the walls stood dim olive in the viewports beside the gray room of the Unity clips
-    #: (scripts-6a's review, 11-29). Measured on the way: a shadowed directional lights nothing in a closed room (its
-    #: own shell shades all of it), and this spot's shadow map, spread over so wide a cone, drew its texels as steps
-    #: across the cabinet's inside in the Scene Exporter's close view.
+    #: stood in for by two lights of the viewport's own (beside the delivery, not in it): a flat ambient term
+    #: (``BOUNCE``), so no surface the spots miss reads as a void, and a wide soft spot with no decay (``FILL``,
+    #: :data:`FILL` times the work light, from :data:`FILL_AT` in the room onto the unit, casting no shadow: its
+    #: shadow map, spread over so wide a cone, drew its texels as steps across the cabinet's inside).
     BOUNCE = 0.28
-    FILL, FILL_AT, FILL_CONE = 0.48, (60.0, 230.0, 460.0), 110.0
-    #: Stops of Arnold exposure a spot gets over the real light's: Arnold reads its own exposure where the viewport and
-    #: an engine read the intensity alone, and at the real light's the Lightmap Baker's floor map averaged 0.07 and the
-    #: bake warned it was essentially unlit.
-    ARNOLD_STOPS = 3.0
-    #: How far past the services' run overhead (``example_models.services``: out to its tray's far edge) a spot stands
-    #: at least. A lens spans the run where its fixture hangs over it; its spots spread over the rest of the lens only.
-    #: Spread over all of it, one spot of each fixture shone down through the pipes and the tray, 49% of its light
-    #: blocked, and striped the baked floor with their shadows.
-    CLEAR = 10.0
-
-    @staticmethod
-    def lens_span(at_x, length, z):
-        """The part of a lens a spot may stand on, ``(low, high)`` in its fixture's X (which runs along world -Z: the
-        fixture is turned 90 degrees): the lens, *length* long about *at_x*, less what hangs over the services' run
-        for a fixture centered at world *z*; the whole lens when nothing of it is clear."""
-        from demos import example_models as models
-
-        run_edge = ROOM[2] + models.ROOM_WALL / 2.0 + models.TRAY[2]  # the back wall's face, out to the tray's far edge
-        low, high = at_x - length / 2.0, at_x + length / 2.0
-        clear = min(high, z - run_edge - _Lights.CLEAR)
-        return (low, clear) if clear > low else (low, high)
+    FILL, FILL_AT, FILL_CONE = 0.6, (60.0, 230.0, 460.0), 110.0
 
     @staticmethod
     def hang(tools, spots=FIXTURES, ceiling=ROOM[4]):
         """``LIGHT_1``..``LIGHT_<n>``: the fixture at each ``(x, z)`` of *spots*, its top on *ceiling*, turned so its
-        long side runs along Z; its lens (its lowest faces) the emissive ``DIFFUSER``, its light ``LIGHT_<n>_spot<k>``."""
+        long side runs along Z; its lens (its lowest faces) the emissive ``DIFFUSER``, its lights under it."""
         import maya.cmds as cmds
 
+        cmds.loadPlugin("mtoa", quiet=True)  # the lamps' settings are Arnold's
         source, kept = tools["FIXTURE"], tools["FIXTURE_LIGHT"]
-        light = cmds.listRelatives(kept, shapes=True, fullPath=True)[0]
         _Parts.material("DIFFUSER")
         cmds.setAttr("DIFFUSER_MAT.emission", 1.0)
-        cmds.setAttr("DIFFUSER_MAT.emissionColor", 1.0, 1.0, 1.0, type="double3")
-        settings = {a: cmds.getAttr(light + "." + a) for a in _Lights.SETTINGS
-                    if cmds.attributeQuery(a, node=light, exists=True)}
+        cmds.setAttr("DIFFUSER_MAT.emissionColor", *_Lights.COLOR, type="double3")
         at = cmds.getAttr(kept + ".translate")[0]  # under the lens, in the fixture's space
-        length = 2.0 * cmds.getAttr(kept + ".scaleX")  # the lens, along X
         kept = cmds.parent(kept, world=True)[0]  # the copies are the fixture's alone
         drop = ceiling + at[1] - UNIT_Y
-        intensity = _Lights.WORK_LIGHT * drop ** (settings.get("decayRate", 2) or 0) / _Lights.SPOTS
         made = []
         for index, (x, z) in enumerate(spots):
             name = "LIGHT_%d" % (index + 1)
             node = cmds.rename(cmds.duplicate(source)[0], name)
-            for k in range(_Lights.SPOTS):
-                lamp = cmds.spotLight(name="%s_spot%dShape" % (name, k + 1), intensity=intensity,
-                                      coneAngle=_Lights.CONE, penumbra=_Lights.PENUMBRA, dropOff=_Lights.DROPOFF)
-                shape = cmds.ls(lamp, long=True)[0]
-                lamp = cmds.rename(cmds.listRelatives(shape, parent=True, fullPath=True)[0], "%s_spot%d" % (name, k + 1))
-                shape = cmds.listRelatives(lamp, shapes=True, fullPath=True)[0]
-                for attribute, value in settings.items():
-                    if cmds.attributeQuery(attribute, node=shape, exists=True):
-                        cmds.setAttr(shape + "." + attribute, value)
-                cmds.setAttr(shape + ".dmapResolution", _Lights.SHADOW_MAP)
-                if cmds.attributeQuery("aiExposure", node=shape, exists=True):  # Arnold's, where it is loaded
-                    cmds.setAttr(shape + ".aiExposure", settings.get("aiExposure", 0.0) + _Lights.ARNOLD_STOPS)
-                lamp = cmds.parent(lamp, node)[0]
-                low, high = _Lights.lens_span(at[0], length, z)
-                cmds.setAttr(lamp + ".translate", low + (high - low) * (k + 0.5) / _Lights.SPOTS, at[1], at[2])
-                cmds.setAttr(lamp + ".rotate", -90.0, 0.0, 0.0)  # a light shines along its -Z: down
+            lamp = cmds.rename(cmds.duplicate(kept)[0], name + "_lamp")
+            spot = cmds.spotLight(name=name + "_spotShape", intensity=_Lights.WORK_LIGHT * drop ** 2, decayRate=2,
+                                  coneAngle=_Lights.CONE, penumbra=_Lights.PENUMBRA, dropOff=_Lights.DROPOFF)
+            spot = cmds.rename(cmds.listRelatives(spot, parent=True, fullPath=True)[0], name + "_spot")
+            _Lights.of(lamp, intensity=_Lights.INTENSITY, aiExposure=_Lights.STOPS)
+            _Lights.of(spot, **_Lights.VIEWPORT)
+            for light in (lamp, spot):
+                light = cmds.parent(light, node)[0]
+                cmds.setAttr(light + ".translate", *at)
+                cmds.setAttr(light + ".rotate", -90.0, 0.0, 0.0)  # a light shines along its -Z: down
             cmds.xform(node, translation=(x, ceiling, z), rotation=(0, 90, 0), worldSpace=True)
             _Lights.shade(node)
             made.append(node)
@@ -590,20 +550,28 @@ class _Lights:
         # carry the ambient as a point light, measured).
         bounce = cmds.rename(cmds.listRelatives(cmds.ambientLight(intensity=_Lights.BOUNCE, ambientShade=0.0),
                                                 parent=True)[0], "BOUNCE")
-        cmds.xform(bounce, translation=(FIXTURES[0][0], ceiling - 40.0, FIXTURES[0][1]), worldSpace=True)
-        lamp = cmds.spotLight(intensity=_Lights.FILL * _Lights.WORK_LIGHT, coneAngle=_Lights.FILL_CONE, penumbra=20.0,
-                              dropOff=0.0, decayRate=0)
-        fill = cmds.rename(cmds.listRelatives(lamp, parent=True)[0], "FILL")
-        fill_shape = cmds.listRelatives(fill, shapes=True)[0]
-        cmds.setAttr(fill_shape + ".useDepthMapShadows", 0)  # the viewport's shadow,
-        if cmds.attributeQuery("aiCastShadows", node=fill_shape, exists=True):  # and Arnold's: a fill casts none
-            cmds.setAttr(fill_shape + ".aiCastShadows", 0)
+        fill = cmds.rename(cmds.listRelatives(cmds.spotLight(intensity=_Lights.FILL * _Lights.WORK_LIGHT, decayRate=0,
+                                                             coneAngle=_Lights.FILL_CONE, penumbra=20.0, dropOff=0.0),
+                                              parent=True)[0], "FILL")
+        _Lights.of(bounce)
+        _Lights.of(fill, **_Lights.VIEWPORT)
         cmds.xform(fill, translation=_Lights.FILL_AT, worldSpace=True)
         target = cmds.spaceLocator()[0]
         cmds.xform(target, translation=(0.0, UNIT_Y - 20.0, 0.0), worldSpace=True)
         cmds.delete(cmds.aimConstraint(target, fill, aimVector=(0, 0, -1), upVector=(0, 1, 0), worldUpType="scene"))
         cmds.delete(target)
         return made
+
+    @staticmethod
+    def of(light, **values):
+        """*light* in the lens's color, its other *values* set where its shape has them (Arnold's, where loaded)."""
+        import maya.cmds as cmds
+
+        shape = cmds.listRelatives(light, shapes=True, fullPath=True)[0]
+        cmds.setAttr(shape + ".color", *_Lights.COLOR, type="double3")
+        for name, value in values.items():
+            if cmds.attributeQuery(name, node=shape, exists=True):
+                cmds.setAttr(shape + "." + name, value)
 
     @staticmethod
     def shade(node):
@@ -831,26 +799,145 @@ def combine_textures():
 #: What stands still through the whole job: the room, its services and fixtures, the unit's shell, the filter's slot
 #: and the cart. A bake of the room's light gives these their maps; what a step moves (the door, the filters, the
 #: screws, the tools) is left out of the render and lit, as it moves, by the room the maps were baked in.
-STILL = ("WALL", "FLOOR", "TRIM", "ENTRY", "CEILING", "SERVICES", "LIGHT_1", "LIGHT_2", "LIGHT_3", "UNIT", "FILTER_SLOT", "CART")
+STILL = ("WALL", "FLOOR", "TRIM", "ENTRY", "CEILING", "SERVICES", "LIGHT_1", "LIGHT_2", "LIGHT_3", "LIGHT_4", "UNIT", "FILTER_SLOT", "CART")
 
 
-def bake_lightmaps(preset="mobile"):
+#: What a step moves or switches: out of a bake and its render, lit as it moves by the room's probe.
+MOVES = ("DOOR", "FILTER", "NEW_FILTER", "SCREW_1", "SCREW_2", "SCREW_3", "SCREW_4", "KEY", "SCREWDRIVER", "FAULT_LED",
+         "OK_LED")
+
+
+def parts(out=()):
+    """Every mesh of the example but *out* and what is under it (long names)."""
+    import maya.cmds as cmds
+
+    skip = set(cmds.ls(list(out), dag=True, type="mesh", long=True) or []) if out else set()
+    shapes = cmds.ls(ROOT, dag=True, type="mesh", long=True, noIntermediate=True)
+    return sorted({cmds.listRelatives(s, parent=True, fullPath=True)[0] for s in shapes if s not in skip})
+
+
+def bake_lightmaps(preset="mobile", objects=STILL, out=MOVES, record=True, **options):
     """The room's light baked into lightmaps by the Lightmap Baker's engine (Arnold), as its panel bakes a selection
-    of :data:`STILL` and the fixtures' own lights: a delivery exported after it arrives lit (USER 11-30: the Unity
-    demo's room is "Lit by the delivery", never by a bake a demo runs in Unity). The viewport's stand-ins for bounce
-    (``BOUNCE``, ``FILL``) light nothing of it: a bake works the bounce out. Returns the bake's result."""
+    of *objects* and the fixtures' own lamps: a delivery exported after it arrives lit (USER 11-30: the Unity demo's
+    room is "Lit by the delivery", never by a bake a demo runs in Unity). *out* is hidden for the bake, its shadow in
+    no map (what is keyed the engine leaves out itself). *record* off, the scene names no map. *options* are the
+    engine's. Returns the bake's result."""
     import maya.cmds as cmds
     import mayatk as mtk
 
-    missing = [name for name in STILL if not cmds.objExists(name)]
-    if missing:
-        raise RuntimeError("the scene has no %s to bake" % ", ".join(missing))
-    lights = sorted(cmds.ls("LIGHT_*_spot*", type="transform") or [])
-    if not lights:
-        raise RuntimeError("the scene has no fixture lights to bake by")
-    # Lit by what the bake is handed alone (the Scope's own lights): the fixtures' spots.
-    baker = mtk.LightmapBaker.from_preset(preset, include_scene_lights=False)
-    return baker.bake(list(STILL) + lights)
+    missing = [name for name in tuple(objects) + tuple(out) if not cmds.objExists(name)]
+    lamps = sorted(cmds.ls("LIGHT_*_lamp", type="transform") or [])
+    if missing or not lamps:
+        raise RuntimeError("the scene has no %s to bake" % ", ".join(missing or ["fixture lights"]))
+    # Lit by what the bake is handed alone (the Scope's own lights): the fixtures' lamps.
+    baker = mtk.LightmapBaker.from_preset(preset, include_scene_lights=False, record=record, **options)
+    hidden = [name + ".visibility" for name in out if cmds.getAttr(name + ".visibility", settable=True)]
+    for plug in hidden:
+        cmds.setAttr(plug, False)
+    try:
+        result = baker.bake(list(objects) + lamps, output_dir=_Baked.folder())
+    finally:
+        for plug in hidden:
+            cmds.setAttr(plug, True)
+    if result.refused:
+        raise RuntimeError("the room's light did not bake: %s" % result.refused)
+    return result
+
+
+class _Baked:
+    """The viewport's own showing of a bake (USER 12-11: every clip of the room baked), which Maya draws nothing of:
+    each baked surface's color times its map, as an engine composites them; what is not baked is lit by a dome in the
+    lamps' color and the scene's ``FILL``."""
+
+    #: The dome's level and the fill's, what is not baked as bright as the maps around it.
+    DOME, FILL = 0.2, 0.55
+    #: The faces given a copy of their material: ``[(members, their own group, the copy's)]``.
+    worn = []
+
+    @staticmethod
+    def folder():
+        import maya.cmds as cmds
+
+        return os.path.join(cmds.workspace(query=True, rootDirectory=True), "sourceimages", "lightmaps").replace(os.sep, "/")
+
+    @classmethod
+    def show(cls, out=(), plain=(), live=False, result=None, **options):
+        """The example lit by its baked light, off camera: by *result*'s maps, else by a bake of every part but *out*
+        (what moves) and *plain* (a tool's subject: in the render, its material its own), which the scene records
+        nothing of (*options* are the engine's). With *live*, the scene's lights still draw over the maps (the Light
+        Rigs' subject)."""
+        import maya.cmds as cmds
+
+        out = tuple(out) + tuple(cmds.ls(*LED_START))  # a status light switches, whatever else stands still
+        if result is None:
+            options = dict({"resolution": 512}, **options)
+            result = bake_lightmaps("mobile", parts(out + tuple(plain)), out, record=False, reflection_probe=False,
+                                    **options)
+        cls.worn = []
+        for node, path in result.maps.items():
+            cls.wear(node, "%s/%s" % (cls.folder(), os.path.basename(path)), result.rects[node], live)
+        cmds.hide(cmds.ls("LIGHT_*_spot", "BOUNCE", *(["FILL"] if live else []), type="transform"))
+        if not live:
+            cmds.setAttr("FILL.intensity", cls.FILL)
+            cmds.setAttr("FILL.emitSpecular", False)
+            dome = cmds.shadingNode("aiSkyDomeLight", asLight=True)
+            cmds.setAttr(dome + ".intensity", cls.DOME)
+            cmds.setAttr(dome + ".color", *_Lights.COLOR, type="double3")
+        cmds.select(clear=True)
+        cmds.flushUndo()  # a demo's undo stops at what it did
+
+    @classmethod
+    def wearing(cls, on):
+        """The baked parts in their lit copies, or (an export's) in the materials the scene is made of."""
+        import maya.cmds as cmds
+
+        for members, own, copy in cls.worn:
+            cmds.sets(members, edit=True, forceElement=copy if on else own)
+
+    @classmethod
+    def wear(cls, node, path, rect, live):
+        """Each material of *node* a copy of its own, its color times the map at *path* glowing in place of its
+        shading, read by the mesh's lightmap UVs through *rect* (scale, then offset)."""
+        import maya.cmds as cmds
+
+        shape = cmds.listRelatives(node, shapes=True, fullPath=True, type="mesh", noIntermediate=True)[0]
+        leaf = node.rsplit("|", 1)[-1]
+        light = cmds.shadingNode("file", asTexture=True, isColorManaged=True, name=leaf + "_baked")
+        cmds.setAttr(light + ".ignoreColorSpaceFileRules", True)
+        cmds.setAttr(light + ".colorSpace", "Raw", type="string")  # linear light, as rendered
+        cmds.setAttr(light + ".fileTextureName", path, type="string")
+        place = cmds.shadingNode("place2dTexture", asUtility=True, name=leaf + "_bakedPlace")
+        cmds.setAttr(place + ".repeatUV", *rect[:2])
+        cmds.setAttr(place + ".offset", *rect[2:])
+        cmds.connectAttr(place + ".outUV", light + ".uvCoord")
+        cmds.connectAttr(place + ".outUvFilterSize", light + ".uvFilterSize")
+        last = cmds.polyUVSet(shape, query=True, allUVSetsIndices=True)[-1]  # the bake's, after the texture's own
+        cmds.uvLink(make=True, uvSet="%s.uvSet[%d].uvSetName" % (shape, last), texture=light)
+        for group in sorted(set(cmds.listConnections(shape, type="shadingEngine") or [])):
+            shader = cmds.listConnections(group + ".surfaceShader")[0]
+            if cmds.getAttr(shader + ".emission"):
+                continue  # it glows on its own (a lens, a status light)
+            worn = [m for m in cmds.sets(group, query=True) or [] if cmds.ls(m, objectsOnly=True, long=True)[0] in (shape, node)]
+            copy = cmds.duplicate(shader, inputConnections=True, name="%s_%s" % (leaf, shader))[0]
+            lit = cmds.shadingNode("multiplyDivide", asUtility=True, name=copy + "_lit")
+            color = cmds.listConnections(shader + ".baseColor", plugs=True)
+            if color:
+                cmds.connectAttr(color[0], lit + ".input1")
+            else:
+                cmds.setAttr(lit + ".input1", *cmds.getAttr(shader + ".baseColor")[0])
+            cmds.connectAttr(light + ".outColor", lit + ".input2")
+            cmds.connectAttr(lit + ".output", copy + ".emissionColor")
+            metal = cmds.getAttr(shader + ".metalness")  # a metal's look is half what it mirrors
+            cmds.setAttr(copy + ".emission", 1.0 - 0.5 * metal)
+            cmds.setAttr(copy + ".base", 1.0 if live else 0.5 * metal)
+            made = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name=copy + "SG")
+            cmds.connectAttr(copy + ".outColor", made + ".surfaceShader")
+            cmds.sets(worn, edit=True, forceElement=made)
+            cls.worn.append((worn, group, made))
+
+
+#: The example lit by its baked light in the viewport (:meth:`_Baked.show`), and its materials put back for an export.
+show_baked, wear_baked = _Baked.show, _Baked.wearing
 
 
 def texture_tools():

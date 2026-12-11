@@ -30,6 +30,7 @@ def s_setup(run):
     TestSandbox.activate()
     MayaHost.workspace(run.work)
     example.build_scene(look="flat")
+    example.show_baked(out=example.MOVES, resolution=1024)
     cmds.setAttr("DOOR.rotateY", -112.0)  # open, as A01 leaves it
     spots = [example_models.LED_SPOTS[name] for name in ("FAULT_LED", "OK_LED")]
     mid = [(spots[0][i] + spots[1][i]) / 2.0 + (0.0, example.UNIT_Y, 0.0)[i] for i in range(3)]

@@ -13,14 +13,14 @@ between ``<!-- help:<tool> -->`` and ``<!-- /help:<tool> -->`` (DOCS_STANDARD se
     python m3trik/scripts/sync_tool_help.py --check    # exit 1 on a block that differs or cannot be drawn
 
 A repo's tool list (``docs/tools/README.md``) holds ``<!-- help:index -->``: every tool under its category (the
-package's ``CATEGORIES``, :data:`CATEGORY_TABLES`), each by its card's title and first sentence, its guide linked
-where it has one. It is the one tool list: no README keeps one of its own, so no hand-kept list goes stale.
+package's ``CATEGORIES``, :data:`CATEGORY_TABLES`), each by its card's title and first sentence, its guide linked.
+It is the one tool list: no README keeps one of its own, so no hand-kept list goes stale.
 
-Each also fails the check, as drift does: a card over :data:`CARD_WORDS` words, a spec that is no literal, a guide its
-panel links that is missing, has no block or is titled otherwise than its card; and a category table that disagrees
-with the panels (a tool in no category, named twice, or naming no panel). A guide's length is its kind's cap
-(``check_docs.py``). The blocks are parsed and spliced by the code every marker block shares (``sync_doc_blocks.py``).
-Only said: a panel with no guide (most have none; their card is their help).
+Each also fails the check, as drift does: a card over :data:`CARD_WORDS` words, a spec that is no literal, a panel with
+no guide, a guide that is missing, has no block or is titled otherwise than its card; and a category table that
+disagrees with the panels (a tool in no category, named twice, or naming no panel). A guide's length and its picture
+are its kind's (``check_docs.py``). The blocks are parsed and spliced by the code every marker block shares
+(``sync_doc_blocks.py``).
 """
 import argparse
 import ast
@@ -167,8 +167,9 @@ def catalog(
     """Every tool under its category: *groups* is the package's ``CATEGORIES``, *declared* its panels by tool,
     *modules* the Slots modules beside the table (a computed card's row must name one).
 
-    A tool with a guide beside *guide_index* is linked to it; one without is named in bold. Raises ``ValueError``
-    naming every way the table and the panels disagree, so a tool cannot go unlisted, and every row it cannot draw.
+    Each is linked to its guide beside *guide_index* (a panel's whose guide is missing is named in bold: :func:`plan`
+    fails it). Raises ``ValueError`` naming every way the table and the panels disagree, so a tool cannot go unlisted,
+    and every row it cannot draw.
     """
     from pythontk import TooltipFormat
 
@@ -196,11 +197,14 @@ def catalog(
                     continue
                 else:  # written as a card is: the same tags, drawn as markdown
                     title, first = (TooltipFormat.markdown(body=text).strip() for text in row[1:])
+                    if not (guide_index.parent / f"{tool}.md").is_file():  # named by its module, as a card's is
+                        problems.append(f"{tool}: its guide {tool}.md is missing")
             except (TypeError, ValueError) as error:
                 problems.append(f"{tool}: {error}")
                 continue
-            guide = panel.guide if panel and panel.guide and panel.guide.is_file() else None
-            name = f"[{title}]({guide.name})" if guide and guide.parent == guide_index.parent else f"**{title}**"
+            guide = panel.guide if panel else guide_index.parent / f"{tool}.md"
+            linked = guide and guide.is_file() and guide.parent == guide_index.parent
+            name = f"[{title}]({guide.name})" if linked else f"**{title}**"
             lines.append(f"- {name}: {first}\n")
         sections.append(f"## {heading}\n\n" + "".join(lines))
     problems += [f"{tool}: named more than once" for tool in sorted({t for t in seen if seen.count(t) > 1})]
@@ -227,13 +231,12 @@ def _read(path: Path) -> Optional[str]:
         return None
 
 
-def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[str]]:
-    """``(each guide's wanted text, what fails the check, what is only reported)``."""
+def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str]]:
+    """``(each guide's wanted text, what fails the check)``."""
     from pythontk import TooltipFormat
 
     wanted: Dict[Path, str] = {}
     failing: List[str] = []
-    reported: List[str] = []
     by_tool: Dict[str, Panel] = {}
     for panel in panels(workspace):
         if panel.tool in by_tool:
@@ -258,7 +261,7 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
         if panel.guide is None and panel.docs_url is not None:
             failing.append(f"{panel.where}: {panel.tool}: its DOCS_URL ({panel.docs_url}) names no m3trik repo's file")
         elif panel.guide is None:
-            reported.append(f"{panel.where}: {panel.tool}: no DOCS_URL")
+            failing.append(f"{panel.where}: {panel.tool}: no DOCS_URL: every tool has its page (docs/tools/{panel.tool}.md)")
         elif not panel.guide.is_file():
             failing.append(f"{panel.where}: {panel.tool}: its guide {panel.guide.relative_to(workspace).as_posix()} is missing")
         else:
@@ -327,7 +330,7 @@ def plan(workspace: Path = WORKSPACE) -> Tuple[Dict[Path, str], List[str], List[
             title = panel.spec.get("title", "")
             if title and heading != title:
                 failing.append(f"{where}: its title {heading!r} is not its card's {title!r}")
-    return wanted, failing, reported
+    return wanted, failing
 
 
 def write(path: Path, text: str) -> None:
@@ -341,7 +344,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--check", action="store_true", help="report; write nothing")
     args = parser.parse_args(argv)
     sys.path.insert(0, str(WORKSPACE / "pythontk"))
-    wanted, failing, reported = plan(WORKSPACE)
+    wanted, failing = plan(WORKSPACE)
     changed = [path for path, text in wanted.items() if _read(path) != text]
     for path in changed:
         rel = path.relative_to(WORKSPACE).as_posix()
@@ -352,13 +355,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"wrote   {rel}")
     for line in failing:
         print(f"FAIL    {line}")
-    for line in reported:
-        print(f"note    {line}")
     if args.check and (changed or failing):
         if changed:  # what the generator writes; a failure is the panel's or its guide's to fix
             print("Run: python m3trik/scripts/sync_tool_help.py")
         return 1
-    print(f"Tool help: {len(panels(WORKSPACE))} panels declare it; {len(reported)} notes.")
+    print(f"Tool help: {len(panels(WORKSPACE))} panels declare it.")
     return 1 if failing else 0
 
 

@@ -127,6 +127,7 @@ class Kind:
     cap: Optional[int]  # words shown, or None
     family: str = ""  # the Family cell: "guide (§4)"
     headings: Tuple[str, ...] = ()  # its skeleton's ``##`` headings; ``<...>`` stands for any, as many as there are
+    picture: bool = False  # its skeleton holds one, so each page must
     role: Optional[str] = None  # a front page's: the unit role it is the page of (FRONT_ROLES)
 
 
@@ -275,9 +276,11 @@ def check_links(
 
 # ----------------------------------------------------------------- the kinds
 
-def skeletons(text: str) -> Dict[str, Tuple[str, ...]]:
-    """Each kind's skeleton headings in *text*: the first fenced block after a paragraph led by the kind's bold name."""
+def skeletons(text: str) -> Dict[str, Tuple[Tuple[str, ...], bool]]:
+    """Each kind's skeleton in *text*, as ``(its headings, whether it holds a picture)``: the first fenced block after
+    a paragraph led by the kind's bold name."""
     found: Dict[str, List[str]] = {}
+    pictured: Set[str] = set()
     lead: Optional[str] = None
     fenced = False
     for line in text.splitlines():
@@ -291,11 +294,13 @@ def skeletons(text: str) -> Dict[str, Tuple[str, ...]]:
             match = SKELETON_HEADING_RE.match(line)
             if lead and match:
                 found[lead].append(match.group(1).strip())
+            elif lead and line.startswith("!["):
+                pictured.add(lead)
         elif line.startswith("## "):
             lead = None
         elif SKELETON_LEAD_RE.match(line):
             lead = SKELETON_LEAD_RE.match(line).group(1)
-    return {name: tuple(headings) for name, headings in found.items()}
+    return {name: (tuple(headings), name in pictured) for name, headings in found.items()}
 
 
 def off_skeleton(headings: Iterable[str], skeleton: Tuple[str, ...]) -> Optional[str]:
@@ -315,20 +320,25 @@ def off_skeleton(headings: Iterable[str], skeleton: Tuple[str, ...]) -> Optional
     return None
 
 
-def section_headings(text: str) -> List[str]:
-    """*text*'s ``##`` headings, outside fenced code."""
+def unfenced(text: str) -> List[str]:
+    """*text*'s lines outside fenced code."""
     found, fenced = [], False
     for line in text.splitlines():
         if line.startswith(("```", "~~~")):
             fenced = not fenced
-        elif not fenced and line.startswith("## "):
-            found.append(line[3:].strip().rstrip("#").strip())
+        elif not fenced:
+            found.append(line)
     return found
+
+
+def section_headings(text: str) -> List[str]:
+    """*text*'s ``##`` headings, outside fenced code."""
+    return [line[3:].strip().rstrip("#").strip() for line in unfenced(text) if line.startswith("## ")]
 
 
 def kinds(standard: Path = STANDARD) -> List[Kind]:
     """The kinds table of *standard* (the first table whose columns are Kind, Family, Home, Reader and Cap), each
-    kind with its skeleton's headings."""
+    kind with what its skeleton holds."""
     rows: List[Kind] = []
     columns = None
     text = standard.read_text(encoding="utf-8")
@@ -350,7 +360,8 @@ def kinds(standard: Path = STANDARD) -> List[Kind]:
         patterns = tuple(re.findall(r"`([^`]+)`", home))
         front = "front page" in home
         role = next((r for r in FRONT_ROLES if front and r in home.lower()), None)
-        rows.append(Kind(name, patterns, front, int(digits) if digits else None, family, skeleton.get(name, ()), role))
+        headings, picture = skeleton.get(name, ((), False))
+        rows.append(Kind(name, patterns, front, int(digits) if digits else None, family, headings, picture, role))
     if not rows:
         columns_named = ", ".join(c.capitalize() for c in KIND_COLUMNS)
         raise ValueError(f"{standard.name} has no table with the columns {columns_named}")
@@ -667,8 +678,8 @@ def run_workspace(
 def check_kinds(
     catalog: Dict[Path, Tuple[str, str, bool]], repos: Dict[str, Path], report: Report, standard: Path = STANDARD
 ) -> None:
-    """Each hand-written doc in a home of its kind, under its kind's cap (DOCS_STANDARD section 1), and its sections in
-    its kind's skeleton's order: each a FAIL."""
+    """Each hand-written doc in a home of its kind, under its kind's cap (DOCS_STANDARD section 1), its sections in
+    its kind's skeleton's order, and a picture where that holds one: each a FAIL."""
     try:
         table = kinds(standard)
     except (OSError, ValueError) as error:
@@ -708,6 +719,10 @@ def check_kinds(
                     f"{label}: {wrong!r} is off the {kind.name.lower()}'s skeleton: {', '.join(kind.headings)}, in "
                     f"that order, any left out (DOCS_STANDARD section {section})",
                 )
+        if kind.picture and not any(BADGE_RE.match(line) for line in unfenced(text)):
+            report.fail(
+                "picture", f"{label} shows no picture: a {kind.name.lower()} shows its panel (DOCS_STANDARD section 4)"
+            )
 
 
 # ----------------------------------------------------------------- entrypoint

@@ -35,7 +35,12 @@ LEGEND_DROP = 2.35
 LED_SPOTS = {"FAULT_LED": (CONTROLLER[0] - 2.6, CONTROLLER[1] - 1.9, CONTROLLER[2] + 4.4),
              "OK_LED": (CONTROLLER[0] + 2.6, CONTROLLER[1] - 1.9, CONTROLLER[2] + 4.4)}
 ROOM_WALL = 4.0  # a room wall's thickness
-WALL_TILE = 271.0  # how much wall its photo spans (``example._Tools.SURFACES``): 2.71 m of cast concrete
+FLOOR_TILE, FLOOR_TILES = 65.7, 5  # a floor tile's width, and how many its map holds each way (``example._Tools.SURFACES``)
+WALL_TILE = 179.0  # how much wall its map spans (``example._Tools.SURFACES``): 1.79 m of painted plaster
+BASEBOARD = (13.0, 1.2)  # a baseboard's height and thickness
+#: The room's door: its leaf's width and height (its map's extent), and its frame's width and how far it stands off
+#: the wall, the leaf half as far.
+ENTRY, ENTRY_FRAME = (104.0, 200.0), (10.0, 2.4)
 #: The latch's handle, by a locking T-handle as an enclosure wears one (chromed die-cast zinc: 7 to 10 cm across its
 #: grip, its lock's barrel under 3, standing 3 to 4 off its door): the radius of its rosette on the door, of its neck,
 #: of the barrel its lock sits in and of the lock's plug, and its grip's ``(length, width, depth)``.
@@ -282,10 +287,10 @@ class _Mesh:
 
     @staticmethod
     def world_uvs(node, tile, origin=(0.0, 0.0, 0.0)):
-        """*node*'s UVs from where each face stands in the world, *tile* centimeters to a unit: each face projected along
-        its own facing (a floor's top by X and Z, a wall by its run and its height), so a tiling map keeps one size and
-        its rows level across every part that wears it. *origin*: where the map's corner stands (a map that does not
-        tile is laid so its part sits inside one copy)."""
+        """*node*'s UVs from where each face stands in the world, *tile* centimeters to a unit (one number, or one for
+        each of X, Y and Z): each face projected along its own facing (a floor's top by X and Z, a wall by its run and
+        its height), so a tiling map keeps one size and its rows level across every part that wears it. *origin*: where
+        the map's corner stands (a map that does not tile is laid so its part sits inside one copy)."""
         import maya.api.OpenMaya as om
 
         found = om.MSelectionList()
@@ -293,6 +298,7 @@ class _Mesh:
         path = found.getDagPath(0).extendToShape()  # an iterator on the transform's path faults reading world normals
         mesh = om.MFnMesh(path)
         points = mesh.getPoints(om.MSpace.kWorld)
+        tiles = tile if isinstance(tile, (tuple, list)) else (tile,) * 3
         us, vs, counts, ids = [], [], [], []
         faces = om.MItMeshPolygon(path)
         while not faces.isDone():
@@ -300,11 +306,11 @@ class _Mesh:
             facing = max(range(3), key=lambda i: abs(normal[i]))
             corners = faces.getVertices()
             for vertex in corners:
-                p = [points[vertex][i] - origin[i] for i in range(3)]
+                p = [(points[vertex][i] - origin[i]) / tiles[i] for i in range(3)]
                 u, v = {0: (p[2], p[1]), 1: (p[0], p[2]), 2: (p[0], p[1])}[facing]
                 ids.append(len(us))
-                us.append(u / tile)
-                vs.append(v / tile)
+                us.append(u)
+                vs.append(v)
             counts.append(len(corners))
             faces.next()
         mesh.clearUVs()
@@ -879,59 +885,86 @@ def services(interior, material, unit_at, unit_size):
     return mesh.join("SERVICES", pieces, (middle, y0, back))
 
 
-def floor(at, size, material, tile=300.0):
-    """``FLOOR``: one sealed concrete slab (USER 11-28: "it should be concrete"; a grid of chamfered tiles drew a dark line
-    every meter), its transform at its centre *at*, its top on the ground (it is *size*'s height thin, below it); its
-    map spans *tile* centimeters, by world position (a photo of 3 m of floor: ``example._Tools.FLOOR``)."""
-    node = _Mesh.join("FLOOR", [_Mesh.box(size, at, material("FLOOR"), 0.0, segments=1)], at)
-    return _Mesh.world_uvs(node, tile)
+def floor(interior, material):
+    """``FLOOR``: one slab under the room *interior* and its walls, its transform at its centre, its top on the ground
+    (0.4 thin, below it). Its tiles are its map's (``example._Tools.SURFACES``), laid from the back left corner and
+    sized so whole ones reach from wall to wall both ways, each near :data:`FLOOR_TILE`."""
+    x0, y0, z0, x1, _y1, z1 = interior
+    t = ROOM_WALL
+    at = ((x0 + x1) / 2, y0 - 0.2, (z0 + z1) / 2)
+    node = _Mesh.join("FLOOR", [_Mesh.box((x1 - x0 + t, 0.4, z1 - z0 + t), at, material("FLOOR"), 0.0, segments=1)], at)
+    spans = [span - t for span in (x1 - x0, z1 - z0)]  # between the walls' faces
+    across, deep = [span / round(span / FLOOR_TILE) * FLOOR_TILES for span in spans]
+    return _Mesh.world_uvs(node, (across, FLOOR_TILE * FLOOR_TILES, deep), origin=(x0 + t / 2, y0, z0 + t / 2))
 
 
-def room(interior, material, doorway=("-x", 0.78), cell=60.0):
-    """``FLOOR``, ``WALL`` and ``CEILING``: a small service room, returned in that order.
+def entry(face, u, material):
+    """``ENTRY``: the room's door on the wall *face*, its middle *u* along it: a leaf its photo covers (its lever, its
+    window and its hinges the photo's), no thicker than it stands off the wall."""
+    import maya.api.OpenMaya as om
+
+    (width, height), off = ENTRY, ENTRY_FRAME[1] / 2.0
+    at = face.point(u, height / 2.0, 0.0)
+    node = _Mesh.join("ENTRY", [face.box(u, height / 2.0, off / 2.0, (width, height, off), material("ENTRY"), 0.0)], at)
+    found = om.MSelectionList()
+    found.add(node)
+    mesh = om.MFnMesh(found.getDagPath(0).extendToShape())
+    counts, ids = mesh.getVertices()
+    points = mesh.getPoints(om.MSpace.kWorld)
+    corners = [[points[v][i] - at[i] for i in range(3)] for v in ids]
+    us = [sum(p[i] * face.right[i] for i in range(3)) / width + 0.5 for p in corners]  # as its viewer sees it
+    vs = [p[1] / height + 0.5 for p in corners]
+    mesh.clearUVs()
+    mesh.setUVs(us, vs)
+    mesh.assignUVs(counts, list(range(len(ids))))
+    return node
+
+
+def room(interior, material, doorway=("-z", 0.8), cell=60.0):
+    """``FLOOR``, ``WALL``, ``TRIM``, ``ENTRY`` and ``CEILING``: a plain office's room, returned in that order.
 
     *interior*: ``(x0, y0, z0, x1, y1, z1)``. Its four sides are the walls' centre lines (each :data:`ROOM_WALL`
     thick, so the wall at z0 stands where the old single wall stood), y0 is the floor's top (the floor is 0.4 thin,
     below it) and y1 the ceiling's underside. Every surface is a closed box, so each face a camera inside sees
     points into the room.
 
-    - ``FLOOR``: one concrete slab, under the walls too.
-    - ``WALL``: four plain walls of cast concrete, a photographed material (USER 11-28 night: "truly photo-real, keep
-      things simple before having anything look like basic CG": no modeled panels, fasteners or skirting), and a
-      steel-framed door with a vision panel, kick plate, lever and sign on the wall *doorway* names (``"-x"``, ``"x"``,
-      ``"-z"`` or ``"z"``), its centre that fraction along the wall. Nothing else hangs on a wall (USER 11-28: "get
-      rid of the extra wall widgets"): a switch plate by the door stood at the edge of a viewport, cut by it.
+    - ``FLOOR``: one tiled slab, under the walls too.
+    - ``WALL``: four plain walls of painted plaster, their map laid by world position. Nothing else hangs on one (USER
+      11-28: "get rid of the extra wall widgets").
+    - ``TRIM``: a baseboard along each wall, and the door's frame.
+    - ``ENTRY``: the room's door, on the wall *doorway* names (``"-x"``, ``"x"``, ``"-z"`` or ``"z"``), its centre
+      that fraction along the wall.
     - ``CEILING``: a suspended ceiling, *cell* square tiles in a steel T-bar grid on the world's grid (bars at
       x, z = k * *cell*), its trim along the walls, closed above. Fixtures hang at a cell's centre.
     """
     mesh = _Mesh
     x0, y0, z0, x1, y1, z1 = interior
     t = ROOM_WALL
-    wall_shade, dark, steel = material("WALL"), material("DARK"), material("STEEL")
+    wall_shade, trim, steel = material("WALL"), material("TRIM"), material("STEEL")
     height = y1 - y0 + 2.0  # into the ceiling's grid
-    floor_node = floor(((x0 + x1) / 2, y0 - 0.2, (z0 + z1) / 2), (x1 - x0 + t, 0.4, z1 - z0 + t), material)
+    floor_node = floor(interior, material)
     inner = _walls(interior)
-    pieces = []
-    for facing, (face, length) in inner.items():
-        pieces.append(face.box(0, height / 2.0, -t / 2.0, (length, height, t), wall_shade, 0.0))
-    # The door, on the wall *doorway* names (its inner face looks the other way).
-    face, u = _doorway(interior, doorway)
-    pieces += [face.box(u, 105.0, 0.6, (96.0, 208.0, 1.2), material("PAINT"), 0.4),
-               face.box(u - 52.0, 108.5, 1.0, (8.0, 217.0, 2.0), steel, 0.4),
-               face.box(u + 52.0, 108.5, 1.0, (8.0, 217.0, 2.0), steel, 0.4),
-               face.box(u, 213.0, 1.0, (112.0, 8.0, 2.0), steel, 0.4),
-               face.box(u, 150.0, 1.25, (24.0, 50.0, 0.2), dark, 0.05),
-               face.box(u, 14.0, 1.25, (90.0, 24.0, 0.1), steel),
-               face.disc(u + 38.0, 104.0, 1.5, 3.0, 0.6, steel),
-               face.box(u + 33.0, 104.0, 2.6, (12.0, 2.2, 1.6), steel, 0.5)]
-    pieces += face.label(material, u, 188.0, (30.0, 9.0), [(2.4, 20.0, 1.6), (-1.0, 26.0, 0.6), (-2.6, 18.0, 0.6)],
-                         n=1.2)
-    pieces += [face.box(u - 20.0, 199.0, 3.7, (28.0, 5.0, 5.0), dark, 0.6),  # the door's closer, its arm
-               face.box(u - 3.0, 205.0, 5.6, (14.0, 1.2, 1.0), steel, 0.2, rotate=35.0)]
-    for v in (30.0, 105.0, 180.0):  # the door's hinges, on the side away from its lever
-        pieces.append(mesh.cylinder(1.0, 10.0, face.point(u - 48.0, v, 1.6), steel, axis=(0, 1, 0), sides=12,
-                                    bevel=0.2))
-    walls = mesh.world_uvs(mesh.join("WALL", pieces, ((x0 + x1) / 2, y0, (z0 + z1) / 2)), WALL_TILE)
+    middle = ((x0 + x1) / 2, y0, (z0 + z1) / 2)
+    pieces = [face.box(0, height / 2.0, -t / 2.0, (length, height, t), wall_shade, 0.0)
+              for face, length in inner.values()]
+    walls = mesh.world_uvs(mesh.join("WALL", pieces, middle), WALL_TILE)
+
+    # The door in its frame, and a baseboard along each wall, cut where the frame stands. No bevel: on an edge against
+    # the wall or the floor it opened a groove, a dotted black line in a viewport.
+    entry_face, u = _doorway(interior, doorway)
+    (width, tall), (frame, off) = ENTRY, ENTRY_FRAME
+    half = width / 2.0 + frame
+    pieces = [entry_face.box(u + side * (width + frame) / 2.0, (tall + frame) / 2.0, off / 2.0, (frame, tall + frame, off),
+                             trim) for side in (-1, 1)]
+    pieces.append(entry_face.box(u, tall + frame / 2.0, off / 2.0, (width, frame, off), trim))
+    for face, length in inner.values():
+        runs = [(-length / 2.0, length / 2.0)]
+        if face.at == entry_face.at:
+            runs = [(-length / 2.0, u - half), (u + half, length / 2.0)]
+        for a, b in runs:
+            pieces.append(face.box((a + b) / 2.0, BASEBOARD[0] / 2.0, BASEBOARD[1] / 2.0, (b - a,) + BASEBOARD, trim))
+    trim_node = mesh.join("TRIM", pieces, middle)
+    entry_node = entry(entry_face, u, material)
 
     # The ceiling: tiles in a T-bar grid, the trim along the walls, a slab closing it above.
     tiles = []
@@ -953,4 +986,4 @@ def room(interior, material, doorway=("-x", 0.78), cell=60.0):
     tiles.append(mesh.box((x1 - x0 + t, t, z1 - z0 + t), ((x0 + x1) / 2, y1 + 2.0 + t / 2, (z0 + z1) / 2),
                           wall_shade, 0, segments=1))
     ceiling = mesh.join("CEILING", tiles, ((x0 + x1) / 2, y1, (z0 + z1) / 2))
-    return floor_node, walls, ceiling
+    return floor_node, walls, trim_node, entry_node, ceiling

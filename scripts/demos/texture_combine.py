@@ -1,7 +1,7 @@
 # coding=utf-8
 """The Texture Combine demo, one GIF for its guide (``tentacle/docs/tools/texture_combine.md``): the example's textured
-parts (the key set, the screwdriver and the printed labels) merged into one atlas and one material, in place, on the
-photo look the tool is about.
+parts (the cart, the key set, the screwdriver and the printed labels) merged into one atlas and one material, in place,
+on the photo look the tool is about.
 
 The scene is built with each part keeping its own material (``build_scene(combine=False)``); on camera the parts are
 selected (the panel follows the selection), the table shows each source's share and what it keeps, **Combine** runs,
@@ -79,7 +79,7 @@ def s_texture_combine(run):
     import maya.cmds as cmds
 
     stage, ui, view = run.stage, run.state["ui"], run.state["view"]
-    parts = ["KEY", "SCREWDRIVER"] + sorted(cmds.ls("DECAL_*", type="transform") or [])
+    parts = ["CART", "KEY", "SCREWDRIVER"] + sorted(cmds.ls("DECAL_*", type="transform") or [])
     _textures_loaded()  # the viewport draws its maps before the first frame (a gray door otherwise)
     stage.begin("texture_combine", "Texture Combine")
     stage.say("Texture Combine: several materials merged into one atlas and one material, in place")

@@ -58,7 +58,7 @@ GIF = {"width": GIF_WIDTH, "fps": FPS // 2, "stats": "full", "colors": 256, "dit
 #: A clip whose frames are a camera's render (shaded, lit, the whole view moving as the eyes turn) packs into a GIF
 #: many times worse than a window's: the walked task is drawn from 800 wide at 10 frames a second, ordered-dithered on
 #: the full 256 colors (832 wide at 8 with error diffusion, the look before the room wore photographed surfaces, came
-#: to 6.4 MB). Photographed concrete hides the banding an ordered dither drew across the old flat walls (USER 11-28),
+#: to 6.4 MB). Textured walls hide the banding an ordered dither drew across the old flat walls (USER 11-28),
 #: and 10 frames a second keeps a tool's ease into the hand smooth. The width is where it starts: 38 s of the task
 #: weighed 3.3 MB at 704, and :data:`GIF_LIMIT` narrows a heavier run.
 GIF_CLIPS = {

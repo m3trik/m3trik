@@ -14,6 +14,7 @@ demos up to date::
     python m3trik/scripts/record_demos.py shot_sequencer --compose-only   # encode again, no recording
     python m3trik/scripts/record_demos.py unity_manifest --packages ../_wt_where   # a worktree's change, unmerged
     python m3trik/scripts/record_demos.py shot_sequencer --steps tracks,graph      # those segments' frames, to look at
+    python m3trik/scripts/record_demos.py panels app_panels     # each panel's picture, for a guide with no clip
 """
 import argparse
 import json
@@ -325,8 +326,12 @@ def main():
         print("frames:", os.path.join(work, "frames"), flush=True)
         if args.no_compose:
             continue
-        from demos import compose
+        from demos import compose, stills
 
+        if demo in stills.GUIDES:  # panels' pictures, not a clip
+            for path in stills.publish(demo, work, WORKSPACE):
+                print("wrote", path, flush=True)
+            continue
         for path in compose.encode(os.path.join(work, "frames"), demo, WORKSPACE):
             print("wrote", path, flush=True)
     return status

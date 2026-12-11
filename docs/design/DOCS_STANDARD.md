@@ -166,7 +166,7 @@ For someone doing a job: tasks in the order a user meets them, each task whole, 
 
 ```
 # <the card's title>
-![<the tool at work>](...)          the GIF, recorded by record_demos.py
+![<the tool at work>](...)          the GIF (record_demos.py), else its panel's picture (demos/panels.py)
 <!-- help:<tool> -->                the card, generated from HELP_SPEC
 ## What sets it apart               three to five, ranked
 ## How it behaves                   what a user must trust, a few lines a topic

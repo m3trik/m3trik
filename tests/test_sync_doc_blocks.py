@@ -166,6 +166,27 @@ class TestMaps(unittest.TestCase):
         row = next(line for line in blocks.plan(self.ws)[0][page].splitlines() if "`a_utils`" in line)
         self.assertIn("[shot sequencer](https://github.com/m3trik/tentacle/blob/main/docs/tools/shot_sequencer.md)", row)
 
+    def test_another_repos_one_word_title_links_only_an_item_of_its_own(self):
+        """Bug: a tool titled with a common word was linked wherever the word stood, so "Channel packing" opened the
+        Channels tool and "the MASH bridge" the Bridge tool. Fixed: 2026-12-10."""
+        for tool in ("bridge", "channels"):
+            (self.ws / "tentacle" / "docs" / "tools" / f"{tool}.md").write_text(f"# {tool.title()}\n", encoding="utf-8")
+        own = self.repo / "docs" / "reference" / "gadgets.md"
+        own.parent.mkdir(parents=True)
+        own.write_text("# Gadgets\n", encoding="utf-8")
+        page = self._page()
+        package = self.repo / "pkg" / "a_utils" / "__init__.py"
+
+        def row(doc: str) -> str:
+            package.write_text(f'"""{doc}"""\n', encoding="utf-8")
+            return next(line for line in blocks.plan(self.ws)[0][page].splitlines() if "`a_utils`" in line)
+
+        for doc in ("Channel packing, the MASH bridge", "The bridge rig", "A bridge"):
+            self.assertNotIn("](", row(doc), doc)
+        self.assertIn("gadgets.md", row("Its gadgets by name"), "a repo's own page is its own word")
+        for doc in ("Bridge, x", "x, bridge", "x (bridge, y)", "x, bridge (y)", "x and bridge; y", "bridges"):
+            self.assertIn("/bridge.md)", row(doc), doc)
+
     def test_the_marker_may_name_its_rows(self):
         page = self._page("pkg:a_utils/*,b_utils")
         rows = [line for line in blocks.plan(self.ws)[0][page].splitlines() if line.startswith("| `")]

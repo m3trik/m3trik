@@ -27,6 +27,7 @@ Every unit, from the workspace down to a class, has one shape: one purpose, a sm
 - **Host-free apps stay out of the DCC product.** tentacle opens a standalone app by name, never imports it, so the app runs without a DCC.
 - **New work lands as an addition.** A new case is a module and one registration, or a data file: a new sheet format is a template, not a tool.
 - **Convention over glue code.** A uitk widget calls the method that shares its name and keeps its state, with no wiring written.
+
 ## One API behind every caller
 
 <!-- diagram:one-api -->

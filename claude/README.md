@@ -15,7 +15,3 @@ The ecosystem's Claude Code machinery, versioned here instead of living only in 
 ## Editing it
 
 The marketplace is a local directory, so the plugin is read from this folder as it stands and an edit reaches the next session. `claude plugin validate m3trik/claude` checks the plugin (`claude plugin validate m3trik` the marketplace). The hook scripts find the project through `CLAUDE_PROJECT_DIR`, never through their own location: a plugin's scripts live outside the project. A tool here is named `mcp__plugin_m3trik_<server>__<tool>`, 30 characters of prefix for `ops-apply` within Claude's 64, which is why an operation id is at most 34 (`Operation.ID_MAX`).
-
-## What it replaced
-
-The workspace's `.claude/agents/`, `.claude/skills/backlog/`, `.claude/hooks/` and the `hooks` block of `.claude/settings.json`. The workspace keeps what is its own: `BACKLOG.md`, `FUTURE.md`, `PROMPTS.md`, `receipts.json`, and in `settings.json` its `permissions` and the plugin's enablement.

@@ -175,6 +175,9 @@ namespace M3trik.Demos
         static Button DetailButton(string text, Func<VisualElement, bool> where = null)
             => Detail.Query<Button>().ToList().FirstOrDefault(b => b.text == text && (where == null || where(b)));
 
+        /// <summary>A toggle's own box: a click in the empty run of its row changes nothing, as in an Inspector.</summary>
+        static VisualElement Box(Toggle toggle) => toggle.Q(className: "unity-toggle__checkmark") ?? toggle.Q(className: "unity-toggle__input") ?? toggle;
+
         static string Summary => Root.Q<Label>("summary").text;
 
         static IEnumerator Click(VisualElement element, double seconds = 0.5, double hold = 0.3, Vector2? at = null)
@@ -222,9 +225,10 @@ namespace M3trik.Demos
             MultiColumnTreeView tree = Tree;
             tree.columns["step"].width = 72;
             tree.columns["status"].width = 92;
-            tree.columns["section"].width = 104;
-            tree.columns["description"].width = 112;
-            tree.columns["objects"].width = 64;
+            tree.columns["section"].width = 72;
+            // A row's first two chips whole: a click past the column's edge is the row's.
+            tree.columns["behaviors"].minWidth = 290;
+            tree.columns["objects"].visible = false;
         }
 
         // ---- s_setup: the project's scene and manifest, the windows on the stage (not recorded) -------------------
@@ -300,7 +304,7 @@ namespace M3trik.Demos
         }
 
         // The room's shell: left out of what a view of the delivery frames (it spans the room).
-        static readonly string[] Shell = { "WALL", "FLOOR", "CEILING" };
+        static readonly string[] Shell = { "WALL", "FLOOR", "TRIM", "ENTRY", "CEILING" };
 
         /// <summary>
         /// The Scene view on where the delivery will stand: the unit and its cart, from the front. The room and the
@@ -407,9 +411,9 @@ namespace M3trik.Demos
                 throw new InvalidOperationException("its component has no '" + EditSetting + "': " +
                     string.Join(", ", component.Query<Label>().ToList().Select(l => l.text).Where(s => s.Length > 0)));
             stage.Say($"{EditSetting}: a red handle glows the cue's blue, not pink");
-            // On its box: a click in the empty run of its row beside the box changes nothing, as in an Inspector.
-            VisualElement box = neutral.Q(className: "unity-toggle__checkmark") ?? neutral.Q(className: "unity-toggle__input") ?? neutral;
-            yield return Click(box, 0.6, 0.3);
+            Detail.ScrollTo(neutral);
+            yield return Settle(0.2);
+            yield return Click(Box(neutral), 0.6, 0.3);
             yield return Settle(0.9);  // kept once a person pauses
             if (!neutral.value)
                 throw new InvalidOperationException("the click on '" + EditSetting + "' did not tick it");
@@ -470,12 +474,13 @@ namespace M3trik.Demos
             Log("adjusted", "from", was, "to", view.position, "label", RowLabel("IN_01", "VIEW_FRONT"), "summary", Summary);
             stage.Say("Turn a behavior off for one object: the sheet is left as it is");
             yield return Click(Chip(RowOf("B01", "SCREW_4"), "Highlight"), 0.6, 0.4);
-            yield return Click(MenuItem("Turn Off for 'SCREW_4'"), 0.4, 0.2);
+            yield return Click(Box(Detail.Q("component-highlight").Q<Toggle>("on")), 0.5, 0.2);
             stage.Wait(0.9);
             stage.Say("Build keeps the viewpoint where it was put, with Revert to put it back");
             yield return Click(FootButton("build"), 0.6, 0.2);
             yield return Settle(0.4);
-            Button revert = DetailButton("Revert");  // the row stays selected over the build: its card holds the moved viewpoint
+            yield return Click(CellOf(RowOf("IN_01", "VIEW_FRONT"), "description"), 0.5, 0.2);  // its card holds the moved viewpoint
+            Button revert = DetailButton("Revert");
             if (revert != null)
             {
                 Detail.ScrollTo(revert);
@@ -490,6 +495,7 @@ namespace M3trik.Demos
                 stage.Say("Revert puts the viewpoint back where the delivery has it");
                 yield return Click(revert, 0.3, 0.2);
                 yield return Settle(0.4);
+                if (FootButton("build").enabledSelf) yield return Click(FootButton("build"), 0.5, 0.4);
                 stage.Wait(1.0);
                 Log("reverted", "at", view.position, "label", RowLabel("IN_01", "VIEW_FRONT"), "summary", Summary);
             }

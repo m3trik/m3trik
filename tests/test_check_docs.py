@@ -393,6 +393,23 @@ class TestKinds(unittest.TestCase):
         for kept in ("new.md", "USER_GUIDE", "README"):
             self.assertNotIn(kept, off)
 
+    def test_a_tool_page_shows_its_panel(self):
+        """Bug: a tool page with no picture of its tool passed every check. Its skeleton holds one, so a page
+        without fails; a kind whose skeleton holds none asks for none. Fixed: 2026-12-10."""
+        self._repo("pkg", {
+            "README.md": "# pkg\n",
+            "docs/tools/README.md": "# Tools\n\n[a](bare.md) [b](shown.md) [c](fenced.md)\n",
+            "docs/tools/bare.md": "# Bare\n\n## What sets it apart\n",
+            "docs/tools/fenced.md": "# Fenced\n\n```\n![not one](images/x.png)\n```\n",
+            "docs/tools/shown.md": "# Shown\n\n![Shown, its panel](images/shown.png)\n",
+            "docs/tools/images/shown.png": "x",
+            "docs/runbooks/release.md": "# Release\n\n## Steps\n",
+        })
+        bare = [f for f in self._run().fails if "] picture:" in f]
+        self.assertEqual(len(bare), 2, bare)
+        self.assertIn("pkg/docs/tools/bare.md", bare[0])
+        self.assertIn("pkg/docs/tools/fenced.md", bare[1])
+
 
 if __name__ == "__main__":
     unittest.main()

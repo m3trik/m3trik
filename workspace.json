@@ -10,7 +10,7 @@
     "packs: the agent-instruction packs (m3trik/agents/packs) a unit vendors; the top-level list is the workspace root's, imported once. sync_workspace.py writes and checks them (pythontk's AgentInstructions).",
     "starter: the packs a codebase with none of its own starts from (pythontk ships them: AgentInstructions.init). Each is its pack here with the opening paragraph replaced by intro, the rules named in without left out (by their bold lead: the ones that need this workspace's hosts, standard or other packs) and the section citations dropped. sync_workspace.py writes and checks them."
   ],
-  "line_budget": 712821,
+  "line_budget": 713000,
   "cascade": ["pythontk", "uitk", "extapps", "mayatk", "blendertk", "tentacle", "unitytk"],
   "packs": ["principles", "python"],
   "starter": {

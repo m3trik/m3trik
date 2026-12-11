@@ -33,7 +33,7 @@ except ImportError:  # the encoder draws with Pillow
     Image = compose = None
 
 import record_demos  # noqa: E402
-from demos import example  # noqa: E402
+from demos import example, stills  # noqa: E402
 
 
 def _recording(folder, size=(64, 40)):
@@ -440,6 +440,31 @@ class ChosenStepsTest(unittest.TestCase):
                     os.environ.pop(name, None)
                 else:
                     os.environ[name] = value
+
+
+class StillsTest(unittest.TestCase):
+    """A panel's picture reaches its guide."""
+
+    def test_a_picture_lands_where_a_guides_image_names_it_and_replaces_no_gif(self):
+        with tempfile.TemporaryDirectory() as root:
+            guides = Path(root, *stills.GUIDES["panels"].split("/"))
+            taken = Path(root, "run", "stills")
+            for folder in (guides, taken):
+                folder.mkdir(parents=True)
+            (guides / "bevel.md").write_text("![Bevel](images/bevel.png)", encoding="utf-8")
+            (guides / "shots.md").write_text("![Shots](images/shots.gif)", encoding="utf-8")
+            for name in ("bevel", "shots", "no_guide"):
+                (taken / f"{name}.png").write_bytes(name.encode())
+
+            written = stills.publish("panels", str(taken.parent), root)
+
+            self.assertEqual([Path(path) for path in written], [guides / "images" / "bevel.png"])
+            self.assertEqual((guides / "images" / "bevel.png").read_bytes(), b"bevel")
+
+    def test_every_scenario_that_takes_pictures_names_a_folder_of_guides(self):
+        for demo, folder in stills.GUIDES.items():
+            self.assertTrue((SCRIPTS / "demos" / f"{demo}.py").is_file(), demo)
+            self.assertTrue((SCRIPTS.parents[1] / folder).is_dir(), folder)
 
 
 class ComposeTest(unittest.TestCase):

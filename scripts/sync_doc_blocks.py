@@ -21,7 +21,8 @@ A front page's table of subpackages is their maps (DOCS_STANDARD section 5, *Pac
     <!-- /map -->
 
 A row is the first paragraph of the subpackage's docstring, and a page it names by title (:func:`titled_pages`) is
-linked at its first mention. A map edited on the page fails ``--check``: its docstring is where it is edited.
+linked at its first mention (:func:`link_titles`). A map edited on the page fails ``--check``: its docstring is where
+it is edited.
 
 :func:`markers` and :func:`splice` are the one parser and splice of every ``<kind>:<name>`` block: both kinds here,
 ``diagram:`` (``generate_readme_diagrams.py``) and ``help:`` (``sync_tool_help.py``), each generator keeping the
@@ -204,12 +205,19 @@ def titled_pages(repo: Path, workspace: Path) -> List[Tuple[str, str]]:
     return sorted(found.items(), key=lambda item: (-len(item[0]), item[0]))
 
 
-def link_titles(rows: Sequence[str], titles: Sequence[Tuple[str, str]]) -> List[str]:
-    """*rows* with each title linked at its first mention in them (whole words, any case, a plural s), outside code."""
+def link_titles(rows: Sequence[str], titles: Sequence[Tuple[str, str]], own: str = "") -> List[str]:
+    """*rows* with each title linked at its first mention in them (whole words, any case, a plural s), outside code.
+
+    A one-word title of a page outside *own* (the URL its repo's pages start with) is linked only where it is the
+    whole of a row's item: tools are titled with common words, and "the MASH bridge" is not the Bridge tool.
+    """
     rows = list(rows)
     for title, url in titles:
-        stem = title[:-1] if title.endswith("s") else title
-        pattern = re.compile(rf"(?<![\w-]){re.escape(stem)}s?(?![\w-])", re.I)
+        word = re.escape(title[:-1] if title.endswith("s") else title) + "s?"
+        if " " in title or url.startswith(own):
+            pattern = re.compile(rf"(?<![\w-]){word}(?![\w-])", re.I)
+        else:
+            pattern = re.compile(rf"(?:^|(?<=[,;:] )|(?<=\()|(?<= and )){word}(?=[,;.)]| \(|$)", re.I)
         for index, row in enumerate(rows):
             taken = [m.span() for m in re.finditer(r"`[^`]*`|\[[^\]]*\]\([^)]*\)", row)]
             hit = next((m for m in pattern.finditer(row) if not any(a < m.end() and m.start() < b for a, b in taken)), None)
@@ -231,7 +239,8 @@ def map_table(name: str, repo: Path, workspace: Path, where: str) -> str:
     missing = [label for label, held in maps.items() if not held]
     if missing or not labels:
         raise BlockError(f"{where}: <!-- map:{name} --> names no package with a docstring: {', '.join(missing) or package}")
-    cells = link_titles([held.replace("|", "\\|") for held in maps.values()], titled_pages(repo, workspace))
+    rows = [held.replace("|", "\\|") for held in maps.values()]
+    cells = link_titles(rows, titled_pages(repo, workspace), own=f"{GITHUB}/{repo.name}/")
     rows = [f"| `{label}` | {cell} |" for label, cell in zip(maps, cells)]
     return "\n".join(["| Package | What it holds |", "|:---|:---|", *rows])
 

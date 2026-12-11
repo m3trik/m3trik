@@ -79,15 +79,12 @@ MATERIALS = {
     "FILTER_OLD": ((0.62, 0.58, 0.48), 0.80, 0.0),
     "FILTER_NEW": ((0.90, 0.91, 0.88), 0.70, 0.0),
     "RUBBER": ((0.72, 0.12, 0.10), 0.70, 0.0),
-    "WALL": ((0.46, 0.47, 0.46), 0.50, 0.0),  # the room's walls and floor wear their photos (_Tools.SURFACES)
-    "FLOOR": ((0.28, 0.27, 0.25), 0.75, 0.0),
+    "TRIM": ((0.78, 0.79, 0.79), 0.45, 0.0),  # the room's baseboards and its door's frame: white paint
     "PIPE": ((0.06, 0.20, 0.09), 0.50, 0.0),  # the services overhead: a water main's green,
     "PIPE_AIR": ((0.04, 0.12, 0.40), 0.45, 0.0),  # compressed air's blue (a sprinkler line wears HANDLE's red)
     "RECESS": ((0.015, 0.015, 0.015), 0.70, 0.0),  # a screw head's cross recess: near black
     "HOUSING": ((0.24, 0.28, 0.33), 0.45, 0.0),  # the unit's shell: a blue-gray, the parts inside it plain gray
-    "RAIL": ((0.62, 0.63, 0.65), 0.30, 0.9),  # the cart's frame: its posts, handles and casters, metal
-    # The cart's trays: a grayish tan plastic (at 0.44 its top blew out under the fixture over it).
-    "TRAY": ((0.36, 0.33, 0.28), 0.55, 0.0),
+    "RAIL": ((0.62, 0.63, 0.65), 0.30, 0.9),  # the desk lamp's arms, metal
     "HANDLE": ((0.78, 0.14, 0.08), 0.50, 0.0),
     "FAULT_LED": ((0.30, 0.02, 0.02), 0.15, 0.0),  # the controller's status lights: lenses, emissive by state
     "OK_LED": ((0.02, 0.22, 0.04), 0.15, 0.0),
@@ -137,11 +134,13 @@ def prepare_tools(folder):
     return _Tools.prepare(folder)
 
 
-#: How the example's surfaces read (``build_scene(look=)``; USER 11-29: "One scene, two looks"): ``photo``, the room and
-#: the unit in photographed materials, the tools in their own textures and the printed labels on (the played task, the
-#: tools about textures); ``flat``, every part in its own plain color from :data:`MATERIALS` and no image at all, so a
-#: tool's procedure reads without the surfaces' detail.
+#: How the example's surfaces read (``build_scene(look=)``; USER 11-29: "One scene, two looks"): ``photo``, the unit in
+#: photographed steel, the hand tools in their own textures and the printed labels on (the played task, the tools about
+#: textures); ``flat``, the unit, its parts and the hand tools in plain colors from :data:`MATERIALS`, so a tool's
+#: procedure reads without their detail. The room (:data:`TEXTURED`) and the cart wear their images in either.
 LOOKS = ("photo", "flat")
+#: The room's surfaces, imaged in either look (USER 12-10): its tiled floor, its painted walls, its wooden door.
+TEXTURED = ("FLOOR", "WALL", "ENTRY")
 
 
 class _Parts:
@@ -154,7 +153,8 @@ class _Parts:
     def material(cls, name):
         import maya.cmds as cmds
 
-        if cls.look == "photo" and name in _Tools.SURFACES and not cmds.objExists(name + "_MAT"):
+        imaged = name in _Tools.SURFACES if cls.look == "photo" else name in TEXTURED
+        if imaged and not cmds.objExists(name + "_MAT"):
             folder = os.path.join(cmds.workspace(query=True, rootDirectory=True), "sourceimages")
             maps = _Tools.SURFACES[name]
             missing = [f for f in maps.values() if not os.path.isfile(os.path.join(folder, f))]
@@ -193,54 +193,6 @@ class _Parts:
         ranked = sorted(chosen, key=lambda name: -len(chosen[name]))
         if ranked:
             cmds.sets(node, edit=True, forceElement=cls.material(ranked[0]))
-        for name in ranked[1:]:
-            cmds.sets(chosen[name], edit=True, forceElement=cls.material(name))
-
-    @classmethod
-    def shade_shells(cls, node, pick):
-        """Give each piece of *node* (its connected shells) the material ``pick(size, low)`` names: *size* its box's
-        (x, y, z) in object space, *low* its lowest point. By piece, where a face's place cannot tell them apart (a cart's
-        posts stand inside its trays' footprint)."""
-        import maya.api.OpenMaya as om
-        import maya.cmds as cmds
-
-        found = om.MSelectionList()
-        found.add(node)
-        mesh = om.MFnMesh(found.getDagPath(0))
-        counts, ids = mesh.getVertices()
-        points = mesh.getPoints(om.MSpace.kObject)
-        root = list(range(mesh.numVertices))
-
-        def find(v):
-            while root[v] != v:
-                root[v] = root[root[v]]
-                v = root[v]
-            return v
-
-        faces, at = [], 0
-        for count in counts:
-            corners = list(ids[at:at + count])
-            at += count
-            faces.append(corners)
-            for v in corners[1:]:
-                a, b = find(corners[0]), find(v)
-                if a != b:
-                    root[b] = a
-        shells = {}
-        for v in range(mesh.numVertices):
-            shells.setdefault(find(v), []).append(points[v])
-        names = {}
-        for key, pts in shells.items():
-            lo = [min(p[i] for p in pts) for i in range(3)]
-            hi = [max(p[i] for p in pts) for i in range(3)]
-            names[key] = pick(tuple(hi[i] - lo[i] for i in range(3)), lo[1])
-        chosen = {}
-        for index, corners in enumerate(faces):
-            chosen.setdefault(names[find(corners[0])], []).append("%s.f[%d]" % (node, index))
-        # The whole node first, to the most-worn material (else it stays on the default shader as an object, a partial
-        # default the exporter's check stops on), then the others by face.
-        ranked = sorted(chosen, key=lambda name: -len(chosen[name]))
-        cmds.sets(node, edit=True, forceElement=cls.material(ranked[0]))
         for name in ranked[1:]:
             cmds.sets(chosen[name], edit=True, forceElement=cls.material(name))
 
@@ -338,7 +290,7 @@ class _Tools:
                           "demo_tools")
     FILE = "demo_tools.ma"
     SCRIPT = "extract_demo_tools.py"
-    #: The key set's and the screwdriver's images, kept beside the meshes (one atlas they all wear; neutral names,
+    #: The cart's, the key set's and the screwdriver's images, kept beside the meshes (one atlas they all wear; neutral names,
     #: their map type in each for the readers that wire a map by it).
     MAPS = {"BaseColor": "TOOLS_BaseColor.png", "Normal": "TOOLS_Normal.png", "Metallic": "TOOLS_Metallic.png",
             "Roughness": "TOOLS_Roughness.png"}
@@ -349,15 +301,17 @@ class _Tools:
     #: with it (the saturation floor 0.08), as worn paint does.
     SWAPS = ({"from": "#2F5430", "to": "#C8321C", "width": 25}, {"from": "#CF1212", "to": "#28D23A", "width": 15})
     SWAP_FLOOR = 0.08
-    #: The room's surfaces (USER 11-28 night: "the environment needs to be truly photo-real"): photographed materials,
-    #: each a few meters of a real surface with its normal and roughness, kept beside the tools (Poly Haven, CC0;
-    #: ``SURFACE_CREDITS.txt`` there) and copied into each run as they are. By material: a worn sealed concrete floor
-    #: (3 m of it), a cast concrete wall with its formwork joints and tie holes (2.71 m).
+    #: The room's surfaces and the unit's steel (USER 11-28 night: "the environment needs to be truly photo-real"): each
+    #: material's images, kept beside the tools (``SURFACE_CREDITS.txt`` there) and copied into each run as they are.
+    #: The room's are an office's (USER 12-10): a floor of white tiles (``example_models.FLOOR_TILES`` each way), walls
+    #: of painted plaster, a pale cool gray (:data:`example_models.WALL_TILE` of it), and a wooden door.
     SURFACES = {
-        "FLOOR": {"BaseColor": "concrete_floor_worn_001_diff_2k.jpg", "Normal": "concrete_floor_worn_001_nor_gl_2k.jpg",
-                  "Roughness": "concrete_floor_worn_001_rough_2k.jpg"},
-        "WALL": {"BaseColor": "concrete_wall_008_diff_2k.jpg", "Normal": "concrete_wall_008_nor_gl_2k.jpg",
-                 "Roughness": "concrete_wall_008_rough_2k.jpg"},
+        "FLOOR": {"BaseColor": "floor_tiles_diff_2k.jpg", "Normal": "floor_tiles_nor_gl_2k.jpg",
+                  "Roughness": "floor_tiles_rough_2k.jpg"},
+        "WALL": {"BaseColor": "wall_paint_diff_2k.jpg", "Normal": "wall_paint_nor_gl_2k.jpg",
+                 "Roughness": "wall_paint_rough_2k.jpg"},
+        "ENTRY": {"BaseColor": "wood_door_diff_2k.jpg", "Normal": "wood_door_nor_gl_2k.jpg",
+                  "Roughness": "wood_door_rough_2k.jpg"},
         "DOOR_PAINT": {"BaseColor": "painted_steel_DOOR_PAINT.jpg", "Normal": "painted_steel_nor.jpg",
                        "Roughness": "painted_steel_rough.jpg"},
         "HOUSING": {"BaseColor": "painted_steel_HOUSING.jpg", "Normal": "painted_steel_nor.jpg",
@@ -373,10 +327,6 @@ class _Tools:
     PLATE_SHARE = (0.322, 0.127, 0.762, 0.566)
     #: How much of the plate's tone a paint keeps (1: as photographed; at 1.4 the door read as brushed copper).
     PLATE_TONE = 0.6
-    #: A surface's colour, brightened as it is copied (a gain on its linear values): the floor's photo is of a dark
-    #: sealed slab (it reflects about a tenth of its light; bare concrete about a quarter), which lit from overhead read
-    #: near black beside the cart's shadow.
-    SURFACE_GAIN = {"FLOOR": 1.9}
 
     @classmethod
     def prepare(cls, folder):
@@ -403,14 +353,11 @@ class _Tools:
                 source = os.path.join(cls.FOLDER, cls.PLATE[kind] if plate else name)
                 if not os.path.isfile(source):
                     raise FileNotFoundError("a surface's photo is not kept: %s (see SURFACE_CREDITS.txt beside it)" % source)
-                gain = cls.SURFACE_GAIN.get(surface, 1.0) if kind == "BaseColor" else 1.0
                 if plate:
                     colour = MATERIALS[surface][0] if kind == "BaseColor" else None
                     cls.painted(source, cls.PLATE_SHARE, colour, cls.PLATE_TONE).save(os.path.join(folder, name), quality=95)
-                elif gain == 1.0:
-                    shutil.copy2(source, os.path.join(folder, name))
                 else:
-                    cls.brightened(source, gain).save(os.path.join(folder, name), quality=95)
+                    shutil.copy2(source, os.path.join(folder, name))
         return folder
 
     @staticmethod
@@ -436,19 +383,6 @@ class _Tools:
         out = np.asarray(colour, dtype=np.float32) * kept * (1.0 - gone) + np.asarray(bare, dtype=np.float32) * gone
         out = np.clip(out, 0.0, 1.0)
         out = np.where(out <= 0.0031308, out * 12.92, 1.055 * out ** (1.0 / 2.4) - 0.055)
-        return Image.fromarray(np.uint8(np.round(out * 255.0)))
-
-    @staticmethod
-    def brightened(path, gain):
-        """The image at *path* with its linear values times *gain* (its sRGB decoded, scaled, encoded again; clipped at
-        white)."""
-        import numpy as np
-        from PIL import Image
-
-        srgb = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32) / 255.0
-        linear = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4) * gain
-        linear = np.clip(linear, 0.0, 1.0)
-        out = np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1.0 / 2.4) - 0.055)
         return Image.fromarray(np.uint8(np.round(out * 255.0)))
 
     #: The cross of a Phillips recess on a pan head, as shares of the head's diameter: each arm's length and width (an
@@ -582,7 +516,7 @@ class _Lights:
     #: (``BOUNCE``), so no surface the lenses miss reads as a void, and a wide soft spot with no decay (``FILL``,
     #: :data:`FILL` times the work light, from :data:`FILL_AT` in the room onto the unit, casting no shadow), which
     #: gives the unit's wall and its face the light a lit room's far side throws back. On the ambient alone, in the
-    #: lens's warm colour, the concrete stood dim olive in the viewports beside the gray room of the Unity clips
+    #: lens's warm colour, the walls stood dim olive in the viewports beside the gray room of the Unity clips
     #: (scripts-6a's review, 11-29). Measured on the way: a shadowed directional lights nothing in a closed room (its
     #: own shell shades all of it), and this spot's shadow map, spread over so wide a cone, drew its texels as steps
     #: across the cabinet's inside in the Scene Exporter's close view.
@@ -592,12 +526,6 @@ class _Lights:
     #: an engine read the intensity alone, and at the real light's the Lightmap Baker's floor map averaged 0.07 and the
     #: bake warned it was essentially unlit.
     ARNOLD_STOPS = 3.0
-    #: Stops more in the photo look: its photographed concrete is far darker than the flat look's plain colors, and lit
-    #: alike its baked room stood dim (the walls a dark olive, the cabinet's inside near black: the Unity demo's first
-    #: frames lit by the delivery, 2026-11-30). Arnold's alone, so the maps and the probe a bake captures both hold it;
-    #: the viewport and the delivery's real-time lights read the intensity, unchanged. A stop and a half lit the walls
-    #: well and washed what no map lights (the orange door went pale yellow under the probe's brighter light): one stop.
-    PHOTO_STOPS = 1.0
     #: How far past the services' run overhead (``example_models.services``: out to its tray's far edge) a spot stands
     #: at least. A lens spans the run where its fixture hangs over it; its spots spread over the rest of the lens only.
     #: Spread over all of it, one spot of each fixture shone down through the pipes and the tray, 49% of its light
@@ -653,8 +581,7 @@ class _Lights:
                         cmds.setAttr(shape + "." + attribute, value)
                 cmds.setAttr(shape + ".dmapResolution", _Lights.SHADOW_MAP)
                 if cmds.attributeQuery("aiExposure", node=shape, exists=True):  # Arnold's, where it is loaded
-                    stops = _Lights.ARNOLD_STOPS + (_Lights.PHOTO_STOPS if _Parts.look == "photo" else 0.0)
-                    cmds.setAttr(shape + ".aiExposure", settings.get("aiExposure", 0.0) + stops)
+                    cmds.setAttr(shape + ".aiExposure", settings.get("aiExposure", 0.0) + _Lights.ARNOLD_STOPS)
                 lamp = cmds.parent(lamp, node)[0]
                 low, high = _Lights.lens_span(at[0], length, z)
                 cmds.setAttr(lamp + ".translate", low + (high - low) * (k + 0.5) / _Lights.SPOTS, at[1], at[2])
@@ -807,7 +734,7 @@ def build_scene(fps="ntsc", gasket=True, look="photo", combine=True):
     made = []
 
     # The room: floor, walls and a suspended ceiling around every camera; nothing reaches below the ground plane. Overhead,
-    # a plant room's services run its length, the unit's own ducts rising into its air duct (USER 11-28: "piping tying
+    # the services run its length, the unit's own ducts rising into its air duct (USER 11-28: "piping tying
     # our air box to the upper piping in the room, and lots of piping and wires above running the length of the room").
     made.extend(models.room(ROOM, parts.material))
     made.append(models.services(ROOM, parts.material, (0, UNIT_Y, 0), models.UNIT_SIZE))
@@ -840,16 +767,14 @@ def build_scene(fps="ntsc", gasket=True, look="photo", combine=True):
         _Tools.phillips(screw, parts.material("RECESS"))
         made.append(screw)
     # The cart, between the user and the unit, and what waits on it: the tools on its far side, in the user's view.
+    # The cart, the key set and the screwdriver wear one set of images of their own, in the demo's colors, written beside
+    # the scene (a run's folder names no person; the kept copies' does): the cart in either look (USER 12-10).
     cart = _Tools.place(tools["CART"], "CART", CART_AT)
-    # By piece: its wheels dark rubber, its trays (wide, shallow plates) a tan plastic, its frame (posts, handles,
-    # casters) metal.
-    parts.shade_shells(cart, lambda size, low: "DARK" if low < 0.5 else "TRAY" if size[0] > 60.0 and size[1] < 8.0
-                       else "RAIL")
+    tools_images = parts.textured("TOOLS", _Tools.images(), _Tools.MAPS)
+    tools_look = tools_images if photo else None
+    cmds.sets(cart, edit=True, forceElement=tools_images)
     made.append(cart)
     top = parts.top(cart, CART_AT[0], CART_AT[2])
-    # The key set and the screwdriver wear the course's own textures in the demo's colors, written beside the scene
-    # (a run's folder names no person; the kept copies' does).
-    tools_look = parts.textured("TOOLS", _Tools.images(), _Tools.MAPS) if photo else None
     # The key set lies flat, its lowest point on the cart's top (its ring stands up through the keys' bows).
     key = _Tools.place(tools["KEY"], "KEY", (CART_AT[0] - 26.0, top, CART_AT[2] - 14.0), rotate=(0, 0, 90))
     cmds.move(0.0, top + 0.05 - cmds.exactWorldBoundingBox(key)[1], 0.0, key, relative=True, worldSpace=True)
@@ -880,7 +805,7 @@ def build_scene(fps="ntsc", gasket=True, look="photo", combine=True):
     cmds.select(clear=True)
     led_states()
     if photo and combine:
-        combine_textures()  # every textured part in one set; the flat look has none
+        combine_textures()  # every textured part in one set; the flat look has none to combine
     return root
 
 
@@ -895,13 +820,13 @@ TEXTURE_SET_SIZE = 2048
 
 
 def combine_textures():
-    """Every textured part of the example (the key set, the screwdriver, each printed label) combined into one atlas
+    """Every textured part of the example (the cart, the key set, the screwdriver, each printed label) combined into one atlas
     and one material by the Texture Combine (``mtk.TextureCombine``, the panel's engine, as a person runs it): one
     texture set, its maps under the workspace's ``sourceimages/uv_transfer``. Returns its result."""
     import maya.cmds as cmds
     import mayatk as mtk
 
-    parts = ["KEY", "SCREWDRIVER"] + sorted(cmds.ls("DECAL_*", type="transform") or [])
+    parts = ["CART", "KEY", "SCREWDRIVER"] + sorted(cmds.ls("DECAL_*", type="transform") or [])
     result = mtk.TextureCombine().combine(parts, name=TEXTURE_SET, map_size=TEXTURE_SET_SIZE, lightmaps=False)
     cmds.select(clear=True)
     return result
@@ -910,7 +835,7 @@ def combine_textures():
 #: What stands still through the whole job: the room, its services and fixtures, the unit's shell, the filter's slot
 #: and the cart. A bake of the room's light gives these their maps; what a step moves (the door, the filters, the
 #: screws, the tools) is left out of the render and lit, as it moves, by the room the maps were baked in.
-STILL = ("WALL", "FLOOR", "CEILING", "SERVICES", "LIGHT_1", "LIGHT_2", "LIGHT_3", "UNIT", "FILTER_SLOT", "CART")
+STILL = ("WALL", "FLOOR", "TRIM", "ENTRY", "CEILING", "SERVICES", "LIGHT_1", "LIGHT_2", "LIGHT_3", "UNIT", "FILTER_SLOT", "CART")
 
 
 def bake_lightmaps(preset="mobile"):

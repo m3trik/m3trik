@@ -57,13 +57,12 @@ class SyncToolHelpTest(unittest.TestCase):
         self._folder.cleanup()
 
     def test_the_guide_shares_the_panels_help_and_a_second_run_changes_nothing(self):
-        wanted, failing, reported = sth.plan(self.root)
+        wanted, failing = sth.plan(self.root)
         self.assertEqual(failing, [])
         text = wanted[self.guide]
         self.assertIn(sth.GENERATED, text)
         self.assertIn("Saves a scene's lights as a **rig** in its rig group.\n\n1. Pick a rig.\n2. Press **Apply**.\n", text)
         self.assertNotIn("**Light Rigs**", text, "the card's title is the guide's own heading, not repeated")
-        self.assertEqual(reported, [])
         self.guide.write_text(text)
         self.assertEqual(sth.plan(self.root)[0], {}, "a guide in step needs no write")
 
@@ -76,12 +75,12 @@ class SyncToolHelpTest(unittest.TestCase):
     def test_what_cannot_be_shared_fails_the_check(self):
         # A spec built at run time cannot be read without importing the panel: it fails, never guessed.
         self.panel.write_text(PANEL.replace('"Pick a rig."', 'f"Pick a {1} rig."'))
-        _, failing, _ = sth.plan(self.root)
+        _, failing = sth.plan(self.root)
         self.assertTrue(any("not a literal" in line for line in failing), failing)
         # A block naming no panel, and a tag with no markdown form, fail the check.
         self.panel.write_text(PANEL.replace("<b>rig</b>", "<span style='color:red'>rig</span>"))
         self.guide.write_text(GUIDE + "\n<!-- help:nothing -->\n<!-- /help:nothing -->\n")
-        _, failing, _ = sth.plan(self.root)
+        _, failing = sth.plan(self.root)
         self.assertTrue(any("names no panel" in line for line in failing), failing)
         self.assertTrue(any("span" in line for line in failing), failing)
 
@@ -90,13 +89,17 @@ class SyncToolHelpTest(unittest.TestCase):
         Fixed: 2026-11-29."""
         mistyped = '"https://github.com/m3trk/tentacle/blob/main/docs/tools/light_rig.md"'
         self.panel.write_text(PANEL.replace('DOCS_BASE_URL + "docs/tools/light_rig.md"', mistyped))
-        _, failing, reported = sth.plan(self.root)
+        _, failing = sth.plan(self.root)
         self.assertTrue(any("light_rig: its DOCS_URL" in line and "m3trk/" in line for line in failing), failing)
-        self.assertEqual(reported, [])
+
+    def test_a_panel_with_no_guide_fails_the_check(self):
+        """Bug: a panel with no page was only a note, so forty tools went without one and the list named them
+        unlinked. Fixed: 2026-12-10."""
         self.panel.write_text(PANEL.replace('    DOCS_URL = DOCS_BASE_URL + "docs/tools/light_rig.md"\n', ""))
-        _, failing, reported = sth.plan(self.root)
-        self.assertEqual(failing, [])
-        self.assertTrue(any("light_rig: no DOCS_URL" in line for line in reported), reported)
+        self.assertTrue(any("light_rig: no DOCS_URL" in line for line in sth.plan(self.root)[1]))
+        self.panel.write_text(PANEL)
+        self.guide.unlink()
+        self.assertTrue(any("light_rig.md is missing" in line for line in sth.plan(self.root)[1]))
 
     def test_a_panel_in_its_tools_private_folder_is_named_for_the_tool(self):
         """``slots/tools/_light_rig/header_menu.py`` is the Light Rigs panel's: the folder names it, not the module
@@ -133,37 +136,44 @@ class SyncToolHelpTest(unittest.TestCase):
         """The list is every tool by category, so one whose package declares none cannot be drawn."""
         index = self.guide.parent / "README.md"
         index.write_text("# Tools\n\n<!-- help:index -->\n<!-- /help:index -->\n")
-        wanted, failing, _ = sth.plan(self.root)
+        wanted, failing = sth.plan(self.root)
         self.assertNotIn(index, wanted)
         self.assertTrue(any("declares no CATEGORIES" in line for line in failing), failing)
 
     def _categorized(self, table: str) -> Path:
-        """A second panel with no guide, the package's category *table*, and an empty index; the index's path."""
+        """A second panel and its guide, the package's category *table*, and an empty index; the index's path."""
         tools = self.panel.parent
-        second = PANEL.replace("LightRigSlots", "TubeRigSlots").replace("Light Rigs", "Tube Rig")
-        (tools / "tube_rig.py").write_text(second.replace('    DOCS_URL = DOCS_BASE_URL + "docs/tools/light_rig.md"\n', ""))
+        for source, beside in ((PANEL, tools / "tube_rig.py"), (GUIDE, self.guide.parent / "tube_rig.md")):
+            beside.write_text(
+                source.replace("LightRigSlots", "TubeRigSlots").replace("Light Rigs", "Tube Rig").replace("light_rig", "tube_rig")
+            )
         (tools / "__init__.py").write_text(table)
         index = self.guide.parent / "README.md"
         index.write_text("# Tools\n\n<!-- help:index -->\n<!-- /help:index -->\n")
         return index
 
+    def _computed(self, tool: str) -> None:
+        """A panel module whose card no literal says, and its guide."""
+        (self.panel.parent / f"{tool}.py").write_text("class ComputedSlots:\n    pass\n")
+        (self.guide.parent / f"{tool}.md").write_text("# Computed\n")
+
     def test_a_package_with_categories_lists_every_tool_under_its_heading(self):
-        """The whole list, never the guides alone: each tool by its card under its category, in the table's order,
-        its guide linked where it has one, and a tool whose card is computed by its row's own title and sentence."""
+        """Each tool by its card under its category, in the table's order, its guide linked, and a tool whose card
+        is computed by its row's own title and sentence."""
         index = self._categorized(
             "CATEGORIES = {\n"
             '    "Rigging": ("tube_rig",),\n'
             '    "Lighting": (("dcc_bridge", "DCC Bridge", "Sends the selection to the <b>other</b> DCC."), "light_rig"),\n'
             "}\n"
         )
-        (self.panel.parent / "dcc_bridge.py").write_text("class DccBridgeSlots:\n    pass\n")
-        wanted, failing, _ = sth.plan(self.root)
+        self._computed("dcc_bridge")
+        wanted, failing = sth.plan(self.root)
         self.assertEqual(failing, [])
         self.assertIn(
             "## Rigging\n\n"
-            "- **Tube Rig**: Saves a scene's lights as a **rig** in its rig group.\n\n"
+            "- [Tube Rig](tube_rig.md): Saves a scene's lights as a **rig** in its rig group.\n\n"
             "## Lighting\n\n"
-            "- **DCC Bridge**: Sends the selection to the **other** DCC.\n"
+            "- [DCC Bridge](dcc_bridge.md): Sends the selection to the **other** DCC.\n"
             "- [Light Rigs](light_rig.md): Saves a scene's lights as a **rig** in its rig group.\n"
             "<!-- /help:index -->",
             wanted[index],
@@ -202,6 +212,8 @@ class SyncToolHelpTest(unittest.TestCase):
         self._categorized(table)
         self.assertIn("dcc_bridge: no panel module", " | ".join(sth.plan(self.root)[1]))
         (self.panel.parent / "dcc_bridge.py").write_text("class DccBridgeSlots:\n    pass\n")
+        self.assertIn("dcc_bridge: its guide dcc_bridge.md is missing", " | ".join(sth.plan(self.root)[1]))
+        self._computed("dcc_bridge")
         self.assertEqual(sth.plan(self.root)[1], [])
 
     def test_a_row_or_card_it_cannot_draw_is_named_never_a_crash(self):
@@ -238,11 +250,6 @@ class SyncToolHelpTest(unittest.TestCase):
         self.assertTrue(any("is not its card's" in line for line in sth.plan(self.root)[1]))
         self.guide.write_text(GUIDE.replace("<!-- help:light_rig -->\n<!-- /help:light_rig -->\n", ""))
         self.assertTrue(any("no <!-- help:light_rig --> block" in line for line in sth.plan(self.root)[1]))
-        # A panel with no guide is only said: most panels have none, their card is their help.
-        self.panel.write_text(PANEL.replace('    DOCS_URL = DOCS_BASE_URL + "docs/tools/light_rig.md"\n', ""))
-        failing, reported = sth.plan(self.root)[1:]
-        self.assertFalse(any("DOCS_URL" in line for line in failing), failing)
-        self.assertTrue(any("no DOCS_URL" in line for line in reported), reported)
 
 
 if __name__ == "__main__":

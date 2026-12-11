@@ -18,6 +18,9 @@ except ImportError:  # pragma: no cover - older hosts
 class MayaHost:
     """Maya's side of a demo's stage."""
 
+    #: Seconds the first redraw of a recording waits for the scene's images.
+    STREAMING = 1.0
+    _streamed = False
     _mm = None
 
     @staticmethod
@@ -79,8 +82,13 @@ class MayaHost:
             ui.setGeometry(*rect)
         return ui
 
-    @staticmethod
-    def refresh():
+    @classmethod
+    def refresh(cls):
+        """Redraw the viewport; the first redraw waits out the images Maya streams in (the floor stood bare in a
+        clip's first frames)."""
+        if not cls._streamed:
+            cls._streamed = True
+            cls.idle(cls.STREAMING, redraw=True)
         cmds.refresh(force=True)
 
     @classmethod

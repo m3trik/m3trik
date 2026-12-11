@@ -156,7 +156,7 @@ class TestDrawing(unittest.TestCase):
             self.assertIn("alpha", root.find(f"{SVG}desc").text)
 
     def test_focus_dims_what_does_not_run_through_it(self):
-        svg = g.render(_flow(), "light", focus="c")
+        svg = "".join(slice_ for _, slice_ in g.render_tiles(_flow(), "light", "c"))
         on = g.lit(_flow(), "c")
         self.assertEqual(on.nodes, {"a", "b", "c", "d"})  # d is c's pair
         self.assertNotIn(g.Edge("b", "d", "requires"), on.edges)
@@ -360,13 +360,23 @@ class TestReadmeSync(unittest.TestCase):
         self.assertIn("<picture>", block)
         self.assertIn(g.RAW_BASE + "one-api-dark.svg", block)
         self.assertIn("generate_readme_diagrams.py", block)  # says it is generated
-        self.assertNotIn("<a href", block)  # only a package's own view links to the overview
+        self.assertNotIn("<a href", block)  # a flow's image is no link
         self.assertEqual(unused, [])
 
-    def test_a_package_view_links_to_the_whole_ecosystem(self):
-        text = g.block("ecosystem/uitk", "alt")
-        self.assertIn(f'<a href="{g.OVERVIEW}">', text)
-        self.assertLess(text.index("<a href"), text.index("<picture>"))
+    def test_a_package_view_links_each_card_to_its_own_repo(self):
+        # One image has one link, so a click on any card opened the same page.
+        diagram = _skip()
+        diagram.nodes = [g.Node(n.id, n.name, n.caption, n.icon, link=f"https://example.com/{n.id}")
+                         for n in diagram.nodes]
+        with mock.patch.object(g, "diagram_for", lambda name, ws: (diagram, "b")):
+            block, files = g._drawn("ecosystem/b", self.ws, self.ws / g.OUT_SUBDIR)
+        for node in diagram.nodes:
+            link = re.search(rf'<a href="https://example.com/{node.id}"[^>]*>(.*?)</a>', block)
+            self.assertIn(f"-{node.id}-light.svg", link.group(1))
+        self.assertTrue(all(f.name.startswith("ecosystem-b-tile-") for f in files))
+        here = [f.name for f, svg in files.items() if "YOU ARE HERE" in svg and f.name.endswith("-light.svg")]
+        self.assertEqual(len(here), 1, here)  # one slice holds the whole chip: no seam runs through it
+        self.assertRegex(here[0], r"-b-light\.svg$")
 
     def test_markers_inside_code_are_left_alone(self):
         text = ("# pkg\n\nWrite `<!-- diagram:<name> -->` to ask.\n\n```\n<!-- diagram:nope -->\n"

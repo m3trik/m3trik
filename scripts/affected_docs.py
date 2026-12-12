@@ -52,6 +52,8 @@ import check_docs  # noqa: E402  (which docs are generated or vendored is declar
 
 #: The most docs one answer names: a list longer than a glance is not read.
 CAP = 5
+#: How many files' changes are read from git at once.
+READERS = 16
 #: The most names shown beside a doc.
 SHOWN = 3
 #: File names that say nothing without their folder: every package has one.
@@ -290,7 +292,7 @@ def _names_file(text: str, rel: str, doc: str) -> int:
         full = text.count(f"{parent}/{base}") + (text.count(f"{parent}.{path.stem}") if path.suffix == ".py" else 0)
         if full:
             return full
-    if base.lower() in GENERIC:
+    if base.lower() in GENERIC or base not in text:  # the plain search first: this runs per page and file
         return 0
     alone = len(re.findall(rf"(?<![\w-]){re.escape(base)}(?!\w)", text))
     if alone and (doc.split("/")[0] == repo or re.search(rf"(?<!\w){re.escape(repo)}(?!\w)", text) is not None):
@@ -389,15 +391,21 @@ def describe(
 
 
 def _describe(files: Sequence[str], workspace: Path, since: Optional[str], cap: int) -> List[Described]:
-    changes = []  # (repo name, path, changed (owner, member), every owner the file defines)
+    asked = []  # (repo name, the file's path, its path in the repo)
     for raw in files:
         rel = _relative(raw, workspace)
         if rel is None or "/" not in rel or not _is_code(rel):
             continue
         repo, _, inner = rel.partition("/")
-        if not (workspace / repo / ".git").exists():
-            continue
-        read = change(workspace / repo, inner, since)
+        if (workspace / repo / ".git").exists() and (repo, rel, inner) not in asked:
+            asked.append((repo, rel, inner))
+    if not asked:
+        return []
+    # Git answers one file in a few calls: side by side, so a change of many files costs seconds.
+    with ThreadPoolExecutor(max_workers=min(READERS, len(asked))) as pool:
+        reads = list(pool.map(lambda item: change(workspace / item[0], item[2], since), asked))
+    changes = []  # (repo name, path, changed (owner, member), every owner the file defines, its text)
+    for (repo, rel, inner), read in zip(asked, reads):
         if read is None:
             continue
         old, new, old_lines, new_lines = read

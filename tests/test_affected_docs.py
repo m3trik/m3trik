@@ -169,7 +169,8 @@ class TestWhatAChangeNames(_Workspace):
         self.write("alpha/scripts/check.py", "X = 1\n")
         self.write("alpha/docs/a.md", "Run `check.py`.\n")
         self.write("alpha/scripts/AGENTS.md", "Run `check.py`.\n")
-        self.write("beta/docs/a.md", "Run `check.py`.\n")
+        self.write("beta/docs/a.md", "Run alpha's `check.py`.\n")
+        self.write("beta/docs/own.md", "Run `check.py`.\n")  # its own repo's file of that name, for all it says
         self.commit("alpha")
         self.commit("beta")
         self.edit("alpha/scripts/check.py", "X = 1", "X = 2")
@@ -202,6 +203,14 @@ class TestWhatIsLeftOut(_Workspace):
         found = ad.describe(["alpha/pkg/words.py"], workspace=self.workspace)
         self.assertEqual([(item.doc, item.names) for item in found], [("alpha/docs/words.md", ("docs",))])
 
+    def test_a_file_every_package_has_is_named_only_with_its_folder(self):
+        self.write("alpha/pyproject.toml", "[project]\nname = 'alpha'\n")
+        self.write("alpha/docs/install.md", "Edit `pyproject.toml`.\n")
+        self.write("alpha/docs/layout.md", "The package is declared in `alpha/pyproject.toml`.\n")
+        self.commit("alpha")
+        self.edit("alpha/pyproject.toml", "'alpha'", "'alpha2'")
+        self.assertEqual(self.docs("alpha/pyproject.toml"), ["alpha/docs/layout.md"])
+
     def test_the_list_is_ranked_and_capped(self):
         for index in range(7):
             self.write(f"alpha/docs/n{index}.md", "`bake_scene` " * (index + 1) + "\n")
@@ -213,6 +222,40 @@ class TestWhatIsLeftOut(_Workspace):
     def test_a_file_git_does_not_know_lists_nothing_and_does_not_fail(self):
         self.write("loose/tool.py", "def bake_scene():\n    pass\n")
         self.assertEqual(self.docs("loose/tool.py", "alpha/pkg/missing.py"), [])
+
+
+class TestARelease(_Workspace):
+    """A release is many changes: the pages to read are those that describe changed code and were left as they were."""
+
+    def release(self) -> None:
+        self.git("alpha", "tag", "v1")
+        self.edit("alpha/pkg/tool.py", "BAKE_LIMIT = 4", "BAKE_LIMIT = 8")
+        self.edit("alpha/pkg/tool.py", "return 1", "return 2")
+        self.edit("alpha/docs/rig.md", "starts it", "starts it at speed 2")
+        self.commit("alpha")
+
+    def test_a_repo_is_read_whole_from_a_commit(self):
+        self.release()
+        found = self.docs(since="v1", repo="alpha")
+        self.assertEqual(sorted(found), ["alpha/docs/bake.md", "alpha/docs/rig.md"])
+
+    def test_unedited_leaves_out_the_pages_the_release_already_changed(self):
+        self.release()
+        self.assertEqual(self.docs(since="v1", repo="alpha", unedited=True), ["alpha/docs/bake.md"])
+
+    def test_a_page_with_an_uncommitted_edit_counts_as_edited(self):
+        self.release()
+        self.edit("alpha/docs/bake.md", "is 4", "is 8")
+        self.assertEqual(self.docs(since="v1", repo="alpha", unedited=True), [])
+
+    def test_the_command_reads_a_repo(self):
+        self.release()
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = ad.main(["--repo", "alpha", "--since", "v1", "--unedited"], workspace=self.workspace)
+        self.assertEqual(code, 0)
+        self.assertIn("alpha/docs/bake.md (BAKE_LIMIT)", out.getvalue())
+        self.assertNotIn("rig.md", out.getvalue())
 
 
 class TestTheLine(_Workspace):

@@ -11,6 +11,9 @@ made the change to read against it; ``affected_gates.py`` prints its line.
 
     affected_docs.py <files>              the docs that describe what these files' change touched
     affected_docs.py <files> --since REF  the change read from REF to the working tree
+    affected_docs.py --repo NAME --since REF --unedited
+                                          a release's: every code file of the repo changed since
+                                          REF, less the pages that changed since it too
 
 **What a change touched.** Each definition a changed line lies in: in Python the
 top-level function, class or assignment, and a class's member (from the syntax tree);
@@ -50,8 +53,11 @@ import check_docs  # noqa: E402  (which docs are generated or vendored is declar
 CAP = 5
 #: The most names shown beside a doc.
 SHOWN = 3
-#: File names that say nothing without their folder.
-GENERIC = frozenset({"__init__.py", "__main__.py", "conftest.py", "setup.py", "main.py", "utils.py", "index.js"})
+#: File names that say nothing without their folder: every package has one.
+GENERIC = frozenset(
+    "__init__.py __main__.py conftest.py setup.py main.py utils.py index.js "
+    "pyproject.toml requirements.txt package.json setup.cfg manifest.in .gitignore license".split()
+)
 #: Folders whose docs are never listed: parked pages and copies written by a generator.
 PARKED = frozenset({"archive", ".archive", ".agents", ".claude", "node_modules"})
 #: A language's declarations, by suffix: what opens a type, and what opens a member of one.
@@ -273,13 +279,17 @@ def docs(workspace: Path = WORKSPACE) -> Dict[str, Tuple[Counter, str]]:
     return found
 
 
-def _names_file(text: str, rel: str) -> bool:
-    """Whether a doc's *text* names the file *rel*: by its folder and name, or by its name alone where that says enough."""
+def _names_file(text: str, rel: str, doc: str) -> bool:
+    """Whether the page *doc* (its *text*) names the file *rel*: by its folder and name, or
+    by its name alone where that says enough: in the file's own repo, or beside that
+    repo's name (another repo's page that names ``pyproject.toml`` means its own)."""
     path = Path(rel)
-    parent, base = path.parent.name, path.name
+    parent, base, repo = path.parent.name, path.name, path.parts[0]
     if parent and (f"{parent}/{base}" in text or (path.suffix == ".py" and f"{parent}.{path.stem}" in text)):
         return True
-    return base not in GENERIC and re.search(rf"(?<![\w-]){re.escape(base)}(?!\w)", text) is not None
+    if base.lower() in GENERIC or re.search(rf"(?<![\w-]){re.escape(base)}(?!\w)", text) is None:
+        return False
+    return doc.split("/")[0] == repo or re.search(rf"(?<!\w){re.escape(repo)}(?!\w)", text) is not None
 
 
 def _common(name: str) -> bool:
@@ -324,10 +334,42 @@ def _shared(doc: str, rel: str) -> int:
     return count
 
 
+def _edited(workspace: Path, doc: str, home: str, since: str) -> bool:
+    """Whether the page *doc* changed since the commit *since* of the repo *home*: git's own
+    answer for a page of that repo; for another repo's, an uncommitted edit or a later commit."""
+    repo, _, inner = doc.partition("/")
+    if repo == home:
+        return bool((_git(workspace / repo, "diff", "--name-only", since, "--", inner) or "").strip())
+    if (_git(workspace / repo, "status", "--porcelain", "--", inner) or "").strip():
+        return True
+    stamp = (_git(workspace / home, "log", "-1", "--format=%ct", since) or "").strip()
+    last = (_git(workspace / repo, "log", "-1", "--format=%ct", "--", inner) or "").strip()
+    return stamp.isdigit() and last.isdigit() and int(last) > int(stamp)
+
+
 def describe(
-    files: Sequence[str], workspace: Path = WORKSPACE, since: Optional[str] = None, cap: int = CAP
+    files: Sequence[str] = (),
+    workspace: Path = WORKSPACE,
+    since: Optional[str] = None,
+    cap: int = CAP,
+    repo: Optional[str] = None,
+    unedited: bool = False,
 ) -> List[Described]:
-    """The docs that describe what the change of *files* touched, the most telling first, *cap* at most."""
+    """The docs that describe what the change of *files* touched, the most telling first, *cap* at most.
+
+    With *repo* and *since*, the files are every one of that repo that changed since the
+    commit (a release's change); *unedited* leaves out the pages that changed since it too."""
+    if repo and since:
+        listed = _git(workspace / repo, "diff", "--name-only", since) or ""
+        files = [*files, *(f"{repo}/{name}" for name in listed.split("\n") if name)]
+    found = _describe(files, workspace, since, cap if not unedited else 10**6)
+    if unedited and since and found:
+        home = repo or (_relative(files[0], workspace) or "").partition("/")[0]
+        found = [item for item in found if not _edited(workspace, item.doc, home, since)]
+    return found[: max(0, cap)]
+
+
+def _describe(files: Sequence[str], workspace: Path, since: Optional[str], cap: int) -> List[Described]:
     changes = []  # (repo name, path, changed (owner, member), every owner the file defines)
     for raw in files:
         rel = _relative(raw, workspace)
@@ -355,7 +397,7 @@ def rank(changes: Sequence[tuple], workspace: Path = WORKSPACE, cap: int = CAP) 
     scores, shown = Counter(), {}
     for doc, (names, text) in docs(workspace).items():
         for repo, rel, hit, owners in changes:
-            named, titled = _names_file(text, rel), _named_for(doc, rel)
+            named, titled = _names_file(text, rel, doc), _named_for(doc, rel)
             used = Counter()
             for owner, member in hit:
                 if not member:
@@ -384,11 +426,20 @@ def line(found: Sequence[Described]) -> str:
 
 def main(argv: Optional[Sequence[str]] = None, workspace: Path = WORKSPACE) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("files", nargs="+", help="the changed files, absolute or relative to the workspace")
+    parser.add_argument("files", nargs="*", help="the changed files, absolute or relative to the workspace")
     parser.add_argument("--since", help="read the change from this commit to the working tree")
-    parser.add_argument("--cap", type=int, default=CAP, help=f"the most docs to name (default {CAP})")
+    parser.add_argument("--repo", help="with --since: every file of this repo that changed since the commit")
+    parser.add_argument("--unedited", action="store_true", help="with --since: only the pages that did not change since it")
+    parser.add_argument("--cap", type=int, default=None, help=f"the most docs to name (default {CAP}; a repo's: {4 * CAP})")
     args = parser.parse_args(argv)
-    print(line(describe(args.files, workspace, args.since, args.cap)) or "No doc describes what these changes touched.")
+    if not args.files and not (args.repo and args.since):
+        parser.error("name the changed files, or a repo and the commit to read it from (--repo, --since)")
+    cap = args.cap if args.cap is not None else (4 * CAP if args.repo else CAP)
+    found = describe(args.files, workspace, args.since, cap, args.repo, args.unedited)
+    if args.repo:  # a release's list is read down, not across
+        print("\n".join(["docs that describe what changed (read each against the change):", *(f"  {item.doc} ({', '.join(item.names[:SHOWN]) or 'the file'})" for item in found)]) if found else "No doc describes what these changes touched.")
+    else:
+        print(line(found) or "No doc describes what these changes touched.")
     return 0
 
 

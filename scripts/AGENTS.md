@@ -4,7 +4,7 @@
 
 **Nav**: [← parent](../AGENTS.md) · [← root](../../AGENTS.md) · standards: [CODE_STANDARD](../docs/design/CODE_STANDARD.md) · [DOCS_STANDARD](../docs/design/DOCS_STANDARD.md) · [CONTEXT_BUDGET](../docs/design/CONTEXT_BUDGET.md)
 
-**Everyday**: `affected_tests.py <files> [--run]` — the tests a change reaches, run headless one package at a time (CODE_STANDARD §9). `affected_gates.py <files> [--run]` — the fast gates below that a change reaches (the plugin's Stop hook runs both); its run names the docs that describe what a code change touched (`affected_docs.py <files> [--since REF]`), to read against the change. `ledger_drift.py check` — ledger entries whose named code moved.
+**Everyday**: `affected_tests.py <files> [--run]` — the tests a change reaches, run headless one package at a time (CODE_STANDARD §9). `affected_gates.py <files> [--run]` — the fast gates below that a change reaches (the plugin's Stop hook runs both); its run names the docs that describe what a code change touched (`affected_docs.py <files> [--since REF]`), to read against the change; a release's: `affected_docs.py --repo <pkg> --since origin/main --unedited`, the pages that describe what it changed and were left as they were. `ledger_drift.py check` — ledger entries whose named code moved.
 
 ## Generators (fix the generator, never the output)
 

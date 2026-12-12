@@ -31,7 +31,7 @@ Release with `-UsePR`: without it the dev→main merge bypasses branch protectio
 `tests` is a **hard** gate: mayatk's and blendertk's `pull_request` suite is the no-DCC subset, so the local receipt is the only evidence their FULL suite ran against the published tree. unitytk owes none: its `unity` run on the release head is that evidence.
 
 **On gate failure, do the preflight unprompted:**
-1. Review the release diff (`git diff origin/main...dev` + working tree): correctness → DRY → simplification → efficiency; fix what it finds.
+1. Review the release diff (`git diff origin/main...dev` + working tree): correctness → DRY → simplification → efficiency; fix what it finds. Read against it the pages it left untouched: `python m3trik/scripts/affected_docs.py --repo <pkg> --since origin/main --unedited`.
 2. Run the package suite — unless `-ShowReceipts` shows a valid `tests` receipt for the unchanged tree (record once, never re-run green).
 3. `.\m3trik\push.ps1 -RecordReceipt review,tests -Packages <pkgs>`, then re-run the original push command.
 

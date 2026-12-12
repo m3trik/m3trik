@@ -203,12 +203,17 @@ maya.standalone.initialize(name="python")
 import maya.cmds as cmds
 cmds.loadPlugin("fbxmaya", quiet=True)
 import pythontk as ptk
+project = {project!r}
+os.makedirs(project, exist_ok=True)
 done = {{}}
 for name, path, out in {jobs!r}:
     spec = importlib.util.spec_from_file_location("unity_sample_" + name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     cmds.file(new=True, force=True)
+    # A recipe that names no project writes into the current one (the audio
+    # sample's composite cache): the run's own, never the person's default.
+    cmds.workspace(project, openWorkspace=True)
     # A new scene drops the last one's shots: a standalone Maya runs no scene-opened
     # job, so the store a recipe made active would split the next one's takes.
     ptk.ShotStore.clear_active()
@@ -262,7 +267,13 @@ def export(found, out_root: Path, mayapy: str) -> dict:
     artifact = out_root / "exported.json"
     jobs = [(r.NAME, str(r.PATH), str(out_root / r.NAME)) for r in found]
     roots = [str(REPO_ROOT / name) for name in CHECKOUTS]
-    script = DRIVER.format(roots=roots, scripts=str(SCRIPTS), jobs=jobs, artifact=str(artifact))
+    script = DRIVER.format(
+        roots=roots,
+        scripts=str(SCRIPTS),
+        jobs=jobs,
+        artifact=str(artifact),
+        project=str(out_root / "maya_project"),
+    )
     ptk.ScriptRunner.run_script_to_artifact(
         mayapy,
         script,

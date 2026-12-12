@@ -907,6 +907,31 @@ class TestExport(unittest.TestCase):
         self.assertTrue(root, "no preset folder named")
         self.assertTrue(under_output, root)
 
+    def test_each_recipe_starts_in_a_project_of_the_runs_own(self):
+        """A recipe that names no project writes into the current one, and a
+        mayapy opens the person's default project: the audio sample's build
+        rewrote ``cache/audio/untitled_composite.wav`` there on every run
+        (seen 2026-12-12). The driver opens a project under the run's output
+        before each recipe. Added: 2026-12-12"""
+        import pythontk as ptk
+
+        seen = {}
+
+        def run(app, script, *, artifact, **kwargs):
+            seen["script"] = script
+            Path(artifact).write_text("{}", encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            ptk.ScriptRunner, "run_script_to_artifact", side_effect=run
+        ):
+            s.export([], Path(tmp), "mayapy")
+            project = str(Path(tmp) / "maya_project")
+        script = seen["script"]
+        self.assertIn(repr(project), script)
+        opens = script.index("cmds.workspace(project, openWorkspace=True)")
+        self.assertLess(script.index("cmds.file(new=True, force=True)"), opens)
+        self.assertLess(opens, script.index("module.build(out)"), "opened before the recipe builds")
+
     def test_the_driver_leaves_without_maya_s_teardown(self):
         """``os._exit`` still runs every DLL's detach on Windows, where Maya's
         nCloth class cleanup faults: each release's run filed a crash report and

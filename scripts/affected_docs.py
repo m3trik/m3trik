@@ -32,6 +32,8 @@ the file itself names (a tool's ``DOCS_URL``), a page of its repo with a section
 by a folder that holds it (``## anim_utils``), and one named for the file or for a
 folder that holds it, as a tool's page is for its module: it restates the tool and
 names none of its code (a longer name its folder's leads too: a tool's formats page).
+A page is named for another repo's code only where its own repo is built on that one
+(its ``pyproject.toml``, through any depth): beside or above it, a shared name is chance.
 Ranked by how much they name, then by how near the code they sit, capped at
 :data:`CAP`. Docs, records (changelogs), archives, pack copies and generated files are never
 listed, and a test's change lists none (a test runner's does: its README restates it).
@@ -53,6 +55,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import check_docs  # noqa: E402  (which docs are generated or vendored is declared once, there)
+import check_layers  # noqa: E402  (what each repo is built on is read once, there)
 
 #: The most docs one answer names: a list longer than a glance is not read.
 CAP = 5
@@ -467,10 +470,13 @@ def rank(changes: Sequence[tuple], workspace: Path = WORKSPACE, cap: int = CAP) 
     scores, shown = Counter(), {}
     # The folders that hold each file, below its repo's own: a section of its repo's page may be headed by one.
     held = [{_stem(part) for part in Path(rel).parts[1:-1]} - {_stem(repo)} for repo, rel, *_ in changes]
+    # What each repo is built on, as its pyproject declares: a page shares a name with code above or beside it by chance.
+    below = check_layers.ecosystem_closure(workspace, [repo.name for repo in _repos(workspace)])
     for doc, (names, text) in pages.items():
-        sections = _sections(text)
+        sections, home = _sections(text), doc.split("/")[0]
         for (repo, rel, hit, owners, *more), folders in zip(changes, held):
-            named, titled = _names_file(text, rel, doc, workspace), _named_for(doc, rel)
+            named = _names_file(text, rel, doc, workspace)
+            titled = (home == repo or repo in below.get(home, ())) and _named_for(doc, rel)
             linked = bool(more) and _named_by(more[0], doc, repo, addresses)
             used = Counter()
             if sections and doc.startswith(repo + "/"):

@@ -44,7 +44,7 @@ TOOL = """
 
 
 class _Workspace(unittest.TestCase):
-    """Two repos: ``alpha`` (a package and its docs) and ``beta`` (docs that name alpha's code)."""
+    """Two repos: ``alpha`` (a package and its docs) and ``beta``, built on it (docs that name alpha's code)."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -55,6 +55,7 @@ class _Workspace(unittest.TestCase):
         self.write("alpha/docs/rig.md", "# Rig\n\nA `Rig` moves: `Rig.run()` starts it.\n")
         self.write("alpha/docs/generic.md", "# Generic\n\nCall `run` on anything.\n")
         self.write("beta/docs/contract.md", "# Contract\n\nReads what alpha's `bake_scene` wrote.\n")
+        self.write("beta/pyproject.toml", '[project]\nname = "beta"\ndependencies = ["alpha>=1"]\n')  # beta is built on alpha
         self.commit("alpha")
         self.commit("beta")
 
@@ -191,6 +192,20 @@ class TestWhatAChangeNames(_Workspace):
         self.edit("alpha/pkg/anim_utils/keys.py", "STEP = 1", "STEP = 2")
         found = ad.describe(["alpha/pkg/anim_utils/keys.py"], workspace=self.workspace)
         self.assertEqual([(item.doc, item.names) for item in found], [("alpha/docs/features.md", ("anim_utils",))])
+
+    def test_a_page_is_named_for_another_repos_code_only_where_its_repo_is_built_on_it(self):
+        # `deploy.md` in one repo and `deploy.py` in an unrelated one share a word and nothing else.
+        self.write("alpha/pkg/site_deploy.py", "PORT = 1\n")
+        self.write("beta/pkg/site_report.py", "ROWS = 1\n")
+        self.write("beta/docs/site_deploy.md", "# Deploy\n\nThe port is 1.\n")
+        self.write("gamma/docs/site_deploy.md", "# Deploy\n\nAnother site's own.\n")
+        self.write("alpha/docs/site_report.md", "# Report\n\nAlpha's own report.\n")
+        for repo in ("alpha", "beta", "gamma"):
+            self.commit(repo)
+        self.edit("alpha/pkg/site_deploy.py", "PORT = 1", "PORT = 2")
+        self.edit("beta/pkg/site_report.py", "ROWS = 1", "ROWS = 2")
+        self.assertEqual(self.docs("alpha/pkg/site_deploy.py"), ["beta/docs/site_deploy.md"], "gamma is built on nothing")
+        self.assertEqual(self.docs("beta/pkg/site_report.py"), [], "a page describes no code above its repo")
 
     def test_a_page_with_a_common_name_is_not_named_for_a_folder(self):
         self.write("alpha/features/tool/part.py", "X = 1\n")

@@ -32,7 +32,7 @@
 | `check_doc_line_refs.py --root <repo>` | `.py#L<line>` refs to a missing file / out-of-range line | `--exclude <glob>` skips a doc. |
 | `check_public_hygiene.py [repo…]` | a client identifier in anything a public repo would publish; a user-home or machine path inside a `Samples~/` binary | Denylist is PRIVATE (`<workspace>/.claude/public_hygiene.txt`); never copy a pattern. |
 | `check_temp_artifacts.py` | production temp outside `ptk.TempArtifacts` (`mkstemp`, `mkdtemp`, a kept `NamedTemporaryFile`, `gettempdir()`, `TEMP`); stale allowlist entries; stray package files | Self-cleaning forms and tests pass. §10. |
-| `check_tooltips.py` | a tooltip Qt would eat (bare `<`); a reset control off `ResetGesture` | |
+| `check_tooltips.py` | a tooltip Qt would eat (bare `<`); a reset control off `ResetGesture`; a sentence dash in panel text | |
 | `check_ui_spacers.py [--root] [--max-gap]` | a `Fixed` vertical spacer taller than the panels' ~10 px gap | Sweeps the UI repos; tentacle pins it. |
 | `check_api_surface.py [pkg…] --check` | a retirement past its window | `--semver` (push.ps1; exit 1 if HELD) / `--changes`: the delta since the last `v*` tag (`--since REF`); `--shadows`: cross-package names; `--floors`: a package's floors carry what it uses. |
 | `verify_runtime_surface.py verify <pkg>` / `dump` | a member the source declares that the live class lacks | Catches mixin injection `ApiSurface.read` misses; DCC packages: `Check-RuntimeSurface.ps1` (weekly). |

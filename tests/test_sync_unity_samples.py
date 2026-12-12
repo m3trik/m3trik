@@ -862,6 +862,51 @@ class TestExport(unittest.TestCase):
         self.assertEqual(env.get("MAYA_DISABLE_CER"), "1", "no Error Report dialog to close")
         self.assertIn("PATH", {k.upper() for k in env}, "the inherited environment, with it added")
 
+    @staticmethod
+    def _launched_env(launch):
+        """The environment *launch(tmp)* hands the mayapy it starts, and *tmp*."""
+        import pythontk as ptk
+
+        seen = {}
+
+        def run(app, script, *, artifact, env=None, **kwargs):
+            seen["env"] = env
+            Path(artifact).write_text("{}", encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            ptk.ScriptRunner, "run_script_to_artifact", side_effect=run
+        ):
+            launch(Path(tmp))
+            root = (seen["env"] or {}).get("MAYATK_FBX_PRESET_ROOT")
+            return root, root is not None and Path(tmp) in Path(root).parents
+
+    def test_its_fbx_presets_are_the_runs_own(self):
+        """An export with no preset chosen loads the Scene Exporter's default,
+        written when absent into the preset folder: the run's own, under its
+        output. A person's folder is never written, and their edited default
+        never shapes a sample. Added: 2026-12-12"""
+        root, under_output = self._launched_env(lambda tmp: s.export([], tmp, "mayapy"))
+        self.assertTrue(root, "no preset folder named")
+        self.assertTrue(under_output, root)
+
+    def test_the_same_space_deliveries_mayapy_gets_them_too(self):
+        """Bug: ``unity_e2e/test_same_space.py`` launches a mayapy of its own
+        and built its environment from ``CHILD_ENV`` alone, so its exports
+        wrote the default FBX preset into the person's preset folder (seen
+        2026-12-12). Every owned mayapy is launched with ``child_env``.
+        Fixed: 2026-12-12"""
+        e2e = str(Path(__file__).resolve().parent / "unity_e2e")
+        sys.path.insert(0, e2e)
+        try:
+            import test_same_space
+        finally:
+            sys.path.remove(e2e)
+        root, under_output = self._launched_env(
+            lambda tmp: test_same_space.Deliveries._maya([], tmp, "mayapy")
+        )
+        self.assertTrue(root, "no preset folder named")
+        self.assertTrue(under_output, root)
+
     def test_the_driver_leaves_without_maya_s_teardown(self):
         """``os._exit`` still runs every DLL's detach on Windows, where Maya's
         nCloth class cleanup faults: each release's run filed a crash report and

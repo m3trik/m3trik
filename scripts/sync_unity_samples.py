@@ -85,6 +85,7 @@ TIMEOUT = 900
 #: from the driver it saves the scene still), so it goes in the child's env.
 #: ``MAYA_DISABLE_CER``: a crash that still happens opens no Error Report
 #: dialog for the user to close (measured 2026-11-12, Maya 2025: none, no dump).
+#: A launch takes :func:`child_env`, which adds the run's own to these.
 CHILD_ENV = {"MAYA_DEBUG_NO_SAVE_ON_CRASH": "1", "MAYA_DISABLE_CER": "1"}
 #: Where a recipe runs (its ``PRODUCER``; Maya when it names none): an owned
 #: headless mayapy, or this interpreter for a sample no DCC makes.
@@ -231,6 +232,23 @@ def build_here(found, out_root: Path) -> dict:
     return produced
 
 
+def child_env(out_root: Path) -> dict:
+    """The environment of a mayapy this tooling launches to export into
+    *out_root*: the inherited one, :data:`CHILD_ENV`, and FBX presets of the
+    run's own under *out_root*. An export with no preset chosen loads the
+    Scene Exporter's default, written when absent into the preset folder:
+    never a person's, whose edited copy would also shape what is written.
+    """
+    import pythontk as ptk
+    from mayatk.env_utils.fbx_utils import FbxUtils
+
+    presets = Path(out_root) / "fbx_presets"
+    presets.mkdir(parents=True, exist_ok=True)
+    env = dict(ptk.AppLauncher.process_environ(), **CHILD_ENV)
+    env[FbxUtils.PRESET_ROOT_ENV] = str(presets)
+    return env
+
+
 def export(found, out_root: Path, mayapy: str) -> dict:
     """Run every recipe in one owned mayapy, each exporting into
     ``<out_root>/<NAME>``; ``{NAME: [file names]}``.
@@ -251,7 +269,7 @@ def export(found, out_root: Path, mayapy: str) -> dict:
         artifact=str(artifact),
         timeout=TIMEOUT,
         script_prefix="unity_samples",
-        env=dict(ptk.AppLauncher.process_environ(), **CHILD_ENV),
+        env=child_env(out_root),
     )
     return json.loads(artifact.read_text(encoding="utf-8"))
 

@@ -156,6 +156,9 @@ def _declared(text: str, suffix: str) -> List[Definition]:
     opened = []  # (owner, member, line)
     owner = ""
     for number, line in enumerate(lines, 1):
+        line = line.split("//", 1)[0]  # prose ("the record names each node") declares nothing
+        if line.lstrip().startswith(("*", "/*", "#")):
+            continue
         match = owner_at.search(line)
         if match:
             owner = match.group(1)
@@ -496,24 +499,28 @@ def rank(changes: Sequence[tuple], workspace: Path = WORKSPACE, cap: int = CAP) 
     held = [{_stem(part) for part in Path(rel).parts[1:-1]} - {_stem(repo)} for repo, rel, *_ in changes]
     # The folder each file is in, as any page of its repo may write it: by two of its last folders or more.
     homes = [{"/".join(parts[at:]) for at in range(len(parts) - 1)} for parts in (rel.split("/")[:-1] for _, rel, *_ in changes)]
+    # A tests folder's file (a runner, a fixture writer) is described only where a page names it: no page is about it by its place.
+    placed = ["tests" not in rel.lower().split("/")[:-1] for _, rel, *_ in changes]
     # What each repo is built on, as its pyproject declares: a page shares a name with code above or beside it by chance.
     below = check_layers.ecosystem_closure(workspace, [repo.name for repo in _repos(workspace)])
     for doc, (names, text) in pages.items():
         sections, written, home = _sections(text), _folders(text), doc.split("/")[0]
-        for (repo, rel, hit, owners, *more), folders, inside in zip(changes, held, homes):
+        for (repo, rel, hit, owners, *more), folders, inside, by_place in zip(changes, held, homes, placed):
             named = _names_file(text, rel, doc, workspace)
-            titled = (home == repo or repo in below.get(home, ())) and _named_for(doc, rel)
+            titled = by_place and (home == repo or repo in below.get(home, ())) and _named_for(doc, rel)
             linked = bool(more) and _named_by(more[0], doc, repo, addresses)
+            beside = bool(named or titled or linked)  # the page is about this file: a common word in it means the file's
             used = Counter()
-            if home == repo:
+            if by_place and home == repo:
                 used.update({sections[stem]: 2 for stem in folders.intersection(sections)})
                 if inside.intersection(written) and _is_part((workspace / rel).parent, sizes):
                     used[Path(rel).parent.name + "/"] += 2
             for owner, member in hit:
+                if not names[owner] or (_common(owner) and not beside):
+                    continue
                 if not member:
-                    if names[owner] and (named or titled or linked or not _common(owner)):
-                        used[owner] += 3 * min(names[owner], 10)
-                elif names[owner] and len(member) > 2 and names[member]:
+                    used[owner] += 3 * min(names[owner], 10)
+                elif len(member) > 2 and names[member]:
                     used[f"{owner}.{member}"] += 3 * min(names[member], 10)
                 elif names[owner] > 1:
                     used[owner] += min(names[owner], 5)

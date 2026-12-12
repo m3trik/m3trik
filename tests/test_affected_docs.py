@@ -138,6 +138,12 @@ class TestWhatAChangeNames(_Workspace):
         found = ad.describe(["alpha/Runtime/Highlight.cs"], workspace=self.workspace)
         self.assertEqual([(item.doc, item.names) for item in found], [("alpha/docs/effects.md", ("Highlight.Pulse",))])
 
+    def test_a_comment_declares_nothing(self):
+        # "The record names each node" in a doc comment is prose: `record names` is no type.
+        text = "/// <summary>The record names each node, a class of its own.</summary>\npublic class Glow // an enum of one\n{\n    public float Min = 4f;\n}\n"
+        self.assertEqual({item.owner for item in ad.definitions(text, ".cs")}, {"Glow"})
+        self.assertEqual({item.owner for item in ad.definitions("# function Old-Name was here\nfunction New-Name {\n}\n", ".ps1")}, {"New-Name"})
+
     def test_a_file_of_no_known_language_is_found_by_its_name(self):
         self.write("alpha/release.ps1", "function Push-It {\n  1\n}\n")
         self.write("alpha/docs/release.md", "# Release\n\nRun `release.ps1 -Strict` (never `prerelease.ps1`).\n")
@@ -275,6 +281,15 @@ class TestWhatIsLeftOut(_Workspace):
         self.commit("alpha")
         self.edit("alpha/tests/run_tests.py", "REUSE = False", "REUSE = True")
         self.assertEqual(self.docs("alpha/tests/run_tests.py"), ["alpha/tests/README.md"])
+
+    def test_a_test_folders_file_is_described_only_where_a_page_names_it(self):
+        # A fixture writer beside a feature's tests shares the feature's folder: its page is about the feature.
+        self.write("alpha/Features/RenderEffects/Tests/EffectsFbx.cs", "static class EffectsFbx\n{\n    public static float Min = 4f;\n}\n")
+        self.write("alpha/docs/render_effects.md", "# Render effects\n\n## RenderEffects\n\nThe glow's minimum is 4 px. See `Features/RenderEffects/Tests/`.\n")
+        self.write("alpha/docs/fixtures.md", "# Fixtures\n\n`EffectsFbx.cs` writes each test's model.\n")
+        self.commit("alpha")
+        self.edit("alpha/Features/RenderEffects/Tests/EffectsFbx.cs", "4f", "8f")
+        self.assertEqual(self.docs("alpha/Features/RenderEffects/Tests/EffectsFbx.cs"), ["alpha/docs/fixtures.md"])
 
     def test_a_path_another_repo_has_too_means_its_own(self):
         # Every package has a `tests/run_tests.py`: a page of another repo that has one means that one.

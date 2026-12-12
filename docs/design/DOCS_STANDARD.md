@@ -255,7 +255,7 @@ A fact two pages show is declared once and copied by a generator, whose `--check
 | A test count | the suite's run | the Tests badge | `ptk.StatusBadge` |
 | A scene record's keys | `ptk.SceneRecords` | the deliverable format's record tables | [`sync_scene_records.py`](../../scripts/sync_scene_records.py) |
 | A build sheet's columns and words | its templates (`ptk.TemplateSet`) | the build-sheet spec's tables | its restating test, `pythontk/tests/test_shots_manifest_actions.py` |
-| An example's names | the live API | the example | `ptk.DocAudit`, in the guides' tests |
+| An example's names | the live API | the example | `ptk.DocAudit`, in each repo's tests |
 | What a subpackage holds | its `__init__.py` docstring's first paragraph | a front page's What's in it: a `map:` block | [`sync_doc_blocks.py`](../../scripts/sync_doc_blocks.py) |
 | A passage two pages need | the owner's section | an `embed:` block in the other page | [`sync_doc_blocks.py`](../../scripts/sync_doc_blocks.py) |
 

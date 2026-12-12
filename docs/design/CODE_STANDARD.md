@@ -313,5 +313,5 @@ A rule a check holds needs nobody's memory, and a rule only review can hold is t
 | csharp | Tests | [`check_csharp.py`](../../scripts/check_csharp.py) (a test assembly compiles only with the Test Framework); review: the rest |
 | docs | * | review |
 | docs | One topic, one source | [`sync_doc_blocks.py`](../../scripts/sync_doc_blocks.py), [`sync_tool_help.py`](../../scripts/sync_tool_help.py), [`generate_readme_diagrams.py`](../../scripts/generate_readme_diagrams.py), [`sync_scene_records.py`](../../scripts/sync_scene_records.py) (a generated block edited or stale); review: a topic told on two pages |
-| docs | Verify as you write | [`check_docs.py`](../../scripts/check_docs.py) (a link or an anchor), [`check_doc_line_refs.py`](../../scripts/check_doc_line_refs.py) (a line reference), `ptk.DocAudit` (an example's names, in the guides' tests); review: names, defaults and counts |
+| docs | Verify as you write | [`check_docs.py`](../../scripts/check_docs.py) (a link or an anchor), [`check_doc_line_refs.py`](../../scripts/check_doc_line_refs.py) (a line reference), `ptk.DocAudit` (an example's names, in each repo's tests); review: names, defaults and counts |
 | docs | Plain words | [`check_english_only.py`](../../scripts/check_english_only.py) (a British spelling); review |

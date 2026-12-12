@@ -207,6 +207,29 @@ class TestWhatAChangeNames(_Workspace):
         self.assertEqual(self.docs("alpha/pkg/site_deploy.py"), ["beta/docs/site_deploy.md"], "gamma is built on nothing")
         self.assertEqual(self.docs("beta/pkg/site_report.py"), [], "a page describes no code above its repo")
 
+    def test_a_page_that_writes_the_files_folder_is_named(self):
+        # A format page cites the folder that reads it (`engines/mapping/`) and names none of its files: the replay's one miss.
+        self.write("alpha/pkg/engines/mapping/_reader.py", "WORDS = 1\n")
+        self.write("alpha/pkg/engines/depth_first.py", "DEPTH = 1\n")
+        self.write("alpha/docs/sheets.md", "# Sheets\n\nThe words are declared in [the templates](../pkg/engines/mapping/).\n")
+        self.write("beta/docs/sheets_too.md", "# Sheets\n\nAlpha reads them in `pkg/engines/mapping/`.\n")
+        self.commit("alpha")
+        self.commit("beta")
+        self.edit("alpha/pkg/engines/mapping/_reader.py", "WORDS = 1", "WORDS = 2")
+        self.edit("alpha/pkg/engines/depth_first.py", "DEPTH = 1", "DEPTH = 2")
+        found = ad.describe(["alpha/pkg/engines/mapping/_reader.py"], workspace=self.workspace)
+        self.assertEqual([(item.doc, item.names) for item in found], [("alpha/docs/sheets.md", ("mapping/",))])
+        self.assertEqual(self.docs("alpha/pkg/engines/depth_first.py"), [], "the folder a file is in, not one above it")
+
+    def test_a_folder_of_many_files_is_a_place_no_page_describes_by_citing_it(self):
+        # Every script sits in `scripts/`: a page that cites the folder describes none of them in particular.
+        for at in range(ad.BROAD + 1):
+            self.write(f"alpha/pkg/place/part_{at:02}.py", "SIZE = 1\n")
+        self.write("alpha/docs/layout.md", "# Layout\n\nThe parts live in `pkg/place/`.\n")
+        self.commit("alpha")
+        self.edit("alpha/pkg/place/part_03.py", "SIZE = 1", "SIZE = 2")
+        self.assertEqual(self.docs("alpha/pkg/place/part_03.py"), [])
+
     def test_a_page_with_a_common_name_is_not_named_for_a_folder(self):
         self.write("alpha/features/tool/part.py", "X = 1\n")
         self.write("alpha/docs/features.md", "# Features\n\nA list.\n")

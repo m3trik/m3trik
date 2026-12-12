@@ -29,7 +29,8 @@ page may hold it); a changed member and its class; a class whose member changed,
 or more; the file itself; or three of the names the file defines (a new definition is in
 no doc yet, and the docs that describe its file are where it belongs). So is a page
 the file itself names (a tool's ``DOCS_URL``), a page of its repo with a section headed
-by a folder that holds it (``## anim_utils``), and one named for the file or for a
+by a folder that holds it (``## anim_utils``) or that writes the path of the folder it
+is in (``engines/shots/manifest/mapping/``; :data:`BROAD` files at most), and one named for the file or for a
 folder that holds it, as a tool's page is for its module: it restates the tool and
 names none of its code (a longer name its folder's leads too: a tool's formats page).
 A page is named for another repo's code only where its own repo is built on that one
@@ -375,6 +376,29 @@ def _sections(text: str) -> Dict[str, str]:
     return found
 
 
+#: A folder's path as a page writes it: two folders or more, closed by a slash, no file after it.
+_FOLDER = re.compile(r"(?<![\w.~/-])((?:[\w.~-]+/){2,})(?![\w.~<{*$-])")
+
+
+#: Files past which a folder is a place, not a part: a page that cites it describes none of them in particular.
+BROAD = 20
+
+
+def _is_part(folder: Path, sizes: Dict[Path, int]) -> bool:
+    """Whether *folder* holds few enough files (``.meta`` aside) for a page citing it to describe each."""
+    if folder not in sizes:
+        try:
+            sizes[folder] = sum(1 for entry in folder.iterdir() if entry.is_file() and entry.suffix != ".meta")
+        except OSError:
+            sizes[folder] = 0
+    return sizes[folder] <= BROAD
+
+
+def _folders(text: str) -> Set[str]:
+    """The folders a page writes by their paths (``../pkg/engines/mapping/``), from the first real folder on."""
+    return {re.sub(r"^(?:\.{1,2}/)+", "", written).rstrip("/") for written in _FOLDER.findall(text)}
+
+
 def _named_by(code: str, doc: str, repo: str, addresses: Counter) -> bool:
     """Whether the file's text *code* names the page *doc* by its path in its repo (a tool's
     ``DOCS_URL``): a page of the file's own repo, the one page at that path, or one written
@@ -467,20 +491,24 @@ def rank(changes: Sequence[tuple], workspace: Path = WORKSPACE, cap: int = CAP) 
         return []
     pages = docs(workspace)
     addresses = Counter(doc.partition("/")[2] for doc in pages)
-    scores, shown = Counter(), {}
+    scores, shown, sizes = Counter(), {}, {}
     # The folders that hold each file, below its repo's own: a section of its repo's page may be headed by one.
     held = [{_stem(part) for part in Path(rel).parts[1:-1]} - {_stem(repo)} for repo, rel, *_ in changes]
+    # The folder each file is in, as any page of its repo may write it: by two of its last folders or more.
+    homes = [{"/".join(parts[at:]) for at in range(len(parts) - 1)} for parts in (rel.split("/")[:-1] for _, rel, *_ in changes)]
     # What each repo is built on, as its pyproject declares: a page shares a name with code above or beside it by chance.
     below = check_layers.ecosystem_closure(workspace, [repo.name for repo in _repos(workspace)])
     for doc, (names, text) in pages.items():
-        sections, home = _sections(text), doc.split("/")[0]
-        for (repo, rel, hit, owners, *more), folders in zip(changes, held):
+        sections, written, home = _sections(text), _folders(text), doc.split("/")[0]
+        for (repo, rel, hit, owners, *more), folders, inside in zip(changes, held, homes):
             named = _names_file(text, rel, doc, workspace)
             titled = (home == repo or repo in below.get(home, ())) and _named_for(doc, rel)
             linked = bool(more) and _named_by(more[0], doc, repo, addresses)
             used = Counter()
-            if sections and doc.startswith(repo + "/"):
+            if home == repo:
                 used.update({sections[stem]: 2 for stem in folders.intersection(sections)})
+                if inside.intersection(written) and _is_part((workspace / rel).parent, sizes):
+                    used[Path(rel).parent.name + "/"] += 2
             for owner, member in hit:
                 if not member:
                     if names[owner] and (named or titled or linked or not _common(owner)):

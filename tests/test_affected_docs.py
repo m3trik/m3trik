@@ -181,6 +181,17 @@ class TestWhatAChangeNames(_Workspace):
         self.assertEqual(self.docs("alpha/pkg/scene_exporter/options.py"), ["beta/docs/formats/scene_exporter_presets.md"])
         self.assertEqual(self.docs("alpha/pkg/mat/_duplicates.py"), [], "a file's name is no tool: only a folder's leads a page's")
 
+    def test_a_section_headed_by_the_files_folder_is_named(self):
+        # A feature list by subpackage (`## anim_utils`) restates each one's behavior and names none of its code.
+        self.write("alpha/pkg/anim_utils/keys.py", "STEP = 1\n")
+        self.write("alpha/docs/features.md", "# Features\n\n## anim_utils\n\nKeys are stepped.\n\n## Usage\n\nRun it.\n")
+        self.write("beta/docs/features.md", "# Features\n\n## anim_utils\n\nBeta's own package of that name.\n")
+        self.commit("alpha")
+        self.commit("beta")
+        self.edit("alpha/pkg/anim_utils/keys.py", "STEP = 1", "STEP = 2")
+        found = ad.describe(["alpha/pkg/anim_utils/keys.py"], workspace=self.workspace)
+        self.assertEqual([(item.doc, item.names) for item in found], [("alpha/docs/features.md", ("anim_utils",))])
+
     def test_a_page_with_a_common_name_is_not_named_for_a_folder(self):
         self.write("alpha/features/tool/part.py", "X = 1\n")
         self.write("alpha/docs/features.md", "# Features\n\nA list.\n")

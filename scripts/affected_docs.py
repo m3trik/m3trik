@@ -28,7 +28,8 @@ definition (one word in one case, ``docs`` or ``CAP``, only beside its file's na
 page may hold it); a changed member and its class; a class whose member changed, twice
 or more; the file itself; or three of the names the file defines (a new definition is in
 no doc yet, and the docs that describe its file are where it belongs). So is a page
-the file itself names (a tool's ``DOCS_URL``), and one named for the file or for a
+the file itself names (a tool's ``DOCS_URL``), a page of its repo with a section headed
+by a folder that holds it (``## anim_utils``), and one named for the file or for a
 folder that holds it, as a tool's page is for its module: it restates the tool and
 names none of its code (a longer name its folder's leads too: a tool's formats page).
 Ranked by how much they name, then by how near the code they sit, capped at
@@ -357,6 +358,20 @@ def _named_for(doc: str, rel: str) -> bool:
     return any(len(folder) >= LEAD and folder not in COMMON and page.startswith(folder) for folder in folders)
 
 
+#: A heading that is one name or path and nothing else: a section named for the code it describes.
+_HEADING = re.compile(r"^#{2,6}[ \t]+`?([\w./-]+?)/?`?[ \t]*$", re.M)
+
+
+def _sections(text: str) -> Dict[str, str]:
+    """A page's sections that are headed by one name, each by its stem (``## anim_utils``)."""
+    found = {}
+    for heading in _HEADING.findall(text):
+        stem = _stem(heading.rsplit("/", 1)[-1])
+        if len(stem) >= 5 and stem not in COMMON:
+            found.setdefault(stem, heading)
+    return found
+
+
 def _named_by(code: str, doc: str, repo: str, addresses: Counter) -> bool:
     """Whether the file's text *code* names the page *doc* by its path in its repo (a tool's
     ``DOCS_URL``): a page of the file's own repo, the one page at that path, or one written
@@ -450,11 +465,16 @@ def rank(changes: Sequence[tuple], workspace: Path = WORKSPACE, cap: int = CAP) 
     pages = docs(workspace)
     addresses = Counter(doc.partition("/")[2] for doc in pages)
     scores, shown = Counter(), {}
+    # The folders that hold each file, below its repo's own: a section of its repo's page may be headed by one.
+    held = [{_stem(part) for part in Path(rel).parts[1:-1]} - {_stem(repo)} for repo, rel, *_ in changes]
     for doc, (names, text) in pages.items():
-        for repo, rel, hit, owners, *more in changes:
+        sections = _sections(text)
+        for (repo, rel, hit, owners, *more), folders in zip(changes, held):
             named, titled = _names_file(text, rel, doc, workspace), _named_for(doc, rel)
             linked = bool(more) and _named_by(more[0], doc, repo, addresses)
             used = Counter()
+            if sections and doc.startswith(repo + "/"):
+                used.update({sections[stem]: 2 for stem in folders.intersection(sections)})
             for owner, member in hit:
                 if not member:
                     if names[owner] and (named or titled or linked or not _common(owner)):

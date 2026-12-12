@@ -278,7 +278,7 @@ An embed is `<!-- embed:<path>#<anchor> -->` ... `<!-- /embed -->`, the path rel
 
 Each runs from the workspace root; the Stop hook runs the docs gates for the files a turn changed (`affected_gates.py`).
 
-No check sees a page whose words still parse and whose code has moved on: a restated value, a behavior, a list kept by hand. So a code change is pointed at its pages while it is fresh: the gates' run names the docs that describe what the change touched ([`affected_docs.py`](../../scripts/affected_docs.py): the docs that name a changed definition or its file, and the page named for the tool), for the turn to read against the change. A release asks it once more, of everything the release changed: `affected_docs.py --repo <pkg> --since origin/main --unedited` names the pages that describe it and were left as they were.
+No check sees a page whose words still parse and whose code has moved on: a restated value, a behavior, a list kept by hand. So a code change is pointed at its pages while it is fresh: the gates' run names the docs that describe what the change touched ([`affected_docs.py`](../../scripts/affected_docs.py): the docs that name a changed definition or its file, the page the file names, and the page named for the tool), for the turn to read against the change. A release asks it once more, of everything the release changed: `affected_docs.py --repo <pkg> --since origin/main --unedited` names the pages that describe it and were left as they were.
 
 | Check | What fails |
 |:--|:--|

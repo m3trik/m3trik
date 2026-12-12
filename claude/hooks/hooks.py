@@ -267,8 +267,8 @@ REPORT_NOTE = (
     "turn, never in the report. The report never asks the user to test (do the testing the change needs, in a run "
     "or an instance of your own) and lists no commit, merge, push or release they did not ask for. Check the change "
     "before the report: after the last change, run `python m3trik/scripts/affected_gates.py <files> --run` and "
-    "`python m3trik/scripts/affected_tests.py <files> --run` and read the diff for bugs; the Stop hook then asks for "
-    "no second pass, and the report is the last message."
+    "`python m3trik/scripts/affected_tests.py <files> --run`, read the diff for bugs, and read the docs the gates' "
+    "run names against the change; the Stop hook then asks for no second pass, and the report is the last message."
 )
 #: What a turn is asked when a ``Needs you`` line of its report is none it may hold: a
 #: question parked, or a test handed to the user. ``{count}``, ``{s}``, ``{z}``.

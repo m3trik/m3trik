@@ -158,6 +158,16 @@ class TestWhatAChangeNames(_Workspace):
         self.assertEqual(self.docs("alpha/pkg/slots/hdr_manager.py"), ["beta/docs/tools/hdr_manager.md"])
         self.assertEqual(self.docs("alpha/Features/RenderEffects/Runtime/Glow.cs"), ["alpha/docs/render_effects.md"])
 
+    def test_a_page_the_code_names_is_found(self):
+        # A tool's Slots class carries its page's address (DOCS_URL): a declared link, the strongest there is.
+        self.write("alpha/pkg/slots/panel.py", "BASE = 'https://example.org/'\n\n\nclass PanelSlots:\n    DOCS_URL = BASE + 'docs/tools/guide_to_panels.md'\n    WIDTH = 4\n")
+        self.write("alpha/docs/tools/guide_to_panels.md", "# Panels\n\nA panel is 4 wide.\n")
+        self.write("beta/docs/tools/guide_to_panels.md", "# Panels\n\nAnother repo's page at the same address.\n")
+        self.commit("alpha")
+        self.commit("beta")
+        self.edit("alpha/pkg/slots/panel.py", "WIDTH = 4", "WIDTH = 8")
+        self.assertEqual(self.docs("alpha/pkg/slots/panel.py"), ["alpha/docs/tools/guide_to_panels.md"])
+
     def test_a_page_with_a_common_name_is_not_named_for_a_folder(self):
         self.write("alpha/features/tool/part.py", "X = 1\n")
         self.write("alpha/docs/features.md", "# Features\n\nA list.\n")
@@ -275,6 +285,41 @@ class TestTheLine(_Workspace):
             code = ad.main(["alpha/pkg/tool.py"], workspace=self.workspace)
         self.assertEqual(code, 0)
         self.assertIn("alpha/docs/bake.md (BAKE_LIMIT)", out.getvalue())
+
+
+@unittest.skipUnless((ad.WORKSPACE / "uitk" / ".git").exists(), "needs the workspace's repos")
+class TestTheRealWorkspace(unittest.TestCase):
+    """Pages the docs sweep of 2026-12-11 corrected, each asked from the code that holds its fact."""
+
+    #: (the page, the code file, the definition a change would touch: none where the file alone is known)
+    CASES = (
+        ("uitk/docs/reference/bridge.md", "uitk/uitk/bridge/spec.py", ("KindHandler", "")),
+        ("uitk/docs/COOKBOOK.md", "uitk/uitk/widgets/optionBox/options/browse.py", ("BrowseOption", "")),
+        (
+            "unitytk/com.m3trik.unitytk/Documentation~/render_effects.md",
+            "unitytk/com.m3trik.unitytk/Features/RenderEffects/Runtime/Highlight.cs",
+            ("Highlight", ""),
+        ),
+        ("mayatk/docs/reference/data_nodes.md", "mayatk/mayatk/audio_utils/migrate.py", ("Migrate", "migrate_legacy_triggers")),
+        ("tentacle/docs/tools/hdr_manager.md", "tentacle/tentacle/slots/tools/hdr_manager.py", ("HdrManagerSlots", "HELP_SPEC")),
+        (
+            "extapps/docs/tools/metashape_workflow.md",
+            "extapps/extapps/photogrammetry/metashape_workflow/_metashape_runner.py",
+            None,
+        ),
+        ("m3trik/AGENTS.md", "m3trik/push.ps1", None),
+    )
+
+    def test_a_change_to_the_code_behind_a_corrected_fact_names_its_page(self):
+        for page, code, touched in self.CASES:
+            path = ad.WORKSPACE / code
+            if not path.is_file() or not (ad.WORKSPACE / page).is_file():
+                continue  # moved since: the made-up workspace above holds the rule
+            with self.subTest(page=page):
+                text = path.read_text(encoding="utf-8", errors="replace")
+                owners = {item.owner for item in ad.definitions(text, path.suffix.lower()) if not item.member}
+                change = (code.split("/")[0], code, {touched} if touched else set(), owners, text)
+                self.assertIn(page, [item.doc for item in ad.rank([change], ad.WORKSPACE)])
 
 
 if __name__ == "__main__":

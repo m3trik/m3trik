@@ -26,8 +26,9 @@ definition (one word in one case, ``docs`` or ``CAP``, only beside its file's na
 page may hold it); a changed member and its class; a class whose member changed, twice
 or more; the file itself; or three of the names the file defines (a new definition is in
 no doc yet, and the docs that describe its file are where it belongs). So is a page
-named for the file or for a folder that holds it, as a tool's page is for its module:
-it restates the tool and names none of its code. Ranked by how much they name, then by
+the file itself names (a tool's ``DOCS_URL``), and one named for the file or for a
+folder that holds it, as a tool's page is for its module: it restates the tool and
+names none of its code. Ranked by how much they name, then by
 how near the code they sit, capped at :data:`CAP`. Docs, tests, records (changelogs), archives,
 pack copies and generated files are never listed.
 """
@@ -279,17 +280,22 @@ def docs(workspace: Path = WORKSPACE) -> Dict[str, Tuple[Counter, str]]:
     return found
 
 
-def _names_file(text: str, rel: str, doc: str) -> bool:
-    """Whether the page *doc* (its *text*) names the file *rel*: by its folder and name, or
+def _names_file(text: str, rel: str, doc: str) -> int:
+    """How often the page *doc* (its *text*) names the file *rel*: by its folder and name, or
     by its name alone where that says enough: in the file's own repo, or beside that
     repo's name (another repo's page that names ``pyproject.toml`` means its own)."""
     path = Path(rel)
     parent, base, repo = path.parent.name, path.name, path.parts[0]
-    if parent and (f"{parent}/{base}" in text or (path.suffix == ".py" and f"{parent}.{path.stem}" in text)):
-        return True
-    if base.lower() in GENERIC or re.search(rf"(?<![\w-]){re.escape(base)}(?!\w)", text) is None:
-        return False
-    return doc.split("/")[0] == repo or re.search(rf"(?<!\w){re.escape(repo)}(?!\w)", text) is not None
+    if parent:
+        full = text.count(f"{parent}/{base}") + (text.count(f"{parent}.{path.stem}") if path.suffix == ".py" else 0)
+        if full:
+            return full
+    if base.lower() in GENERIC:
+        return 0
+    alone = len(re.findall(rf"(?<![\w-]){re.escape(base)}(?!\w)", text))
+    if alone and (doc.split("/")[0] == repo or re.search(rf"(?<!\w){re.escape(repo)}(?!\w)", text) is not None):
+        return alone
+    return 0
 
 
 def _common(name: str) -> bool:
@@ -322,6 +328,19 @@ def _named_for(doc: str, rel: str) -> bool:
     path = Path(rel)
     folders = path.parts[1:-1] if doc.split("/")[0] == path.parts[0] else path.parts[-2:-1]
     return page in {_stem(path.stem), *(_stem(part) for part in folders)}
+
+
+def _named_by(code: str, doc: str, repo: str, addresses: Counter) -> bool:
+    """Whether the file's text *code* names the page *doc* by its path in its repo (a tool's
+    ``DOCS_URL``): a page of the file's own repo, the one page at that path, or one written
+    with its repo (``<repo>/docs/x.md``, a GitHub address). A page at its repo's root
+    (``README.md``) and a docs index (every repo has one) are named by any file."""
+    home, _, inner = doc.partition("/")
+    if "/" not in inner or inner.lower().endswith("/readme.md") or inner not in code:
+        return False
+    if home == repo or addresses[inner] == 1:
+        return True
+    return re.search(rf"(?<!\w){re.escape(home)}/(?:blob/[\w.-]+/)?{re.escape(inner)}", code) is not None
 
 
 def _shared(doc: str, rel: str) -> int:
@@ -385,32 +404,36 @@ def _describe(files: Sequence[str], workspace: Path, since: Optional[str], cap: 
         suffix = Path(inner).suffix.lower()
         before, after = definitions(old, suffix), definitions(new, suffix)
         hit = touched(before, old_lines) | touched(after, new_lines)
-        changes.append((repo, rel, hit, {item.owner for item in before + after if not item.member}))
+        changes.append((repo, rel, hit, {item.owner for item in before + after if not item.member}, new))
     return rank(changes, workspace, cap)
 
 
 def rank(changes: Sequence[tuple], workspace: Path = WORKSPACE, cap: int = CAP) -> List[Described]:
     """The docs that describe *changes*, each ``(repo, the file's path, the (owner, member)
-    pairs its change touched, every top-level name the file defines)``."""
+    pairs its change touched, every top-level name the file defines)``, then the file's
+    text where it is known (a page it names describes it)."""
     if not changes:
         return []
+    pages = docs(workspace)
+    addresses = Counter(doc.partition("/")[2] for doc in pages)
     scores, shown = Counter(), {}
-    for doc, (names, text) in docs(workspace).items():
-        for repo, rel, hit, owners in changes:
+    for doc, (names, text) in pages.items():
+        for repo, rel, hit, owners, *more in changes:
             named, titled = _names_file(text, rel, doc), _named_for(doc, rel)
+            linked = bool(more) and _named_by(more[0], doc, repo, addresses)
             used = Counter()
             for owner, member in hit:
                 if not member:
-                    if names[owner] and (named or titled or not _common(owner)):
+                    if names[owner] and (named or titled or linked or not _common(owner)):
                         used[owner] += 3 * min(names[owner], 10)
                 elif names[owner] and len(member) > 2 and names[member]:
                     used[f"{owner}.{member}"] += 3 * min(names[member], 10)
                 elif names[owner] > 1:
                     used[owner] += min(names[owner], 5)
             defined = sum(1 for owner in owners if names[owner] and not _common(owner))
-            if not (used or named or titled or defined >= 3):
+            if not (used or named or titled or linked or defined >= 3):
                 continue
-            scores[doc] += sum(used.values()) + defined + 2 * named + 4 * titled + _shared(doc, rel)
+            scores[doc] += sum(used.values()) + defined + 2 * min(named, 4) + 4 * titled + 5 * linked + _shared(doc, rel)
             shown.setdefault(doc, Counter()).update(used)
     ranked = sorted(scores, key=lambda doc: (-scores[doc], doc))[: max(0, cap)]
     return [Described(doc, tuple(name for name, _ in sorted(shown[doc].items(), key=lambda item: (-item[1], item[0]))), scores[doc]) for doc in ranked]

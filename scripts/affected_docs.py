@@ -30,8 +30,8 @@ the file itself names (a tool's ``DOCS_URL``), and one named for the file or for
 folder that holds it, as a tool's page is for its module: it restates the tool and
 names none of its code (a longer name its folder's leads too: a tool's formats page).
 Ranked by how much they name, then by how near the code they sit, capped at
-:data:`CAP`. Docs, tests, records (changelogs), archives, pack copies and generated
-files are never listed.
+:data:`CAP`. Docs, records (changelogs), archives, pack copies and generated files are never
+listed, and a test's change lists none (a test runner's does: its README restates it).
 """
 import argparse
 import ast
@@ -240,11 +240,10 @@ def _relative(raw: str, workspace: Path) -> Optional[str]:
 
 
 def _is_code(rel: str) -> bool:
-    """Whether *rel* is a file whose change a doc can describe: no doc, no test."""
-    path = Path(rel)
-    parts = {part.lower() for part in path.parts[:-1]}
-    name = path.name.lower()
-    return not (path.suffix.lower() == ".md" or "tests" in parts or name.startswith("test_") or name == "conftest.py")
+    """Whether *rel* is a file whose change a doc can describe: no doc, and no test (by
+    its name: a tests folder's other files are its runner and helpers, which docs restate)."""
+    name = Path(rel).name.lower()
+    return not (name.endswith(".md") or name.startswith("test_") or name.endswith("tests.cs"))
 
 
 def docs(workspace: Path = WORKSPACE) -> Dict[str, Tuple[Counter, str]]:
@@ -283,20 +282,32 @@ def docs(workspace: Path = WORKSPACE) -> Dict[str, Tuple[Counter, str]]:
     return found
 
 
-def _names_file(text: str, rel: str, doc: str) -> int:
+def _names_file(text: str, rel: str, doc: str, workspace: Optional[Path] = None) -> int:
     """How often the page *doc* (its *text*) names the file *rel*: by its folder and name, or
     by its name alone where that says enough: in the file's own repo, or beside that
-    repo's name (another repo's page that names ``pyproject.toml`` means its own)."""
+    repo's name (another repo's page that names ``pyproject.toml`` means its own).
+
+    A path is read with the folders the page wrote before it: one that leads elsewhere
+    (``uitk/tests/conftest.py``) is another file, and one every package has
+    (``tests/run_tests.py``), written by a page whose own repo has it, is that repo's."""
     path = Path(rel)
     parent, base, repo = path.parent.name, path.name, path.parts[0]
+    home, inner = doc.split("/")[0], rel.partition("/")[2]
     if parent:
-        full = text.count(f"{parent}/{base}") + (text.count(f"{parent}.{path.stem}") if path.suffix == ".py" else 0)
+        full = text.count(f"{parent}.{path.stem}") if path.suffix == ".py" else 0
+        tail = f"{parent}/{base}"
+        for found in re.finditer(rf"(?<![\w.~/-])(?:[\w.~-]+/)*{re.escape(tail)}(?!\w)", text) if tail in text else ():
+            written = re.sub(r"(?:blob|tree)/[\w.-]+/", "", re.sub(r"^(?:\.{1,2}/)+", "", found.group(0)))
+            if written == rel or written.endswith("/" + rel):
+                full += 1
+            elif rel.endswith("/" + written):  # no repo written: the page's own, where it has the file
+                full += int(home == repo or workspace is None or not (workspace / home / inner).is_file())
         if full:
             return full
     if base.lower() in GENERIC or base not in text:  # the plain search first: this runs per page and file
         return 0
-    alone = len(re.findall(rf"(?<![\w-]){re.escape(base)}(?!\w)", text))
-    if alone and (doc.split("/")[0] == repo or re.search(rf"(?<!\w){re.escape(repo)}(?!\w)", text) is not None):
+    alone = len(re.findall(rf"(?<![\w/-]){re.escape(base)}(?!\w)", text))  # after a folder it is a path, read above
+    if alone and (home == repo or re.search(rf"(?<!\w){re.escape(repo)}(?!\w)", text) is not None):
         return alone
     return 0
 
@@ -435,7 +446,7 @@ def rank(changes: Sequence[tuple], workspace: Path = WORKSPACE, cap: int = CAP) 
     scores, shown = Counter(), {}
     for doc, (names, text) in pages.items():
         for repo, rel, hit, owners, *more in changes:
-            named, titled = _names_file(text, rel, doc), _named_for(doc, rel)
+            named, titled = _names_file(text, rel, doc, workspace), _named_for(doc, rel)
             linked = bool(more) and _named_by(more[0], doc, repo, addresses)
             used = Counter()
             for owner, member in hit:

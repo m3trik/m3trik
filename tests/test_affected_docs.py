@@ -210,10 +210,35 @@ class TestWhatIsLeftOut(_Workspace):
 
     def test_a_change_to_a_doc_or_a_test_lists_nothing(self):
         self.write("alpha/tests/test_tool.py", "def test_bake():\n    pass\n")
+        self.write("alpha/Features/RenderEffects/Tests/Editor/GlowTests.cs", "public class GlowTests\n{\n    public float Min = 4f;\n}\n")
+        self.write("alpha/docs/render_effects.md", "# Render effects\n\nThe glow's minimum is 4 px.\n")
         self.commit("alpha")
         self.edit("alpha/docs/bake.md", "writes", "saves")
         self.edit("alpha/tests/test_tool.py", "pass", "return")
-        self.assertEqual(self.docs("alpha/docs/bake.md", "alpha/tests/test_tool.py"), [])
+        self.edit("alpha/Features/RenderEffects/Tests/Editor/GlowTests.cs", "4f", "8f")
+        changed = ("alpha/docs/bake.md", "alpha/tests/test_tool.py", "alpha/Features/RenderEffects/Tests/Editor/GlowTests.cs")
+        self.assertEqual(self.docs(*changed), [])
+
+    def test_a_test_folders_runner_is_code(self):
+        # A runner's flags are restated in its README, and the badge standard says to be read before one is touched.
+        self.write("alpha/tests/run_tests.py", "REUSE = False\n\n\ndef main():\n    return 0\n")
+        self.write("alpha/tests/README.md", "# Tests\n\n`python tests/run_tests.py --reuse` keeps the instance.\n")
+        self.commit("alpha")
+        self.edit("alpha/tests/run_tests.py", "REUSE = False", "REUSE = True")
+        self.assertEqual(self.docs("alpha/tests/run_tests.py"), ["alpha/tests/README.md"])
+
+    def test_a_path_another_repo_has_too_means_its_own(self):
+        # Every package has a `tests/run_tests.py`: a page of another repo that has one means that one.
+        for repo in ("alpha", "beta"):
+            self.write(f"{repo}/tests/run_tests.py", "REUSE = False\n")
+        self.write("alpha/tests/README.md", "# Tests\n\n`python tests/run_tests.py --reuse` keeps the instance.\n")
+        self.write("beta/docs/testing.md", "# Testing\n\nRun `python tests/run_tests.py`, or see [it](../tests/run_tests.py).\n")
+        self.write("gamma/docs/badge.md", "# Badges\n\nEach package's `tests/run_tests.py` writes its badge.\n")
+        self.write("gamma/docs/beta_notes.md", "# Notes\n\nBeta's is `beta/tests/run_tests.py`.\n")
+        for repo in ("alpha", "beta", "gamma"):
+            self.commit(repo)
+        self.edit("alpha/tests/run_tests.py", "REUSE = False", "REUSE = True")
+        self.assertEqual(self.docs("alpha/tests/run_tests.py"), ["alpha/tests/README.md", "gamma/docs/badge.md"])
 
     def test_a_common_word_names_code_only_beside_its_file(self):
         # A script's `docs()` and `line()`: every page holds `docs/guide.md` and some word like `line`.

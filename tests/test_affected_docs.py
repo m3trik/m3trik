@@ -1,0 +1,238 @@
+#!/usr/bin/python
+# coding=utf-8
+"""Tests for scripts/affected_docs.py: which docs describe the code a change touched.
+
+Held on a made-up workspace of two git repos. Each case is a way a page went wrong
+unseen in the docs sweep of 2026-12-11: the code a page restated had changed, and
+nothing pointed at the page.
+"""
+import io
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import affected_docs as ad  # noqa: E402
+
+TOOL = """
+    BAKE_LIMIT = 4
+
+
+    def bake_scene(scene):
+        return scene
+
+
+    def read_scene(scene):
+        return [scene]
+
+
+    class Rig:
+        speed = 1
+
+        def run(self):
+            return 1
+
+        def stop(self):
+            return 0
+"""
+
+
+class _Workspace(unittest.TestCase):
+    """Two repos: ``alpha`` (a package and its docs) and ``beta`` (docs that name alpha's code)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self._tmp.name)
+        self.write("alpha/pkg/tool.py", TOOL)
+        self.write("alpha/docs/bake.md", "# Bake\n\n`bake_scene` writes the scene. `BAKE_LIMIT` is 4.\n")
+        self.write("alpha/docs/other.md", "# Other\n\n`read_scene` reads the scene.\n")
+        self.write("alpha/docs/rig.md", "# Rig\n\nA `Rig` moves: `Rig.run()` starts it.\n")
+        self.write("alpha/docs/generic.md", "# Generic\n\nCall `run` on anything.\n")
+        self.write("beta/docs/contract.md", "# Contract\n\nReads what alpha's `bake_scene` wrote.\n")
+        self.commit("alpha")
+        self.commit("beta")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write(self, rel: str, text: str) -> Path:
+        path = self.workspace / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(text).lstrip("\n"), encoding="utf-8")
+        return path
+
+    def git(self, repo: str, *args: str) -> None:
+        command = ["git", "-C", str(self.workspace / repo), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false"]
+        subprocess.run([*command, *args], check=True, capture_output=True)
+
+    def commit(self, repo: str) -> None:
+        if not (self.workspace / repo / ".git").exists():
+            self.git(repo, "init", "-q")
+        self.git(repo, "add", "-A")
+        self.git(repo, "commit", "-q", "-m", "work")
+
+    def edit(self, rel: str, old: str, new: str) -> None:
+        path = self.workspace / rel
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    def docs(self, *files: str, **more) -> list:
+        return [found.doc for found in ad.describe(files, workspace=self.workspace, **more)]
+
+
+class TestWhatAChangeNames(_Workspace):
+    def test_a_changed_function_points_at_the_docs_that_name_it(self):
+        self.edit("alpha/pkg/tool.py", "def bake_scene(scene):\n    return scene", "def bake_scene(scene):\n    return None")
+        found = ad.describe(["alpha/pkg/tool.py"], workspace=self.workspace)
+        self.assertEqual([item.doc for item in found], ["alpha/docs/bake.md", "beta/docs/contract.md"])
+        self.assertEqual(found[0].names, ("bake_scene",))
+
+    def test_a_changed_constant_points_at_the_doc_that_restates_it(self):
+        # "8 px", "8 days": a value a page restated, changed in the code alone.
+        self.edit("alpha/pkg/tool.py", "BAKE_LIMIT = 4", "BAKE_LIMIT = 8")
+        self.assertEqual(self.docs("alpha/pkg/tool.py"), ["alpha/docs/bake.md"])
+
+    def test_a_changed_method_needs_its_class_named(self):
+        self.edit("alpha/pkg/tool.py", "return 1", "return 2")
+        found = ad.describe(["alpha/pkg/tool.py"], workspace=self.workspace)
+        self.assertEqual([item.doc for item in found], ["alpha/docs/rig.md"], "`run` alone names any run")
+        self.assertEqual(found[0].names, ("Rig.run",))
+
+    def test_a_removed_definition_points_at_the_doc_that_still_names_it(self):
+        self.edit("alpha/pkg/tool.py", "def read_scene(scene):\n    return [scene]\n", "")
+        self.assertEqual(self.docs("alpha/pkg/tool.py"), ["alpha/docs/other.md"])
+
+    def test_an_added_definition_points_at_the_docs_that_describe_its_file(self):
+        # A list a page kept by hand (the bridge's kinds: 9 of 12): the new name is in no doc.
+        self.write("alpha/docs/list.md", "# List\n\nThe kinds in `pkg/tool.py`: one.\n")
+        self.commit("alpha")
+        self.edit("alpha/pkg/tool.py", "class Rig:", "class Extra:\n    pass\n\n\nclass Rig:")
+        found = ad.describe(["alpha/pkg/tool.py"], workspace=self.workspace)
+        self.assertEqual([(item.doc, item.names) for item in found], [("alpha/docs/list.md", ())])
+
+    def test_a_committed_change_is_read_from_the_files_last_commit(self):
+        self.edit("alpha/pkg/tool.py", "BAKE_LIMIT = 4", "BAKE_LIMIT = 8")
+        self.commit("alpha")
+        self.assertEqual(self.docs("alpha/pkg/tool.py"), ["alpha/docs/bake.md"])
+
+    def test_since_reads_the_change_from_a_commit(self):
+        self.edit("alpha/pkg/tool.py", "BAKE_LIMIT = 4", "BAKE_LIMIT = 8")
+        self.commit("alpha")
+        self.edit("alpha/pkg/tool.py", "return 1", "return 2")
+        self.commit("alpha")
+        self.assertEqual(sorted(self.docs("alpha/pkg/tool.py", since="HEAD~2")), ["alpha/docs/bake.md", "alpha/docs/rig.md"])
+
+    def test_a_csharp_member_is_found_by_the_declarations_above_it(self):
+        self.write("alpha/Runtime/Highlight.cs", "public class Highlight\n{\n    public float MinGlow = 4f;\n\n    public void Pulse()\n    {\n        var x = 1;\n    }\n}\n")
+        self.write("alpha/docs/effects.md", "# Effects\n\nA `Highlight` glows; `Pulse` beats.\n")
+        self.commit("alpha")
+        self.edit("alpha/Runtime/Highlight.cs", "var x = 1;", "var x = 2;")
+        found = ad.describe(["alpha/Runtime/Highlight.cs"], workspace=self.workspace)
+        self.assertEqual([(item.doc, item.names) for item in found], [("alpha/docs/effects.md", ("Highlight.Pulse",))])
+
+    def test_a_file_of_no_known_language_is_found_by_its_name(self):
+        self.write("alpha/release.ps1", "function Push-It {\n  1\n}\n")
+        self.write("alpha/docs/release.md", "# Release\n\nRun `release.ps1 -Strict` (never `prerelease.ps1`).\n")
+        self.commit("alpha")
+        self.edit("alpha/release.ps1", "  1", "  2")
+        self.assertEqual(self.docs("alpha/release.ps1"), ["alpha/docs/release.md"])
+
+
+    def test_a_page_named_for_the_tool_is_found_without_naming_its_code(self):
+        # A tool's page restates its panel and never names the Slots class: 4 of the replay's 7 misses.
+        self.write("alpha/pkg/slots/hdr_manager.py", "class HdrManagerSlots:\n    HELP = 1\n")
+        self.write("beta/docs/tools/hdr_manager.md", "# HDR Manager\n\nThe viewport button is Maya only.\n")
+        self.write("alpha/Features/RenderEffects/Runtime/Glow.cs", "public class Glow\n{\n    public float Min = 4f;\n}\n")
+        self.write("alpha/docs/render_effects.md", "# Render effects\n\nThe glow's minimum is 4 px.\n")
+        self.commit("alpha")
+        self.commit("beta")
+        self.edit("alpha/pkg/slots/hdr_manager.py", "HELP = 1", "HELP = 2")
+        self.edit("alpha/Features/RenderEffects/Runtime/Glow.cs", "4f", "8f")
+        self.assertEqual(self.docs("alpha/pkg/slots/hdr_manager.py"), ["beta/docs/tools/hdr_manager.md"])
+        self.assertEqual(self.docs("alpha/Features/RenderEffects/Runtime/Glow.cs"), ["alpha/docs/render_effects.md"])
+
+    def test_a_page_with_a_common_name_is_not_named_for_a_folder(self):
+        self.write("alpha/features/tool/part.py", "X = 1\n")
+        self.write("alpha/docs/features.md", "# Features\n\nA list.\n")
+        self.commit("alpha")
+        self.edit("alpha/features/tool/part.py", "X = 1", "X = 2")
+        self.assertEqual(self.docs("alpha/features/tool/part.py"), [])
+
+    def test_among_equals_the_nearest_doc_comes_first(self):
+        self.write("alpha/scripts/check.py", "X = 1\n")
+        self.write("alpha/docs/a.md", "Run `check.py`.\n")
+        self.write("alpha/scripts/AGENTS.md", "Run `check.py`.\n")
+        self.write("beta/docs/a.md", "Run `check.py`.\n")
+        self.commit("alpha")
+        self.commit("beta")
+        self.edit("alpha/scripts/check.py", "X = 1", "X = 2")
+        self.assertEqual(self.docs("alpha/scripts/check.py"), ["alpha/scripts/AGENTS.md", "alpha/docs/a.md", "beta/docs/a.md"])
+
+
+class TestWhatIsLeftOut(_Workspace):
+    def test_records_archives_and_pack_copies_are_not_listed(self):
+        for rel in ("alpha/CHANGELOG.md", "alpha/docs/archive/old.md", "alpha/.agents/packs/python.md"):
+            self.write(rel, "`bake_scene` was here.\n")
+        self.commit("alpha")
+        self.edit("alpha/pkg/tool.py", "def bake_scene(scene):\n    return scene", "def bake_scene(scene):\n    return None")
+        self.assertEqual(self.docs("alpha/pkg/tool.py"), ["alpha/docs/bake.md", "beta/docs/contract.md"])
+
+    def test_a_change_to_a_doc_or_a_test_lists_nothing(self):
+        self.write("alpha/tests/test_tool.py", "def test_bake():\n    pass\n")
+        self.commit("alpha")
+        self.edit("alpha/docs/bake.md", "writes", "saves")
+        self.edit("alpha/tests/test_tool.py", "pass", "return")
+        self.assertEqual(self.docs("alpha/docs/bake.md", "alpha/tests/test_tool.py"), [])
+
+    def test_a_common_word_names_code_only_beside_its_file(self):
+        # A script's `docs()` and `line()`: every page holds `docs/guide.md` and some word like `line`.
+        self.write("alpha/pkg/words.py", "CAP = 5\n\n\ndef docs():\n    return 1\n\n\ndef line():\n    return 1\n")
+        self.write("alpha/docs/paths.md", "See `docs/guide.md` and `pkg/docs/`, then each `line` up to `CAP`.\n")
+        self.write("alpha/docs/words.md", "`words.py`: `docs` lists them, `line` prints one.\n")
+        self.commit("alpha")
+        self.edit("alpha/pkg/words.py", "def docs():\n    return 1", "def docs():\n    return 2")
+        self.edit("alpha/pkg/words.py", "CAP = 5", "CAP = 6")
+        found = ad.describe(["alpha/pkg/words.py"], workspace=self.workspace)
+        self.assertEqual([(item.doc, item.names) for item in found], [("alpha/docs/words.md", ("docs",))])
+
+    def test_the_list_is_ranked_and_capped(self):
+        for index in range(7):
+            self.write(f"alpha/docs/n{index}.md", "`bake_scene` " * (index + 1) + "\n")
+        self.commit("alpha")
+        self.edit("alpha/pkg/tool.py", "def bake_scene(scene):\n    return scene", "def bake_scene(scene):\n    return None")
+        found = ad.describe(["alpha/pkg/tool.py"], workspace=self.workspace, cap=3)
+        self.assertEqual([item.doc for item in found], ["alpha/docs/n6.md", "alpha/docs/n5.md", "alpha/docs/n4.md"])
+
+    def test_a_file_git_does_not_know_lists_nothing_and_does_not_fail(self):
+        self.write("loose/tool.py", "def bake_scene():\n    pass\n")
+        self.assertEqual(self.docs("loose/tool.py", "alpha/pkg/missing.py"), [])
+
+
+class TestTheLine(_Workspace):
+    def test_one_line_names_each_doc_and_what_it_uses(self):
+        self.edit("alpha/pkg/tool.py", "BAKE_LIMIT = 4", "BAKE_LIMIT = 8")
+        text = ad.line(ad.describe(["alpha/pkg/tool.py"], workspace=self.workspace))
+        self.assertEqual(text.count("\n"), 0)
+        self.assertIn("alpha/docs/bake.md (BAKE_LIMIT)", text)
+
+    def test_nothing_found_is_no_line(self):
+        self.assertEqual(ad.line([]), "")
+
+    def test_the_command_prints_the_line(self):
+        self.edit("alpha/pkg/tool.py", "BAKE_LIMIT = 4", "BAKE_LIMIT = 8")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = ad.main(["alpha/pkg/tool.py"], workspace=self.workspace)
+        self.assertEqual(code, 0)
+        self.assertIn("alpha/docs/bake.md (BAKE_LIMIT)", out.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

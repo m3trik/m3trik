@@ -139,6 +139,8 @@ CHECK_RUN = re.compile(r"affected_(tests|gates)\.py[\"']?((?:[^\S\n]+[^\s|;&<>]+
 #: A selector's verdict, a line of its own: the last of a kind is that run's answer, so a
 #: failed run whose traceback or captured output quotes a pass line is still a failure.
 CHECK_VERDICT = re.compile(r"^=== affected (tests|gates): (.*) ===[^\S\n]*$", re.M)
+#: How the gates' run opens the line naming the docs that describe a change (``affected_docs.line``).
+DOCS_LEAD = "docs that describe what changed"
 #: The tests selector's whole answer when no test reaches the change: it prints no verdict.
 CHECK_NONE_REACH = re.compile(r"^No test module reaches these changes", re.M)
 #: Seconds a foreground shell command may last (the tool's own limit): how long before the
@@ -715,7 +717,9 @@ def _gates(project: Path, files: list, timeout: float, run=_run, shell: bool = F
     there is no plan step: ``passed`` and ``failed`` are judged here. Handed back to the
     model: ``skipped`` (no selector, or no change to name), ``none`` (no gate reached),
     ``timeout``, ``error``, and ``partial``: with *shell*, files changed that nobody can
-    name, so a run that did not fail vouches for the named ones only."""
+    name, so a run that did not fail vouches for the named ones only. A run that did not
+    fail has no detail of its own: it hands back the line naming the docs that describe
+    the change (``DOCS_LEAD``), where its run printed one."""
     script = project / "m3trik" / "scripts" / "affected_gates.py"
     if not script.is_file() or not (files or shell):
         return "skipped", ""
@@ -731,7 +735,9 @@ def _gates(project: Path, files: list, timeout: float, run=_run, shell: bool = F
     lines = out.splitlines()
     summary = next((line for line in reversed(lines) if line.startswith("=== affected gates:")), "")
     if code == 0:
-        return ("partial" if shell else "passed" if "all passed" in summary else "none"), ""
+        # What passed has no detail of its own: the docs its run named ride there, for the ask.
+        docs = next((line for line in lines if line.startswith(DOCS_LEAD)), "")
+        return ("partial" if shell else "passed" if "all passed" in summary else "none"), docs
     if "FAILED" in summary:
         return "failed", "\n".join(lines[-GATE_TAIL:])
     return "error", ""
@@ -760,6 +766,8 @@ def _ask(
         head += f" The hook could not finish their static gates: run {regate}."
     if not critique:
         return head
+    if gate_detail.startswith(DOCS_LEAD):
+        head += f" The {gate_detail}."
     rerun = f"python m3trik/scripts/affected_tests.py {target}{shell_note} --run"
     if tests == "passed":
         return (

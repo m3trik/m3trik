@@ -146,8 +146,10 @@ How it is written:
 - **The check comes first.** The report is the turn's last message, so the change is checked
   before it is written: after the last change, read the diff for bugs and run
   `python m3trik/scripts/affected_gates.py <files> --run` and
-  `python m3trik/scripts/affected_tests.py <files> --run` on the changed files. A fix the check
-  makes is checked again. The Stop hook sees those runs and asks for no second pass.
+  `python m3trik/scripts/affected_tests.py <files> --run` on the changed files. The gates' run
+  names the docs that describe what a code change touched: read each against the change, and
+  correct what it made untrue. A fix the check makes is checked again. The Stop hook sees those
+  runs and asks for no second pass.
 - **After a check.** A turn that skipped that, or changed a file after it, gets the Stop hook's
   check after its report, and the message that ends it is a second one on screen. The report stands
   and the check ends on one line: what it found or changed. The `Still open` block is given again

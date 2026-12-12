@@ -278,6 +278,8 @@ An embed is `<!-- embed:<path>#<anchor> -->` ... `<!-- /embed -->`, the path rel
 
 Each runs from the workspace root; the Stop hook runs the docs gates for the files a turn changed (`affected_gates.py`).
 
+No check sees a page whose words still parse and whose code has moved on: a restated value, a behavior, a list kept by hand. So a code change is pointed at its pages while it is fresh: the gates' run names the docs that describe what the change touched ([`affected_docs.py`](../../scripts/affected_docs.py): the docs that name a changed definition or its file, and the page named for the tool), for the turn to read against the change.
+
 | Check | What fails |
 |:--|:--|
 | [`check_docs.py --workspace .`](../../scripts/check_docs.py) | a link or anchor that does not resolve (changelogs exempt); a hand-written doc no page links (README, AGENTS, CLAUDE, CHANGELOG and license files exempt); a doc in no kind's home, or over its kind's cap (§1, read from the table); a section heading off its kind's skeleton, read from the skeleton: any may be left out, a named one stands only in its place, one in `<...>` stands for any other, as many as there are; a front page by its repo's role. Warned: a linked doc git does not track; a near-empty doc |

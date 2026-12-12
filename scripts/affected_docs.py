@@ -1,0 +1,396 @@
+#!/usr/bin/python
+# coding=utf-8
+"""Which docs describe the code a change touched? Name them, while the change is fresh.
+
+A page goes wrong unseen when the code it restates changes and nothing points at the
+page: a value, a behavior, a list kept by hand. No static check sees it, since the
+text still parses and its links still resolve (the docs sweep of 2026-12-11: of some
+35 corrections, one was a name a check could have resolved). So this adds no check.
+It reads what a change touched and names the docs that describe it, for the turn that
+made the change to read against it; ``affected_gates.py`` prints its line.
+
+    affected_docs.py <files>              the docs that describe what these files' change touched
+    affected_docs.py <files> --since REF  the change read from REF to the working tree
+
+**What a change touched.** Each definition a changed line lies in: in Python the
+top-level function, class or assignment, and a class's member (from the syntax tree);
+in another language the nearest declaration above the line (:data:`DECLARATIONS`).
+The change is the working tree against ``HEAD``; a file with nothing uncommitted is
+read from the last commit that changed it, so a turn that committed is still answered.
+
+**Which docs describe it.** A doc is listed when its code spans name a changed
+definition (one word in one case, ``docs`` or ``CAP``, only beside its file's name: any
+page may hold it); a changed member and its class; a class whose member changed, twice
+or more; the file itself; or three of the names the file defines (a new definition is in
+no doc yet, and the docs that describe its file are where it belongs). So is a page
+named for the file or for a folder that holds it, as a tool's page is for its module:
+it restates the tool and names none of its code. Ranked by how much they name, then by
+how near the code they sit, capped at :data:`CAP`. Docs, tests, records (changelogs), archives,
+pack copies and generated files are never listed.
+"""
+import argparse
+import ast
+import re
+import subprocess
+import sys
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Set, Tuple
+
+SCRIPTS = Path(__file__).resolve().parent
+WORKSPACE = SCRIPTS.parents[1]
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import check_docs  # noqa: E402  (which docs are generated or vendored is declared once, there)
+
+#: The most docs one answer names: a list longer than a glance is not read.
+CAP = 5
+#: The most names shown beside a doc.
+SHOWN = 3
+#: File names that say nothing without their folder.
+GENERIC = frozenset({"__init__.py", "__main__.py", "conftest.py", "setup.py", "main.py", "utils.py", "index.js"})
+#: Folders whose docs are never listed: parked pages and copies written by a generator.
+PARKED = frozenset({"archive", ".archive", ".agents", ".claude", "node_modules"})
+#: A language's declarations, by suffix: what opens a type, and what opens a member of one.
+_CS_MEMBER = re.compile(
+    r"^\s*(?:\[[^\]]*\]\s*)*(?:public|internal|protected|private|static|override|virtual|abstract|const|readonly)\b"
+    r"[^;{=(]*?\b([A-Za-z_]\w*)\s*(?:\(|=>|=|\{|;|$)"
+)
+DECLARATIONS = {
+    ".cs": (re.compile(r"\b(?:class|struct|interface|enum|record)\s+([A-Za-z_]\w*)"), _CS_MEMBER),
+    ".ps1": (re.compile(r"^\s*function\s+([\w-]+)", re.I), None),
+    ".psm1": (re.compile(r"^\s*function\s+([\w-]+)", re.I), None),
+    ".js": (re.compile(r"\b(?:class|function)\s+([A-Za-z_$][\w$]*)"), None),
+    ".ts": (re.compile(r"\b(?:class|function|interface)\s+([A-Za-z_$][\w$]*)"), None),
+}
+_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.M)
+_CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
+#: A name in a code span: never a part of a path or of a hyphenated word (`docs/guide.md`, `--check`).
+_IDENT = re.compile(r"(?<![\w/\\-])[A-Za-z_]\w*(?![\w/\\-])")
+_HYPHENATED = re.compile(r"[A-Za-z]\w*(?:-[A-Za-z]\w*)+")
+
+
+@dataclass(frozen=True)
+class Definition:
+    """One definition of a file: a top-level name (*member* empty) or a member of one, and its lines."""
+
+    owner: str
+    member: str
+    first: int
+    last: int
+
+
+@dataclass(frozen=True)
+class Described:
+    """A doc that describes what changed, and the changed names it uses (none: it describes the file)."""
+
+    doc: str
+    names: Tuple[str, ...]
+    score: int
+
+
+def _git(repo: Path, *args: str) -> Optional[str]:
+    """Git's answer in *repo*, or ``None`` where it has none."""
+    try:
+        done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
+
+
+def _python(text: str) -> Optional[List[Definition]]:
+    """A Python file's definitions from its syntax tree, or ``None`` where it does not parse."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+
+    def first(node) -> int:
+        return min([node.lineno, *(item.lineno for item in getattr(node, "decorator_list", ()))])
+
+    def assigned(node) -> List[str]:
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        return [target.id for target in targets if isinstance(target, ast.Name)]
+
+    named = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    found = []
+    for node in tree.body:
+        if isinstance(node, named):
+            found.append(Definition(node.name, "", first(node), node.end_lineno))
+            for child in node.body if isinstance(node, ast.ClassDef) else ():
+                if isinstance(child, named):
+                    found.append(Definition(node.name, child.name, first(child), child.end_lineno))
+                elif isinstance(child, (ast.Assign, ast.AnnAssign)):
+                    found += [Definition(node.name, name, child.lineno, child.end_lineno) for name in assigned(child)]
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            found += [Definition(name, "", node.lineno, node.end_lineno) for name in assigned(node)]
+    return found
+
+
+def _declared(text: str, suffix: str) -> List[Definition]:
+    """A file's definitions by its language's declarations: each runs to the next one."""
+    owner_at, member_at = DECLARATIONS.get(suffix, (None, None))
+    if owner_at is None:
+        return []
+    lines = text.splitlines()
+    opened = []  # (owner, member, line)
+    owner = ""
+    for number, line in enumerate(lines, 1):
+        match = owner_at.search(line)
+        if match:
+            owner = match.group(1)
+            opened.append((owner, "", number))
+        elif owner and member_at is not None:
+            match = member_at.match(line)
+            if match:
+                opened.append((owner, match.group(1), number))
+    found = []
+    for index, (name, member, number) in enumerate(opened):
+        later = [at for other, part, at in opened[index + 1 :] if not member or not part or other != name or part]
+        if member:
+            last = (later[0] - 1) if later else len(lines)
+        else:
+            nexts = [at for _, part, at in opened[index + 1 :] if not part]
+            last = (nexts[0] - 1) if nexts else len(lines)
+        found.append(Definition(name, member, number, last))
+    return found
+
+
+def definitions(text: str, suffix: str) -> List[Definition]:
+    """The definitions of a file of *suffix* holding *text*."""
+    if suffix == ".py":
+        parsed = _python(text)
+        return parsed if parsed is not None else []
+    return _declared(text, suffix)
+
+
+def touched(found: List[Definition], lines: Set[int]) -> Set[Tuple[str, str]]:
+    """Each ``(owner, member)`` of *found* a line of *lines* lies in: the member where one holds it."""
+    hit = set()
+    for line in lines:
+        inside = [item for item in found if item.first <= line <= item.last]
+        members = [item for item in inside if item.member]
+        for item in members or inside:
+            hit.add((item.owner, item.member))
+    return hit
+
+
+def change(repo: Path, rel: str, since: Optional[str] = None) -> Optional[Tuple[str, str, Set[int], Set[int]]]:
+    """A file's change as ``(old text, new text, old lines changed, new lines changed)``:
+    the working tree against *since*, or against ``HEAD``, or, with nothing uncommitted,
+    the last commit that changed it. ``None`` where git knows no change of it."""
+    path = repo / rel
+    head = None
+    if since:
+        base = since
+    else:
+        dirty = _git(repo, "status", "--porcelain", "--", rel)
+        if dirty is None:
+            return None
+        if dirty.strip():
+            base = "HEAD"
+        else:
+            head = (_git(repo, "log", "-1", "--format=%H", "--", rel) or "").strip()
+            if not head:
+                return None
+            base = head + "~1"
+    if head:
+        new = _git(repo, "show", f"{head}:{rel}") or ""
+    else:
+        try:
+            new = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+        except OSError:
+            return None
+    old = _git(repo, "show", f"{base}:{rel}") or ""
+    diff = _git(repo, "diff", "-U0", base, *([head] if head else []), "--", rel)
+    old_lines, new_lines = set(), set()
+    for match in _HUNK.finditer(diff or ""):
+        start, count = int(match.group(1)), int(match.group(2) or 1)
+        old_lines.update(range(start, start + count))
+        start, count = int(match.group(3)), int(match.group(4) or 1)
+        new_lines.update(range(start, start + count))
+    if not old_lines and not new_lines:
+        if old or not new:
+            return None
+        new_lines = set(range(1, new.count("\n") + 2))  # a file git holds no earlier text of: all of it
+    return old, new, old_lines, new_lines
+
+
+def _relative(raw: str, workspace: Path) -> Optional[str]:
+    path = Path(raw)
+    if not path.is_absolute():
+        path = workspace / path
+    try:
+        return path.resolve().relative_to(workspace.resolve()).as_posix()
+    except (OSError, ValueError):
+        return None
+
+
+def _is_code(rel: str) -> bool:
+    """Whether *rel* is a file whose change a doc can describe: no doc, no test."""
+    path = Path(rel)
+    parts = {part.lower() for part in path.parts[:-1]}
+    name = path.name.lower()
+    return not (path.suffix.lower() == ".md" or "tests" in parts or name.startswith("test_") or name == "conftest.py")
+
+
+def docs(workspace: Path = WORKSPACE) -> Dict[str, Tuple[Counter, str]]:
+    """Each hand-written doc of the workspace's repos, by its path: the names its code
+    spans hold, counted, and its whole text."""
+
+    def of(repo: Path) -> List[str]:
+        listed = _git(repo, "ls-files", "-z", "-co", "--exclude-standard", "--", "*.md") or ""
+        vendored = check_docs.WS_VENDORED.get(repo.name, ())
+        generated = check_docs.WS_GENERATED_PATHS.get(repo.name, set())
+        kept = []
+        for rel in filter(None, listed.split("\0")):
+            parts = rel.split("/")
+            name = parts[-1].lower()
+            if name == "changelog.md" or name in check_docs.WS_GENERATED_NAMES or name.startswith("parity_"):
+                continue
+            if rel in generated or PARKED.intersection(parts) or any(rel.startswith(prefix) for prefix in vendored):
+                continue
+            kept.append(rel)
+        return kept
+
+    try:
+        repos = [path for path in sorted(workspace.iterdir()) if (path / ".git").exists() and path.name not in PARKED]
+    except OSError:
+        return {}
+    found = {}
+    with ThreadPoolExecutor(max_workers=max(1, len(repos))) as pool:
+        for repo, names in zip(repos, pool.map(of, repos)):
+            for rel in names:
+                try:
+                    text = (repo / rel).read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                code = " ".join(_CODE.findall(text))
+                found[f"{repo.name}/{rel}"] = (Counter(_IDENT.findall(code)) + Counter(_HYPHENATED.findall(code)), text)
+    return found
+
+
+def _names_file(text: str, rel: str) -> bool:
+    """Whether a doc's *text* names the file *rel*: by its folder and name, or by its name alone where that says enough."""
+    path = Path(rel)
+    parent, base = path.parent.name, path.name
+    if parent and (f"{parent}/{base}" in text or (path.suffix == ".py" and f"{parent}.{path.stem}" in text)):
+        return True
+    return base not in GENERIC and re.search(rf"(?<![\w-]){re.escape(base)}(?!\w)", text) is not None
+
+
+def _common(name: str) -> bool:
+    """Whether *name* is a word any page may hold without meaning this code: one word in
+    one case (``docs``, ``run``, ``CAP``), or a dunder. Such a name counts only in a doc
+    that names its file; a member is read with its class, so it is never asked."""
+    return name.startswith("__") or ("_" not in name.strip("_") and (name.islower() or name.isupper()))
+
+
+def _stem(name: str) -> str:
+    """A name as a page and a folder share it: lower case, no separators, singular."""
+    plain = re.sub(r"[^a-z0-9]", "", name.lower())
+    return plain[:-1] if plain.endswith("s") and len(plain) > 5 else plain
+
+
+#: Page and folder names that say nothing of which code a page describes.
+COMMON = frozenset(
+    _stem(word)
+    for word in "readme agents claude index utils core tools docs editor runtime tests scripts features reference "
+    "design setup structure architecture examples troubleshooting changelog".split()
+)
+
+
+def _named_for(doc: str, rel: str) -> bool:
+    """Whether the page *doc* is named for the file *rel* or for a folder that holds it
+    (in another repo: the folder it is in), as a tool's page is for its module."""
+    page = _stem(Path(doc).stem)
+    if len(page) < 5 or page in COMMON:
+        return False
+    path = Path(rel)
+    folders = path.parts[1:-1] if doc.split("/")[0] == path.parts[0] else path.parts[-2:-1]
+    return page in {_stem(path.stem), *(_stem(part) for part in folders)}
+
+
+def _shared(doc: str, rel: str) -> int:
+    """How many leading folders *doc* and *rel* share: a doc beside the code describes it first."""
+    count = 0
+    for left, right in zip(doc.split("/")[:-1], rel.split("/")[:-1]):
+        if left != right:
+            break
+        count += 1
+    return count
+
+
+def describe(
+    files: Sequence[str], workspace: Path = WORKSPACE, since: Optional[str] = None, cap: int = CAP
+) -> List[Described]:
+    """The docs that describe what the change of *files* touched, the most telling first, *cap* at most."""
+    changes = []  # (repo name, path, changed (owner, member), every owner the file defines)
+    for raw in files:
+        rel = _relative(raw, workspace)
+        if rel is None or "/" not in rel or not _is_code(rel):
+            continue
+        repo, _, inner = rel.partition("/")
+        if not (workspace / repo / ".git").exists():
+            continue
+        read = change(workspace / repo, inner, since)
+        if read is None:
+            continue
+        old, new, old_lines, new_lines = read
+        suffix = Path(inner).suffix.lower()
+        before, after = definitions(old, suffix), definitions(new, suffix)
+        hit = touched(before, old_lines) | touched(after, new_lines)
+        changes.append((repo, rel, hit, {item.owner for item in before + after if not item.member}))
+    return rank(changes, workspace, cap)
+
+
+def rank(changes: Sequence[tuple], workspace: Path = WORKSPACE, cap: int = CAP) -> List[Described]:
+    """The docs that describe *changes*, each ``(repo, the file's path, the (owner, member)
+    pairs its change touched, every top-level name the file defines)``."""
+    if not changes:
+        return []
+    scores, shown = Counter(), {}
+    for doc, (names, text) in docs(workspace).items():
+        for repo, rel, hit, owners in changes:
+            named, titled = _names_file(text, rel), _named_for(doc, rel)
+            used = Counter()
+            for owner, member in hit:
+                if not member:
+                    if names[owner] and (named or titled or not _common(owner)):
+                        used[owner] += 3 * min(names[owner], 10)
+                elif names[owner] and len(member) > 2 and names[member]:
+                    used[f"{owner}.{member}"] += 3 * min(names[member], 10)
+                elif names[owner] > 1:
+                    used[owner] += min(names[owner], 5)
+            defined = sum(1 for owner in owners if names[owner] and not _common(owner))
+            if not (used or named or titled or defined >= 3):
+                continue
+            scores[doc] += sum(used.values()) + defined + 2 * named + 4 * titled + _shared(doc, rel)
+            shown.setdefault(doc, Counter()).update(used)
+    ranked = sorted(scores, key=lambda doc: (-scores[doc], doc))[: max(0, cap)]
+    return [Described(doc, tuple(name for name, _ in sorted(shown[doc].items(), key=lambda item: (-item[1], item[0]))), scores[doc]) for doc in ranked]
+
+
+def line(found: Sequence[Described]) -> str:
+    """*found* as one line for a check's output, or nothing where there is none."""
+    if not found:
+        return ""
+    parts = [f"{item.doc} ({', '.join(item.names[:SHOWN]) or 'the file'})" for item in found]
+    return "docs that describe what changed (read each against the change): " + "; ".join(parts)
+
+
+def main(argv: Optional[Sequence[str]] = None, workspace: Path = WORKSPACE) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("files", nargs="+", help="the changed files, absolute or relative to the workspace")
+    parser.add_argument("--since", help="read the change from this commit to the working tree")
+    parser.add_argument("--cap", type=int, default=CAP, help=f"the most docs to name (default {CAP})")
+    args = parser.parse_args(argv)
+    print(line(describe(args.files, workspace, args.since, args.cap)) or "No doc describes what these changes touched.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

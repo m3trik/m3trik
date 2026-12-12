@@ -876,6 +876,26 @@ class TestGates(_HookCase):
         entry = self.log()[-1]
         self.assertEqual((entry["asked"], entry["critique"], entry["tests"], entry["gates"]), (False, False, "docs", "turn"))
 
+    DOCS_LINE = "docs that describe what changed (read each against the change): docs/guide.md (Bake)"
+
+    def test_the_ask_names_the_docs_that_describe_the_change(self):
+        # The gates' run names the docs a change touched; the ask that follows it carries them to the turn.
+        self.gate_selector(
+            f'print("{self.DOCS_LINE}")\nprint("=== affected gates: all passed (docs); 1 doc describes what changed, named above ===")'
+        )
+        self.code()
+        line = self.stop()
+        self.assertIn("The static gates they reach passed", line)
+        self.assertIn("The " + self.DOCS_LINE + ".", line)
+
+    def test_the_docs_line_the_hook_relays_is_the_one_the_selector_prints(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+        import affected_docs
+
+        printed = affected_docs.line([affected_docs.Described("docs/guide.md", ("Bake",), 1)])
+        self.assertEqual(printed, self.DOCS_LINE)
+        self.assertTrue(printed.startswith(_load().DOCS_LEAD))
+
     def test_a_change_no_gate_reaches_says_nothing_of_gates(self):
         self.gate_selector('print("No gate reaches these changes.")')
         self.code()

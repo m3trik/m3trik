@@ -301,16 +301,17 @@ def _names_file(text: str, rel: str, doc: str, workspace: Optional[Path] = None)
     by its name alone where that says enough: in the file's own repo, or beside that
     repo's name (another repo's page that names ``pyproject.toml`` means its own).
 
-    A path is read with the folders the page wrote before it: one that leads elsewhere
-    (``uitk/tests/conftest.py``) is another file, and one every package has
-    (``tests/run_tests.py``), written by a page whose own repo has it, is that repo's."""
+    A path is read with the folders the page wrote before it, a web address's too (how a
+    page of another repo links code): one that leads elsewhere (``uitk/tests/conftest.py``)
+    is another file, and one every package has (``tests/run_tests.py``), written by a
+    page whose own repo has it, is that repo's."""
     path = Path(rel)
     parent, base, repo = path.parent.name, path.name, path.parts[0]
     home, inner = doc.split("/")[0], rel.partition("/")[2]
     if parent:
         full = text.count(f"{parent}.{path.stem}") if path.suffix == ".py" else 0
         tail = f"{parent}/{base}"
-        for found in re.finditer(rf"(?<![\w.~/-])(?:[\w.~-]+/)*{re.escape(tail)}(?!\w)", text) if tail in text else ():
+        for found in re.finditer(rf"(?<![\w.~-])(?:[\w.~-]+/)*{re.escape(tail)}(?!\w)", text) if tail in text else ():
             written = re.sub(r"(?:blob|tree)/[\w.-]+/", "", re.sub(r"^(?:\.{1,2}/)+", "", found.group(0)))
             if written == rel or written.endswith("/" + rel):
                 full += 1
@@ -339,11 +340,12 @@ def _stem(name: str) -> str:
     return plain[:-1] if plain.endswith("s") and len(plain) > 5 else plain
 
 
-#: Page and folder names that say nothing of which code a page describes.
+#: Page, section and folder names that say nothing of which code a page describes.
 COMMON = frozenset(
     _stem(word)
     for word in "readme agents claude index utils core tools docs editor runtime tests scripts features reference "
-    "design setup structure architecture examples troubleshooting changelog".split()
+    "design setup structure architecture examples troubleshooting changelog "
+    "configuration overview usage installation requirements notes links steps".split()
 )
 
 
@@ -486,36 +488,60 @@ def _describe(files: Sequence[str], workspace: Path, since: Optional[str], cap: 
     return rank(changes, workspace, cap)
 
 
+@dataclass(frozen=True)
+class _Change:
+    """One changed file, and what a page is weighed against for it."""
+
+    repo: str
+    rel: str
+    hit: Sequence[Tuple[str, str]]  # the (owner, member) pairs its change touched
+    owners: Sequence[str]  # every top-level name the file defines
+    text: str  # the file's text where it is known: a page it names describes it
+    folders: Set[str]  # the folders that hold it, below its repo's own: a section of its repo's page may be headed by one
+    inside: Set[str]  # the folder it is in, as any page of its repo may write it: by two of its last folders or more
+    by_place: bool  # a tests folder's file (a runner, a fixture writer) is described only where a page names it
+
+    @classmethod
+    def of(cls, repo: str, rel: str, hit: Sequence, owners: Sequence, text: str = "") -> "_Change":
+        parts = rel.split("/")[:-1]
+        return cls(
+            repo,
+            rel,
+            hit,
+            owners,
+            text or "",
+            folders={_stem(part) for part in parts[1:]} - {_stem(repo)},
+            inside={"/".join(parts[at:]) for at in range(len(parts) - 1)},
+            by_place="tests" not in [part.lower() for part in parts],
+        )
+
+
 def rank(changes: Sequence[tuple], workspace: Path = WORKSPACE, cap: int = CAP) -> List[Described]:
     """The docs that describe *changes*, each ``(repo, the file's path, the (owner, member)
     pairs its change touched, every top-level name the file defines)``, then the file's
     text where it is known (a page it names describes it)."""
     if not changes:
         return []
+    changed = [_Change.of(*change) for change in changes]
     pages = docs(workspace)
     addresses = Counter(doc.partition("/")[2] for doc in pages)
     scores, shown, sizes = Counter(), {}, {}
-    # The folders that hold each file, below its repo's own: a section of its repo's page may be headed by one.
-    held = [{_stem(part) for part in Path(rel).parts[1:-1]} - {_stem(repo)} for repo, rel, *_ in changes]
-    # The folder each file is in, as any page of its repo may write it: by two of its last folders or more.
-    homes = [{"/".join(parts[at:]) for at in range(len(parts) - 1)} for parts in (rel.split("/")[:-1] for _, rel, *_ in changes)]
-    # A tests folder's file (a runner, a fixture writer) is described only where a page names it: no page is about it by its place.
-    placed = ["tests" not in rel.lower().split("/")[:-1] for _, rel, *_ in changes]
     # What each repo is built on, as its pyproject declares: a page shares a name with code above or beside it by chance.
     below = check_layers.ecosystem_closure(workspace, [repo.name for repo in _repos(workspace)])
     for doc, (names, text) in pages.items():
         sections, written, home = _sections(text), _folders(text), doc.split("/")[0]
-        for (repo, rel, hit, owners, *more), folders, inside, by_place in zip(changes, held, homes, placed):
-            named = _names_file(text, rel, doc, workspace)
-            titled = by_place and (home == repo or repo in below.get(home, ())) and _named_for(doc, rel)
-            linked = bool(more) and _named_by(more[0], doc, repo, addresses)
+        for file in changed:
+            own = home == file.repo
+            named = _names_file(text, file.rel, doc, workspace)
+            titled = file.by_place and (own or file.repo in below.get(home, ())) and _named_for(doc, file.rel)
+            linked = _named_by(file.text, doc, file.repo, addresses)
             beside = bool(named or titled or linked)  # the page is about this file: a common word in it means the file's
             used = Counter()
-            if by_place and home == repo:
-                used.update({sections[stem]: 2 for stem in folders.intersection(sections)})
-                if inside.intersection(written) and _is_part((workspace / rel).parent, sizes):
-                    used[Path(rel).parent.name + "/"] += 2
-            for owner, member in hit:
+            if file.by_place and own:
+                used.update({sections[stem]: 2 for stem in file.folders.intersection(sections)})
+                if file.inside.intersection(written) and _is_part((workspace / file.rel).parent, sizes):
+                    used[Path(file.rel).parent.name + "/"] += 2
+            for owner, member in file.hit:
                 if not names[owner] or (_common(owner) and not beside):
                     continue
                 if not member:
@@ -524,10 +550,10 @@ def rank(changes: Sequence[tuple], workspace: Path = WORKSPACE, cap: int = CAP) 
                     used[f"{owner}.{member}"] += 3 * min(names[member], 10)
                 elif names[owner] > 1:
                     used[owner] += min(names[owner], 5)
-            defined = sum(1 for owner in owners if names[owner] and not _common(owner))
-            if not (used or named or titled or linked or defined >= 3):
+            defined = sum(1 for owner in file.owners if names[owner] and not _common(owner))
+            if not (used or beside or defined >= 3):
                 continue
-            scores[doc] += sum(used.values()) + defined + 2 * min(named, 4) + 4 * titled + 5 * linked + _shared(doc, rel)
+            scores[doc] += sum(used.values()) + defined + 2 * min(named, 4) + 4 * titled + 5 * linked + _shared(doc, file.rel)
             shown.setdefault(doc, Counter()).update(used)
     ranked = sorted(scores, key=lambda doc: (-scores[doc], doc))[: max(0, cap)]
     return [Described(doc, tuple(name for name, _ in sorted(shown[doc].items(), key=lambda item: (-item[1], item[0]))), scores[doc]) for doc in ranked]
@@ -579,6 +605,8 @@ def main(argv: Optional[Sequence[str]] = None, workspace: Path = WORKSPACE) -> i
     parser.add_argument("--unreached", action="store_true", help="list the docs no code change can name, longest first")
     args = parser.parse_args(argv)
     if args.unreached:
+        if args.files or args.repo or args.since or args.unedited:
+            parser.error("--unreached reads every code file: it takes no files and no commit")
         left = unreached(workspace)
         head = "docs no code change names (only a read holds them to the code), by their words:"
         print("\n".join([head, *(f"  {words:>6}  {doc}" for doc, words in left)]) if left else "Some code change names every doc.")

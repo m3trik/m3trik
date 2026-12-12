@@ -12,7 +12,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -236,6 +236,26 @@ class TestWhatAChangeNames(_Workspace):
         self.edit("alpha/pkg/place/part_03.py", "SIZE = 1", "SIZE = 2")
         self.assertEqual(self.docs("alpha/pkg/place/part_03.py"), [])
 
+    def test_a_file_linked_by_its_web_address_is_named(self):
+        # A page of another repo links code the only way it can, and a front page does too (PyPI resolves no relative link).
+        address = "https://github.com/someone/alpha/blob/main/pkg/readers/task_list.py"
+        self.write("alpha/pkg/readers/task_list.py", "TASKS = 1\n")
+        self.write("beta/pkg/readers/task_list.py", "TASKS = 1\n")
+        self.write("beta/docs/presets.md", f"# Presets\n\nEach key is a task of [the list]({address}).\n")
+        self.write("gamma/docs/elsewhere.md", "# Elsewhere\n\nSee https://github.com/someone/beta/blob/main/pkg/readers/task_list.py.\n")
+        for repo in ("alpha", "beta", "gamma"):
+            self.commit(repo)
+        self.edit("alpha/pkg/readers/task_list.py", "TASKS = 1", "TASKS = 2")
+        self.assertEqual(self.docs("alpha/pkg/readers/task_list.py"), ["beta/docs/presets.md"], "gamma's address is beta's file")
+
+    def test_a_section_headed_by_a_word_any_page_uses_names_no_folder(self):
+        # `## Configuration` on a service's page and a plugin's `Configuration/` folder share a word.
+        self.write("alpha/plugins/movie/Configuration/Options.cs", "public class Options\n{\n    public int Count = 1;\n}\n")
+        self.write("alpha/docs/music.md", "# Music\n\n## Configuration\n\nThe library is scanned nightly.\n")
+        self.commit("alpha")
+        self.edit("alpha/plugins/movie/Configuration/Options.cs", "Count = 1", "Count = 2")
+        self.assertEqual(self.docs("alpha/plugins/movie/Configuration/Options.cs"), [])
+
     def test_a_page_with_a_common_name_is_not_named_for_a_folder(self):
         self.write("alpha/features/tool/part.py", "X = 1\n")
         self.write("alpha/docs/features.md", "# Features\n\nA list.\n")
@@ -396,7 +416,7 @@ class TestWhatNoChangeReaches(_Workspace):
 
     def setUp(self):
         super().setUp()
-        self.write("alpha/docs/overview.md", self.PROSE)
+        self.write("alpha/docs/walkthrough.md", self.PROSE)
         self.write("alpha/docs/long.md", self.PROSE * 2)
         self.write("alpha/CLAUDE.md", "@AGENTS.md\n")
         self.write("alpha/LICENSE.md", "Permission is hereby granted to any person. " * 20)
@@ -404,11 +424,11 @@ class TestWhatNoChangeReaches(_Workspace):
 
     def test_the_pages_no_code_names_are_listed_longest_first(self):
         found = ad.unreached(self.workspace)
-        self.assertEqual([doc for doc, _ in found], ["alpha/docs/long.md", "alpha/docs/overview.md"])
+        self.assertEqual([doc for doc, _ in found], ["alpha/docs/long.md", "alpha/docs/walkthrough.md"])
         self.assertEqual(found[1][1], len(self.PROSE.split()))
 
     def test_a_page_some_code_names_is_not_listed(self):
-        self.write("alpha/pkg/overview.py", "DEPTH = 4\n")  # the page is named for it
+        self.write("alpha/pkg/walkthrough.py", "DEPTH = 4\n")  # the page is named for it
         self.commit("alpha")
         self.assertEqual([doc for doc, _ in ad.unreached(self.workspace)], ["alpha/docs/long.md"])
 
@@ -421,28 +441,55 @@ class TestWhatNoChangeReaches(_Workspace):
         self.assertNotIn("alpha/docs/bake.md", out.getvalue())
         self.assertNotIn("LICENSE", out.getvalue())
 
+    def test_the_sweep_takes_no_files(self):
+        """It reads every code file: a file or a commit beside it would be dropped unsaid."""
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ad.main(["--unreached", "alpha/alpha/walkthrough.py"], workspace=self.workspace)
+
 
 @unittest.skipUnless((ad.WORKSPACE / "uitk" / ".git").exists(), "needs the workspace's repos")
 class TestTheRealWorkspace(unittest.TestCase):
-    """Pages the docs sweep of 2026-12-11 corrected, each asked from the code that holds its fact."""
+    """Pages the docs sweep of 2026-12-11 corrected, each asked from the code that holds its fact: the
+    acceptance this tool was built to (all fourteen), then the page that prompted each rule added since."""
 
     #: (the page, the code file, the definition a change would touch: none where the file alone is known)
     CASES = (
         ("uitk/docs/reference/bridge.md", "uitk/uitk/bridge/spec.py", ("KindHandler", "")),
         ("uitk/docs/COOKBOOK.md", "uitk/uitk/widgets/optionBox/options/browse.py", ("BrowseOption", "")),
+        ("uitk/docs/USER_GUIDE.md", "uitk/uitk/switchboard/_core.py", ("Switchboard", "_add_existing_wrapped_ui")),
         (
             "unitytk/com.m3trik.unitytk/Documentation~/render_effects.md",
             "unitytk/com.m3trik.unitytk/Features/RenderEffects/Runtime/Highlight.cs",
             ("Highlight", ""),
         ),
+        (
+            "unitytk/com.m3trik.unitytk/Documentation~/articulated_rigs.md",
+            "unitytk/com.m3trik.unitytk/Features/ArticulatedRig/XRI/M3trik.Unitytk.ArticulatedRig.XRI.asmdef",
+            None,
+        ),
+        ("mayatk/docs/reference/data_nodes.md", "mayatk/mayatk/env_utils/handoff_export.py", ("MayaExportMixin", "include_data_export")),
         ("mayatk/docs/reference/data_nodes.md", "mayatk/mayatk/audio_utils/migrate.py", ("Migrate", "migrate_legacy_triggers")),
+        ("tentacle/docs/tools/lightmap_baker.md", "mayatk/mayatk/light_utils/lightmap_baker/lightmap_baker.py", ("LightmapBakeResult", "")),
         ("tentacle/docs/tools/hdr_manager.md", "tentacle/tentacle/slots/tools/hdr_manager.py", ("HdrManagerSlots", "HELP_SPEC")),
+        (
+            "pythontk/docs/reference/formats/build_sheets.md",
+            "pythontk/pythontk/core_utils/engines/shots/manifest/mapping/_mapping.py",
+            ("Mapping", "SETTINGS_FILE"),
+        ),
         (
             "extapps/docs/tools/metashape_workflow.md",
             "extapps/extapps/photogrammetry/metashape_workflow/_metashape_runner.py",
             None,
         ),
         ("m3trik/AGENTS.md", "m3trik/push.ps1", None),
+        ("m3trik/scripts/AGENTS.md", "m3trik/scripts/check_dcc_twins.py", None),
+        ("tentacle/docs/tools/marmoset_bridge.md", "tentacle/tentacle/slots/tools/marmoset_bridge.py", ("MarmosetBridgeSlots", "HELP_SPEC")),
+        # A rule each, held to the page that prompted it: a formats page, a feature list's section, a runner's standard,
+        # and a page that links its code by its web address.
+        ("tentacle/docs/reference/formats/scene_exporter_presets.md", "mayatk/mayatk/env_utils/scene_exporter/_scene_exporter.py", None),
+        ("mayatk/docs/reference/features.md", "mayatk/mayatk/anim_utils/smart_bake/_smart_bake.py", None),
+        ("m3trik/docs/design/TEST_BADGE_STANDARD.md", "mayatk/tests/run_tests.py", None),
+        ("pythontk/docs/USER_GUIDE.md", "pythontk/examples/texture_factory_extensibility_example.py", None),
     )
 
     def test_a_change_to_the_code_behind_a_corrected_fact_names_its_page(self):

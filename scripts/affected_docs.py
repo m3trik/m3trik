@@ -14,6 +14,8 @@ made the change to read against it; ``affected_gates.py`` prints its line.
     affected_docs.py --repo NAME --since REF --unedited
                                           a release's: every code file of the repo changed since
                                           REF, less the pages that changed since it too
+    affected_docs.py --unreached          a sweep's: the docs no code change can name, which
+                                          only a read holds to the code
 
 **What a change touched.** Each definition a changed line lies in: in Python the
 top-level function, class or assignment, and a class's member (from the syntax tree);
@@ -246,9 +248,16 @@ def _is_code(rel: str) -> bool:
     return not (name.endswith(".md") or name.startswith("test_") or name.endswith("tests.cs"))
 
 
+def _repos(workspace: Path) -> List[Path]:
+    try:
+        return [path for path in sorted(workspace.iterdir()) if (path / ".git").exists() and path.name not in PARKED]
+    except OSError:
+        return []
+
+
 def docs(workspace: Path = WORKSPACE) -> Dict[str, Tuple[Counter, str]]:
     """Each hand-written doc of the workspace's repos, by its path: the names its code
-    spans hold, counted, and its whole text."""
+    spans hold, counted, and its whole text. A license is no doc."""
 
     def of(repo: Path) -> List[str]:
         listed = _git(repo, "ls-files", "-z", "-co", "--exclude-standard", "--", "*.md") or ""
@@ -258,17 +267,14 @@ def docs(workspace: Path = WORKSPACE) -> Dict[str, Tuple[Counter, str]]:
         for rel in filter(None, listed.split("\0")):
             parts = rel.split("/")
             name = parts[-1].lower()
-            if name == "changelog.md" or name in check_docs.WS_GENERATED_NAMES or name.startswith("parity_"):
+            if name == "changelog.md" or name in check_docs.WS_GENERATED_NAMES or name.startswith(("parity_", "license")):
                 continue
             if rel in generated or PARKED.intersection(parts) or any(rel.startswith(prefix) for prefix in vendored):
                 continue
             kept.append(rel)
         return kept
 
-    try:
-        repos = [path for path in sorted(workspace.iterdir()) if (path / ".git").exists() and path.name not in PARKED]
-    except OSError:
-        return {}
+    repos = _repos(workspace)
     found = {}
     with ThreadPoolExecutor(max_workers=max(1, len(repos))) as pool:
         for repo, names in zip(repos, pool.map(of, repos)):
@@ -466,6 +472,34 @@ def rank(changes: Sequence[tuple], workspace: Path = WORKSPACE, cap: int = CAP) 
     return [Described(doc, tuple(name for name, _ in sorted(shown[doc].items(), key=lambda item: (-item[1], item[0]))), scores[doc]) for doc in ranked]
 
 
+#: Words under which a page is a stub (it points at another file) and has nothing to hold to the code.
+STUB = 50
+
+
+def unreached(workspace: Path = WORKSPACE) -> List[Tuple[str, int]]:
+    """The docs no code change can name, each with its word count, the longest first: a
+    page that restates behavior and names none of its code, which only a read holds to
+    it. Every tracked code file is read as changed whole; a stub is no doc."""
+    pages = docs(workspace)
+    changes = []
+    for repo in _repos(workspace):
+        for inner in filter(None, (_git(repo, "ls-files", "-z") or "").split("\0")):
+            rel = f"{repo.name}/{inner}"
+            if not _is_code(rel):
+                continue
+            suffix, text = Path(inner).suffix.lower(), ""
+            if suffix == ".py" or suffix in DECLARATIONS:  # another file names a page by its own name alone
+                try:
+                    text = (repo / inner).read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    pass
+            found = definitions(text, suffix) if text else []
+            changes.append((repo.name, rel, {(item.owner, item.member) for item in found}, {item.owner for item in found if not item.member}, text))
+    named = {item.doc for item in rank(changes, workspace, len(pages))}
+    left = ((doc, len(text.split())) for doc, (_, text) in pages.items() if doc not in named)
+    return sorted((item for item in left if item[1] >= STUB), key=lambda item: (-item[1], item[0]))
+
+
 def line(found: Sequence[Described]) -> str:
     """*found* as one line for a check's output, or nothing where there is none."""
     if not found:
@@ -481,7 +515,13 @@ def main(argv: Optional[Sequence[str]] = None, workspace: Path = WORKSPACE) -> i
     parser.add_argument("--repo", help="with --since: every file of this repo that changed since the commit")
     parser.add_argument("--unedited", action="store_true", help="with --since: only the pages that did not change since it")
     parser.add_argument("--cap", type=int, default=None, help=f"the most docs to name (default {CAP}; a repo's: {4 * CAP})")
+    parser.add_argument("--unreached", action="store_true", help="list the docs no code change can name, longest first")
     args = parser.parse_args(argv)
+    if args.unreached:
+        left = unreached(workspace)
+        head = "docs no code change names (only a read holds them to the code), by their words:"
+        print("\n".join([head, *(f"  {words:>6}  {doc}" for doc, words in left)]) if left else "Some code change names every doc.")
+        return 0
     if not args.files and not (args.repo and args.since):
         parser.error("name the changed files, or a repo and the commit to read it from (--repo, --since)")
     cap = args.cap if args.cap is not None else (4 * CAP if args.repo else CAP)

@@ -325,6 +325,39 @@ class TestTheLine(_Workspace):
         self.assertIn("alpha/docs/bake.md (BAKE_LIMIT)", out.getvalue())
 
 
+class TestWhatNoChangeReaches(_Workspace):
+    """A page that restates behavior and names none of its code: no change points at it, so a sweep reads it."""
+
+    PROSE = "# Features\n\n" + "The baker writes each scene once and keeps what it wrote for the next run. " * 6
+
+    def setUp(self):
+        super().setUp()
+        self.write("alpha/docs/overview.md", self.PROSE)
+        self.write("alpha/docs/long.md", self.PROSE * 2)
+        self.write("alpha/CLAUDE.md", "@AGENTS.md\n")
+        self.write("alpha/LICENSE.md", "Permission is hereby granted to any person. " * 20)
+        self.commit("alpha")
+
+    def test_the_pages_no_code_names_are_listed_longest_first(self):
+        found = ad.unreached(self.workspace)
+        self.assertEqual([doc for doc, _ in found], ["alpha/docs/long.md", "alpha/docs/overview.md"])
+        self.assertEqual(found[1][1], len(self.PROSE.split()))
+
+    def test_a_page_some_code_names_is_not_listed(self):
+        self.write("alpha/pkg/overview.py", "DEPTH = 4\n")  # the page is named for it
+        self.commit("alpha")
+        self.assertEqual([doc for doc, _ in ad.unreached(self.workspace)], ["alpha/docs/long.md"])
+
+    def test_the_command_lists_them(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = ad.main(["--unreached"], workspace=self.workspace)
+        self.assertEqual(code, 0)
+        self.assertIn("alpha/docs/long.md", out.getvalue())
+        self.assertNotIn("alpha/docs/bake.md", out.getvalue())
+        self.assertNotIn("LICENSE", out.getvalue())
+
+
 @unittest.skipUnless((ad.WORKSPACE / "uitk" / ".git").exists(), "needs the workspace's repos")
 class TestTheRealWorkspace(unittest.TestCase):
     """Pages the docs sweep of 2026-12-11 corrected, each asked from the code that holds its fact."""

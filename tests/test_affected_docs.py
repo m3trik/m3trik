@@ -168,6 +168,19 @@ class TestWhatAChangeNames(_Workspace):
         self.edit("alpha/pkg/slots/panel.py", "WIDTH = 4", "WIDTH = 8")
         self.assertEqual(self.docs("alpha/pkg/slots/panel.py"), ["alpha/docs/tools/guide_to_panels.md"])
 
+    def test_a_page_about_one_side_of_a_tool_is_named_for_its_folder(self):
+        # A tool's formats page (`scene_exporter_presets.md`) restates what its folder's code reads and names none of it.
+        self.write("alpha/pkg/scene_exporter/options.py", "DEPTH = 4\n")
+        self.write("alpha/pkg/mat/_duplicates.py", "KEEP = 1\n")
+        self.write("beta/docs/formats/scene_exporter_presets.md", "# Presets\n\nThe floor depth is 4.\n")
+        self.write("beta/docs/tools/duplicates_grid.md", "# Duplicate Grid\n\nCopies in rows.\n")
+        self.commit("alpha")
+        self.commit("beta")
+        self.edit("alpha/pkg/scene_exporter/options.py", "DEPTH = 4", "DEPTH = 8")
+        self.edit("alpha/pkg/mat/_duplicates.py", "KEEP = 1", "KEEP = 2")
+        self.assertEqual(self.docs("alpha/pkg/scene_exporter/options.py"), ["beta/docs/formats/scene_exporter_presets.md"])
+        self.assertEqual(self.docs("alpha/pkg/mat/_duplicates.py"), [], "a file's name is no tool: only a folder's leads a page's")
+
     def test_a_page_with_a_common_name_is_not_named_for_a_folder(self):
         self.write("alpha/features/tool/part.py", "X = 1\n")
         self.write("alpha/docs/features.md", "# Features\n\nA list.\n")

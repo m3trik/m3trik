@@ -28,9 +28,10 @@ or more; the file itself; or three of the names the file defines (a new definiti
 no doc yet, and the docs that describe its file are where it belongs). So is a page
 the file itself names (a tool's ``DOCS_URL``), and one named for the file or for a
 folder that holds it, as a tool's page is for its module: it restates the tool and
-names none of its code. Ranked by how much they name, then by
-how near the code they sit, capped at :data:`CAP`. Docs, tests, records (changelogs), archives,
-pack copies and generated files are never listed.
+names none of its code (a longer name its folder's leads too: a tool's formats page).
+Ranked by how much they name, then by how near the code they sit, capped at
+:data:`CAP`. Docs, tests, records (changelogs), archives, pack copies and generated
+files are never listed.
 """
 import argparse
 import ast
@@ -321,15 +322,22 @@ COMMON = frozenset(
 )
 
 
+#: Letters a folder's name needs before a longer page name it leads counts as its own.
+LEAD = 8
+
+
 def _named_for(doc: str, rel: str) -> bool:
     """Whether the page *doc* is named for the file *rel* or for a folder that holds it
-    (in another repo: the folder it is in), as a tool's page is for its module."""
+    (in another repo: the folder it is in), as a tool's page is for its module. A longer
+    name that a folder's leads counts too (``scene_exporter_presets`` for ``scene_exporter/``)."""
     page = _stem(Path(doc).stem)
     if len(page) < 5 or page in COMMON:
         return False
     path = Path(rel)
-    folders = path.parts[1:-1] if doc.split("/")[0] == path.parts[0] else path.parts[-2:-1]
-    return page in {_stem(path.stem), *(_stem(part) for part in folders)}
+    folders = {_stem(part) for part in (path.parts[1:-1] if doc.split("/")[0] == path.parts[0] else path.parts[-2:-1])}
+    if page == _stem(path.stem) or page in folders:
+        return True
+    return any(len(folder) >= LEAD and folder not in COMMON and page.startswith(folder) for folder in folders)
 
 
 def _named_by(code: str, doc: str, repo: str, addresses: Counter) -> bool:

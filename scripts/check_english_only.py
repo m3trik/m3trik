@@ -269,6 +269,34 @@ def _repo_lines(repo_dir: str, label: str, baseline: Optional[str]) -> Tuple[Lis
         return [], [], str(error)
 
 
+def _end_with_parent() -> None:
+    """A worker's first act: end this process when the one that started it ends.
+
+    A run killed outright (a timeout's kill: the Stop hook's, ``affected_gates``')
+    shuts no pool down, and its workers then wait for good on a queue no one will
+    fill: every worker holds the queue's writing end too, so none ever reads its
+    end. This one watches the parent itself.
+    """
+    import multiprocessing
+    import threading
+    from multiprocessing.connection import wait
+
+    parent = multiprocessing.parent_process()
+    if parent is None:
+        return
+
+    def watch() -> None:
+        wait([parent.sentinel])
+        os._exit(1)
+
+    threading.Thread(target=watch, name="end-with-parent", daemon=True).start()
+
+
+def _pool(workers: int) -> ProcessPoolExecutor:
+    """The pool the repos are read in, a process each, none outliving this run."""
+    return ProcessPoolExecutor(max_workers=workers, initializer=_end_with_parent)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):  # before -h: the docstring holds a star
         sys.stdout.reconfigure(errors="backslashreplace")
@@ -295,7 +323,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # counts' path goes with the work, since a worker starts from this file anew.
     frozen = [_spelling().BASELINE] * len(names)
     if len(names) > 1:
-        with ProcessPoolExecutor(max_workers=min(len(names), os.cpu_count() or 2)) as pool:
+        with _pool(min(len(names), os.cpu_count() or 2)) as pool:
             read = list(pool.map(_repo_lines, dirs, names, frozen))
     else:
         read = [_repo_lines(dirs[0], names[0], frozen[0])]

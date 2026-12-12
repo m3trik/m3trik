@@ -254,5 +254,58 @@ class TestMain(_RepoCase):
         self.assertIn("broken", out)
 
 
+class TestThePoolEndsWithItsRun(unittest.TestCase):
+    """A run killed at a timeout (the Stop hook's, ``affected_gates``') takes its workers with it."""
+
+    @staticmethod
+    def _alive(pid: int) -> bool:
+        if os.name == "nt":
+            listed = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"], capture_output=True, text=True
+            ).stdout
+            return f'"{pid}"' in listed
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        return True
+
+    def test_a_killed_run_leaves_no_worker_behind(self):
+        """Each killed run left its workers (twelve, one a repo) waiting on a queue
+        no one would fill again: 58 of them were found alive days later."""
+        import time
+
+        body = (
+            "import os, sys, time\n"
+            f"sys.path.insert(0, {SCRIPTS!r})\n"
+            "import check_english_only as gate\n"
+            "if __name__ == '__main__':\n"
+            "    pool = gate._pool(2)\n"
+            "    list(pool.map(abs, [1, 2]))\n"
+            "    print(' '.join(str(pid) for pid in pool._processes), flush=True)\n"
+            "    time.sleep(120)\n"
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            script = os.path.join(folder, "run.py")
+            with open(script, "w", encoding="utf-8") as handle:
+                handle.write(body)
+            run = subprocess.Popen([sys.executable, script], stdout=subprocess.PIPE, text=True)
+            try:
+                workers = [int(pid) for pid in run.stdout.readline().split()]
+                self.assertEqual(len(workers), 2, workers)
+                self.assertTrue(all(self._alive(pid) for pid in workers))
+            finally:
+                run.kill()
+                run.wait(timeout=30)
+                run.stdout.close()
+            end = time.monotonic() + 20
+            while time.monotonic() < end and any(self._alive(pid) for pid in workers):
+                time.sleep(0.25)
+            left = [pid for pid in workers if self._alive(pid)]
+            for pid in left:  # never leave what this test started
+                subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True) if os.name == "nt" else os.kill(pid, 9)
+            self.assertEqual(left, [], "workers outlived their killed run")
+
+
 if __name__ == "__main__":
     unittest.main()

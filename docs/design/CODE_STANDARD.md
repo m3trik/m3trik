@@ -113,6 +113,8 @@ When an alias is the better choice:
 
 **A package no project uses may waive back-compat**, its reason declared in its `pyproject.toml` (`[tool.m3trik.api] no_back_compat = "<why>"`, unitytk's): then no window holds its removals, none owes a `MOVED_NAMES` row and a notice is due by its version alone, while a removal still owes its minor bump; every other package keeps the rule.
 
+**Code no caller imports is no contract**: an exec-template (`templates/`), a plug-in another application loads from its folder (`plugin_src/`) and a `_`-prefixed package's modules stay in the surface, which documents them, but a removal there owes no row and no bump (`check_api_surface.py` `SEMVER_EXEMPT_DIRS`).
+
 In a DCC, set `Deprecation.sink` once at startup (`cmds.warning`, or a logger): `DeprecationWarning` is hidden outside `__main__`, so otherwise no user ever sees one. It is additive — `warnings.warn` still fires, so `assertWarns` and `-W error` keep working.
 
 Nothing about the surface is committed: it is read live from source (`ApiSurface.read`), so no generated file goes stale. At review, `check_api_surface.py <pkg> --changes` shows the delta since the last release tag and `--shadows` the names two packages define; push.ps1's semver gate reads the same delta.

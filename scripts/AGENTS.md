@@ -14,7 +14,7 @@
 | `generate_workspace_inventory.py` (+ `Generate-WorkspaceInventory.ps1`) | `docs/workspace_repo_inventory.{md,json}` | |
 | `sync_unity_samples.py [--check]` | unitytk `Samples~/`, `samples` | Recipes: `unity_samples/`. Maya: local, `push.ps1`; `PRODUCER = "python"`: here. |
 | `generate_readme_diagrams.py [--check] [--prune]` | `docs/diagrams/`, README `diagram:` blocks | |
-| `record_demos.py <demo…>` | each tool's demo: one segment, `<demo>.gif` beside its guide; several, a GIF each and `<demo>.mp4` | Scenarios: `demos/` (`HOST`: maya, unity, qt). A page demo needs Playwright + Edge in the launcher's Python; `--compose-only` rewords captions without recording. |
+| `record_demos.py <demo…>` | each tool's demo: one segment, `<demo>.gif` beside its guide; several, a GIF each and `<demo>.mp4` | Scenarios: `demos/` (`HOST`: maya, unity, qt). A page demo needs Playwright + Edge in the launcher's Python; `--compose-only` rewords captions without recording. `front_page` (tentacle's `docs/demo.gif`) and `workflow` need `MAYATK_TEST_ASSETS`; `workflow`'s last beat records in a Blender its run launches (`demos/blender_host.py`). |
 | `build_stingray_ao_presets.py [--check]` | `mayatk/mat_utils/shaderfx/Standard_{Masked,Transparent}_AO.sfx` | |
 | `scaffold_unity_part.py <kind> <name>` | a unitytk part: folders, asmdefs, `.meta`s, a failing test | One-off; refuses to overwrite. |
 | `setup_workspace.py [--apply]` | the workspace around a clone of m3trik: the other repos, the `.venv`, the root's instruction files | Plans by default; leaves what exists as it is. |

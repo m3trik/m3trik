@@ -254,27 +254,63 @@ class TestMain(_RepoCase):
         self.assertIn("broken", out)
 
 
+class _Worker:
+    """A pool worker this test started, watched until it ends: on Windows through a handle, which names that
+    process however long it takes to end (its ID, polled, may name a later one: under load the poll failed once);
+    elsewhere by its ID."""
+
+    def __init__(self, pid: int):
+        self.pid, self._handle = pid, None
+        if os.name == "nt":
+            import ctypes
+
+            kernel = self._kernel = ctypes.WinDLL("kernel32")
+            kernel.OpenProcess.restype = ctypes.c_void_p
+            kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+            kernel.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+            kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+            self._handle = kernel.OpenProcess(0x00100000 | 0x0001, False, pid)  # SYNCHRONIZE | TERMINATE
+
+    def ended(self, seconds: float) -> bool:
+        """Whether it has ended, waiting *seconds* at most."""
+        if os.name == "nt":  # no handle: no such process to open
+            return not self._handle or self._kernel.WaitForSingleObject(self._handle, int(seconds * 1000)) == 0
+        import time
+
+        end = time.monotonic() + seconds
+        while True:
+            try:
+                os.kill(self.pid, 0)
+            except OSError:
+                return True
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.1)
+
+    def end(self) -> None:
+        """End it, one still running: never leave what this test started."""
+        if os.name != "nt":
+            os.kill(self.pid, 9)
+        elif self._handle:
+            self._kernel.TerminateProcess(self._handle, 1)
+        self.close()
+
+    def close(self) -> None:
+        if self._handle:
+            self._kernel.CloseHandle(self._handle)
+            self._handle = None
+
+
 class TestThePoolEndsWithItsRun(unittest.TestCase):
     """A run killed at a timeout (the Stop hook's, ``affected_gates``') takes its workers with it."""
 
-    @staticmethod
-    def _alive(pid: int) -> bool:
-        if os.name == "nt":
-            listed = subprocess.run(
-                ["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"], capture_output=True, text=True
-            ).stdout
-            return f'"{pid}"' in listed
-        try:
-            os.kill(pid, 0)
-        except OSError:
-            return False
-        return True
+    #: Seconds a worker has to end once its run is killed. One left behind waits on its queue for good, so a longer
+    #: wait never lets one pass; it only spares a loaded machine a false failure.
+    GRACE = 60
 
     def test_a_killed_run_leaves_no_worker_behind(self):
         """Each killed run left its workers (twelve, one a repo) waiting on a queue
         no one would fill again: 58 of them were found alive days later."""
-        import time
-
         body = (
             "import os, sys, time\n"
             f"sys.path.insert(0, {SCRIPTS!r})\n"
@@ -290,21 +326,22 @@ class TestThePoolEndsWithItsRun(unittest.TestCase):
             with open(script, "w", encoding="utf-8") as handle:
                 handle.write(body)
             run = subprocess.Popen([sys.executable, script], stdout=subprocess.PIPE, text=True)
+            workers = []
             try:
-                workers = [int(pid) for pid in run.stdout.readline().split()]
-                self.assertEqual(len(workers), 2, workers)
-                self.assertTrue(all(self._alive(pid) for pid in workers))
+                workers = [_Worker(int(pid)) for pid in run.stdout.readline().split()]
+                self.assertEqual(len(workers), 2, [worker.pid for worker in workers])
+                self.assertFalse(any(worker.ended(0) for worker in workers), "a worker ended before its run")
             finally:
                 run.kill()
                 run.wait(timeout=30)
                 run.stdout.close()
-            end = time.monotonic() + 20
-            while time.monotonic() < end and any(self._alive(pid) for pid in workers):
-                time.sleep(0.25)
-            left = [pid for pid in workers if self._alive(pid)]
-            for pid in left:  # never leave what this test started
-                subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True) if os.name == "nt" else os.kill(pid, 9)
-            self.assertEqual(left, [], "workers outlived their killed run")
+            left = [worker for worker in workers if not worker.ended(self.GRACE)]
+            for worker in workers:
+                if worker in left:
+                    worker.end()
+                else:
+                    worker.close()
+            self.assertEqual([worker.pid for worker in left], [], "workers outlived their killed run")
 
 
 if __name__ == "__main__":

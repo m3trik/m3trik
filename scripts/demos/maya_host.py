@@ -55,13 +55,19 @@ class MayaHost:
         return widget
 
     @classmethod
+    def menu(cls):
+        """Tentacle's marking menu in this Maya, built on the first call: what opens every panel and app."""
+        if cls._mm is None:
+            from tentacle.tcl import Tcl
+
+            cls._mm = Tcl.build(key_show="Z")
+        return cls._mm
+
+    @classmethod
     def panel(cls, name, rect=None):
         """Open tentacle's *name* panel (its menu built first); placed at *rect* when given."""
-        from tentacle.tcl import Tcl
-
-        if cls._mm is None:
-            cls._mm = Tcl.build(key_show="Z")
-        ui = cls._mm.sb.handlers.marking_menu.show(name) or getattr(cls._mm.sb.loaded_ui, name)
+        menu = cls.menu()
+        ui = menu.sb.handlers.marking_menu.show(name) or getattr(menu.sb.loaded_ui, name)
         if rect:
             ui.setGeometry(*rect)
         return ui
@@ -70,11 +76,7 @@ class MayaHost:
     def app(cls, name, engine=None, rect=None):
         """Open the extapps app *name* as tentacle opens it from a host's menu: through the external-app handler,
         handed the host's bridge class *engine* (``mtk.WebXrPreview``) before it shows; placed at *rect* when given."""
-        if cls._mm is None:
-            from tentacle.tcl import Tcl
-
-            cls._mm = Tcl.build(key_show="Z")
-        ui = cls._mm.sb.handlers.external_app.launch(name, show=False)
+        ui = cls.menu().sb.handlers.external_app.launch(name, show=False)
         if engine is not None:
             ui.slots.engine = engine
         ui.show()

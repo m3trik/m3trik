@@ -67,6 +67,13 @@ WIRING_EXEMPT = {
         "(claude/hooks/hooks.py), outside any repo's workflows; CI runs each "
         "gate whole, so there is no selection for it to make."
     ),
+    "affected_docs": (
+        "A reader, not a gate: it names the docs that describe what a change "
+        "touched, for the turn that made it to read them against it, and never "
+        "fails. affected_gates.py prints its line (the plugin's Stop hook), and "
+        "a release's preflight asks it for the pages the release left as they "
+        "were (m3trik/AGENTS.md); a workflow has no change to read it against."
+    ),
     "american_spelling": (
         "No gate of its own: the English gate (check_english_only.py, wired) "
         "imports its words and readers and holds the frozen count with them. Its "

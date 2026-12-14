@@ -33,11 +33,22 @@ by a folder that holds it (``## anim_utils``) or that writes the path of the fol
 is in (``engines/shots/manifest/mapping/``; :data:`BROAD` files at most), and one named for the file or for a
 folder that holds it, as a tool's page is for its module: it restates the tool and
 names none of its code (a longer name its folder's leads too: a tool's formats page).
-A page is named for another repo's code only where its own repo is built on that one
-(its ``pyproject.toml``, through any depth): beside or above it, a shared name is chance.
+A page of another repo counts the code's names it holds, and its own name, only where its
+repo is built on the code's (its ``pyproject.toml``, through any depth): beside or above
+it, a shared name is chance, unless the page writes the file's path or the file names the
+page. A name that only takes another's as its own (``Qt = QtCore.Qt``) is no definition.
 Ranked by how much they name, then by how near the code they sit, capped at
 :data:`CAP`. Docs, records (changelogs), archives, pack copies and generated files are never
 listed, and a test's change lists none (a test runner's does: its README restates it).
+
+**Built from.** Which docs are generated or vendored is ``check_docs``'s, what each repo is
+built on ``check_layers``'s. pythontk's readers answer other questions: ``ptk.DocAudit``
+resolves a page's fenced examples against the live packages (whether a name exists, not
+which pages name a changed one), and ``ptk.ApiSurface.read`` keeps a package's public
+names, each with the line it starts at. A change needs every definition of one file, a
+private one too (pages restate them), with the lines each spans, in the text git holds
+before the change as in the new one, and in C#, PowerShell and JavaScript as well: so this
+reads each file's syntax tree, or its declarations, itself.
 """
 import argparse
 import ast
@@ -129,8 +140,11 @@ def _python(text: str) -> Optional[List[Definition]]:
         return min([node.lineno, *(item.lineno for item in getattr(node, "decorator_list", ()))])
 
     def assigned(node) -> List[str]:
+        """The names *node* assigns: none that only takes another's name as its own (``Qt = QtCore.Qt``)."""
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        return [target.id for target in targets if isinstance(target, ast.Name)]
+        value = node.value
+        borrowed = value.attr if isinstance(value, ast.Attribute) else getattr(value, "id", None)
+        return [target.id for target in targets if isinstance(target, ast.Name) and target.id != borrowed]
 
     named = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
     found = []
@@ -532,16 +546,18 @@ def rank(changes: Sequence[tuple], workspace: Path = WORKSPACE, cap: int = CAP) 
         sections, written, home = _sections(text), _folders(text), doc.split("/")[0]
         for file in changed:
             own = home == file.repo
+            built_on = own or file.repo in below.get(home, ())  # else the page's names and title match the file's by chance
             named = _names_file(text, file.rel, doc, workspace)
-            titled = file.by_place and (own or file.repo in below.get(home, ())) and _named_for(doc, file.rel)
+            titled = file.by_place and built_on and _named_for(doc, file.rel)
             linked = _named_by(file.text, doc, file.repo, addresses)
             beside = bool(named or titled or linked)  # the page is about this file: a common word in it means the file's
+            spoken = built_on or beside  # the names its code spans share with the file are the file's
             used = Counter()
             if file.by_place and own:
                 used.update({sections[stem]: 2 for stem in file.folders.intersection(sections)})
                 if file.inside.intersection(written) and _is_part((workspace / file.rel).parent, sizes):
                     used[Path(file.rel).parent.name + "/"] += 2
-            for owner, member in file.hit:
+            for owner, member in file.hit if spoken else ():
                 if not names[owner] or (_common(owner) and not beside):
                     continue
                 if not member:
@@ -550,7 +566,7 @@ def rank(changes: Sequence[tuple], workspace: Path = WORKSPACE, cap: int = CAP) 
                     used[f"{owner}.{member}"] += 3 * min(names[member], 10)
                 elif names[owner] > 1:
                     used[owner] += min(names[owner], 5)
-            defined = sum(1 for owner in file.owners if names[owner] and not _common(owner))
+            defined = sum(1 for owner in file.owners if names[owner] and not _common(owner)) if spoken else 0
             if not (used or beside or defined >= 3):
                 continue
             scores[doc] += sum(used.values()) + defined + 2 * min(named, 4) + 4 * titled + 5 * linked + _shared(doc, file.rel)

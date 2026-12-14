@@ -912,7 +912,9 @@ class TestExport(unittest.TestCase):
         mayapy opens the person's default project: the audio sample's build
         rewrote ``cache/audio/untitled_composite.wav`` there on every run
         (seen 2026-12-12). The driver opens a project under the run's output
-        before each recipe. Added: 2026-12-12"""
+        before each recipe; where Maya is, the real run holds where the cache
+        lands (``test_the_real_export_matches_the_committed_samples``).
+        Added: 2026-12-12"""
         import pythontk as ptk
 
         seen = {}
@@ -1098,9 +1100,21 @@ class TestMain(unittest.TestCase):
 
     @unittest.skipUnless(s.find_mayapy(), "no Maya installed: the real export runs where Maya is")
     def test_the_real_export_matches_the_committed_samples(self):
-        """One real run: the recipes in an owned mayapy this run launches."""
-        code, said = _run(["--check"])
+        """One real run: the recipes in an owned mayapy this run launches. What
+        a recipe writes into the current project lands in the run's output: the
+        audio sample's composite cache, which the person's default project took
+        on every run (seen 2026-12-12)."""
+        real, cached = s.export, []
+
+        def export(found, out_root, mayapy):
+            produced = real(found, out_root, mayapy)
+            cached.extend(Path(out_root).rglob("*_composite.wav"))
+            return produced
+
+        with patch.object(s, "export", side_effect=export):
+            code, said = _run(["--check"])
         self.assertEqual(code, 0, said)
+        self.assertTrue(cached, "the audio sample's composite cache is outside the run's output")
 
 
 if __name__ == "__main__":

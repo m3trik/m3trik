@@ -97,7 +97,6 @@
   "tests/test_arnold_bridge.py": 1,
   "tests/test_curtain.py": 1,
   "tests/test_fbx_utils.py": 1,
-  "tests/test_mat_updater.py": 4,
   "tests/test_node_utils.py": 1,
   "tests/test_render_opacity.py": 2,
   "tests/test_render_opacity_export.py": 1,

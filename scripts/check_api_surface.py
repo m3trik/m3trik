@@ -1272,9 +1272,13 @@ def _deprecation_section(
 #: breaks no consumer -- the root CLAUDE.md exempts "exec-templates" from the
 #: encapsulation rule for the same reason. Every ``templates/`` directory in
 #: the ecosystem is of this kind (the two bridge template sets, both marmoset
-#: sets, both substance sets, extapps' marmoset workflow). They stay IN the
-#: surface, which documents them; they simply never owe a version bump.
-SEMVER_EXEMPT_DIRS = ("templates",)
+#: sets, both substance sets, extapps' marmoset workflow). A ``plugin_src/``
+#: tree is the same kind: a plug-in another application loads from its folder
+#: (Substance Painter's ``substance_rpc``), which nothing imports by its dotted
+#: path (the root CLAUDE.md exempts ``plugin_src/`` from encapsulation too).
+#: They stay IN the surface, which documents them; they simply never owe a
+#: version bump.
+SEMVER_EXEMPT_DIRS = ("templates", "plugin_src")
 
 
 def _is_semver_exempt(key: str) -> bool:

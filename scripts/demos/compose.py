@@ -8,11 +8,12 @@ stage is its own: a scene beside its panel, or the panel alone); all of them, ea
 become ``<demo>.mp4`` at the largest. Nothing here needs the host: reword a caption in the log and
 encode again.
 """
+import filecmp
 import json
 import os
 import subprocess
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 #: Where each demo's clips live: the docs of the repo whose page embeds them.
 TARGETS = {
@@ -29,7 +30,17 @@ TARGETS = {
     "color_swap": "extapps/docs/images",
     "map_compositor": "extapps/docs/images",
     "webxr_preview": "extapps/docs/images",
+    "front_page": "tentacle/docs",
+    "workflow": "tentacle/docs",
 }
+#: A clip named for something other than its demo: the front page's keeps the name its README has always linked.
+CLIP_NAMES = {"front_page": "demo"}
+#: The most beats in a row a demo's clip shows of a picture that does not change, beyond the beats a step holds one
+#: (``Stage.wait``: one record with its own count). The stage settles in real time while a menu opens or a tool works,
+#: a frame each beat, and in a story of many menus those repeats are dead time. A demo with no row is shown whole.
+STILL_BEATS = {"front_page": 1, "workflow": 1}
+#: What of a frame's record, beside its picture, makes it a change from the one before.
+STILL_KEYS = ("cursor", "pressed", "mods", "caption")
 TITLES = {
     "shot_sequencer": "Shot Sequencer",
     "shot_manifest": "Shot Manifest",
@@ -44,6 +55,8 @@ TITLES = {
     "color_swap": "Color Swap",
     "map_compositor": "Map Compositor",
     "webxr_preview": "WebXR Preview",
+    "front_page": "Tentacle",
+    "workflow": "Tentacle",
 }
 
 FPS = 20
@@ -54,7 +67,13 @@ GIF_WIDTH = 1280
 #: How a segment's GIF is drawn: at :data:`GIF_WIDTH`, half the beat rate, on one palette of up to 256 colors counted
 #: over every whole frame. Counted over what changes between frames (``diff``) it starved what holds still, the scene in
 #: a viewport: an orange door went red-brown in bands; whole frames cost a few per cent (210 to 214 KB on the same clip).
-GIF = {"width": GIF_WIDTH, "fps": FPS // 2, "stats": "full", "colors": 256, "dither": "bayer:bayer_scale=5"}
+#: ``hold``: a pixel within that many levels of the value shown keeps it (:func:`held`). A viewport redraws a still scene a
+#: level or two off, and over half the pixels that change between two frames change by 3 levels or less; each breaks the
+#: GIF's run of unchanged pixels. Held at 2, the front page's clip at 1280 went from 1,420,908 to 1,162,264 bytes and
+#: the workflow's grid beat from 43 to 32 KB a second, text and shading as before (measured 12-13: the dither off cut
+#: 15 per cent but banded a cabinet's shading; 128 colors blotched the canisters; 64 posterized them; ``diff_mode``
+#: weighed nothing; a held clip held at 3 or 6 gained under 2 per cent more).
+GIF = {"width": GIF_WIDTH, "fps": FPS // 2, "stats": "full", "colors": 256, "dither": "bayer:bayer_scale=5", "hold": 2}
 #: A clip whose frames are a camera's render (shaded, lit, the whole view moving as the eyes turn) packs into a GIF
 #: many times worse than a window's: the walked task is drawn from 800 wide at 10 frames a second, ordered-dithered on
 #: the full 256 colors (832 wide at 8 with error diffusion, the look before the room wore photographed surfaces, came
@@ -65,10 +84,15 @@ GIF_CLIPS = {
     ("unity_manifest", "play"): {"width": 800, "fps": 10, "colors": 256, "dither": "bayer:bayer_scale=3"},
 }
 #: The most a clip weighs, in bytes: a page that embeds another repository's image is served it through a proxy that
-#: stops at about 5 MB. A clip over it is drawn again :data:`GIF_STEP` pixels narrower, until it fits or would be
-#: narrower than :data:`GIF_FLOOR`: the cap is what is declared, and a width gives way to it (a played task's length
-#: differs a little run to run: 704 wide came to 4.9 MB one run and 5.25 the next).
+#: stops at about 5 MB (a played task's length differs a little run to run: 704 wide came to 4.9 MB one run and 5.25
+#: the next). A clip over it is drawn again at its width by each :data:`GIF_SQUEEZE` in turn, and only then
+#: :data:`GIF_STEP` pixels narrower on the last, until it fits or would be narrower than :data:`GIF_FLOOR`; a clip
+#: squeezed or narrowed is said to be. USER 12-13: "We should be able to compress using ffmpeg without screwing up the
+#: resolution": a panel's text read at its own pixels is what the clip shows, so the width gives way last.
 GIF_LIMIT = 4800000
+#: The squeezes, mildest first: a lower frame rate (a pointer's glide a little less smooth: 6 per cent off the front
+#: page's clip), then fewer colors as well (a scene's shading a little blotchy; 128 colors alone took 12 per cent off).
+GIF_SQUEEZE = ({"fps": 8}, {"fps": 8, "colors": 128})
 GIF_STEP = 32
 GIF_FLOOR = 480
 INK, PAPER, ACCENT, MUTED = (236, 238, 240), (24, 26, 29), (255, 196, 46), (140, 146, 152)
@@ -124,6 +148,23 @@ def read(frames_dir):
                 break
             record["caption"] = first
     return [segment for segment in found if segment["frames"]]
+
+
+def cut_stills(frames_dir, frames, most):
+    """*frames* without their dead time: of a run of single-beat frames that repeat the frame before them (the same
+    picture, pointer, button, keys and caption), the first *most* are kept. A frame held longer is kept whole."""
+    def repeats(record, before):
+        return (record["hold"] == 1 and all(record.get(key) == before.get(key) for key in STILL_KEYS)
+                and filecmp.cmp(os.path.join(frames_dir, record["file"]), os.path.join(frames_dir, before["file"]),
+                                shallow=False))
+
+    kept, run, before = [], 0, None
+    for record in frames:
+        run = run + 1 if before is not None and repeats(record, before) else 0
+        if run <= most:
+            kept.append(record)
+        before = record
+    return kept
 
 
 def stills(frames_dir):
@@ -208,6 +249,16 @@ def _write(path, size, images, arguments):
     return path
 
 
+def held(shown, image, levels):
+    """*image* as shown after *shown*: each pixel within *levels* of the value shown, on every channel, keeps it (no
+    *shown*, or no *levels*: *image* as drawn). See :data:`GIF`'s ``hold``."""
+    if shown is None or not levels:
+        return image
+    red, green, blue = ImageChops.difference(shown, image).split()
+    still = ImageChops.lighter(ImageChops.lighter(red, green), blue).point(lambda value: 255 if value <= levels else 0)
+    return Image.composite(shown, image, still)
+
+
 def gif_look(demo, segment, width=GIF_WIDTH):
     """How *demo*'s *segment* GIF is drawn: :data:`GIF`, or the clip's own :data:`GIF_CLIPS` row (*width*: the plain
     clips' width)."""
@@ -216,9 +267,11 @@ def gif_look(demo, segment, width=GIF_WIDTH):
     return look
 
 
-def gif_filter(demo, segment, width=GIF_WIDTH, narrower=0):
-    """ffmpeg's filter for *demo*'s *segment* GIF, by its :func:`gif_look`, *narrower* pixels narrower."""
+def gif_filter(demo, segment, width=GIF_WIDTH, narrower=0, squeeze=None):
+    """ffmpeg's filter for *demo*'s *segment* GIF, by its :func:`gif_look` and a :data:`GIF_SQUEEZE` row *squeeze*,
+    *narrower* pixels narrower."""
     look = gif_look(demo, segment, width)
+    look.update(squeeze or {})
     look["width"] -= narrower
     return ("fps=%(fps)d,scale=%(width)d:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=%(stats)s:max_colors=%(colors)d[p];"
             "[b][p]paletteuse=dither=%(dither)s:diff_mode=rectangle" % look)
@@ -243,6 +296,10 @@ def encode(frames_dir, demo, workspace, gif_width=GIF_WIDTH):
                 raise ValueError("segment %r changes size at %s (%dx%d after %dx%d): reframe the stage right after the "
                                  "next segment begins" % ((segment["name"], record["file"]) + own + first))
 
+    if demo in STILL_BEATS:
+        for segment in segments:
+            segment["frames"] = cut_stills(frames_dir, segment["frames"], STILL_BEATS[demo])
+
     def shown(segment, tail=FPS, within=None):
         frames = segment["frames"]
         keys = any(record.get("mods") for record in frames)  # the keys' chips, where the segment holds one
@@ -255,18 +312,35 @@ def encode(frames_dir, demo, workspace, gif_width=GIF_WIDTH):
         path = os.path.join(target, demo + ("_" + name if name else "") + ".png")
         Image.open(os.path.join(frames_dir, file)).convert("RGB").save(path, optimize=True)
         written.append(path)
+    def gif_shown(segment, levels):
+        before = None
+        for image, beats in shown(segment):
+            before = held(before, image, levels)
+            yield before, beats
+
     alone = len(segments) == 1  # a tool's one GIF (its guide leads with it): named for the tool, and no joined MP4
     for segment in segments:
-        path = os.path.join(target, "%s.gif" % demo if alone else "%s_%s.gif" % (demo, segment["name"]))
+        clip = CLIP_NAMES.get(demo, demo)
+        path = os.path.join(target, "%s.gif" % clip if alone else "%s_%s.gif" % (clip, segment["name"]))
         own = sizes[segment["name"]]
-        look = gif_look(demo, segment["name"], gif_width)["width"]
-        first = max(0, look - own[0])  # never drawn wider than its frames: a panel alone keeps its pixels
-        for narrower in range(first, max(first + 1, look - GIF_FLOOR + 1), GIF_STEP):
-            _write(path, own, shown(segment), ["-vf", gif_filter(demo, segment["name"], gif_width, narrower), "-loop", "0"])
+        look = gif_look(demo, segment["name"], gif_width)
+        first = max(0, look["width"] - own[0])  # never drawn wider than its frames: a panel alone keeps its pixels
+        # At its width as it is drawn, then squeezed, then narrower on the last squeeze (GIF_LIMIT).
+        tries = [(first, None)] + [(first, squeeze) for squeeze in GIF_SQUEEZE]
+        tries += [(narrower, GIF_SQUEEZE[-1]) for narrower in range(first + GIF_STEP, look["width"] - GIF_FLOOR + 1, GIF_STEP)]
+        for narrower, squeeze in tries:
+            arguments = ["-vf", gif_filter(demo, segment["name"], gif_width, narrower, squeeze), "-loop", "0"]
+            _write(path, own, gif_shown(segment, look.get("hold", 0)), arguments)
             if os.path.getsize(path) <= GIF_LIMIT:
                 break
-        else:  # still over at its floor: said, never passed off as fitting
-            print("over the limit (%d bytes) at its narrowest, %d wide: %s" % (GIF_LIMIT, look - narrower, path), flush=True)
+        final = dict(look, **(squeeze or {}))
+        drawn = "%d wide at %d fps on %d colors" % (final["width"] - narrower, final["fps"], final["colors"])
+        if os.path.getsize(path) > GIF_LIMIT:  # still over at its floor: said, never passed off as fitting
+            print("over the limit (%d bytes) at its narrowest, %s: %s" % (GIF_LIMIT, drawn, path), flush=True)
+        elif narrower > first:
+            print("narrowed to fit (%d bytes), %s: %s" % (GIF_LIMIT, drawn, path), flush=True)
+        elif squeeze:
+            print("compressed to fit (%d bytes), %s: %s" % (GIF_LIMIT, drawn, path), flush=True)
         written.append(path)
 
     def joined():

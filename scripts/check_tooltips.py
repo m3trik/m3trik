@@ -221,6 +221,31 @@ def scan_python(path, tree, fmt_cls, failures, verbose):
     return checked, skipped
 
 
+#: The ``.ui`` elements Designer names (its Object Inspector): a finding in a form names the one holding it.
+_UI_OBJECTS = ("widget", "layout", "spacer", "action", "actiongroup")
+
+
+def _ui_strings(root):
+    """``(where, property, text)`` of each ``<string>`` in a ``.ui`` tree: *where* names the object and the
+    property holding it as Designer does (``b001 toolTip``; a combo box item's is its combo box's)."""
+    found = []
+
+    def walk(node, owner, held_by):
+        for child in node:
+            name = child.get("name") or ""
+            if child.tag == "string":
+                where = " ".join(part for part in (owner, held_by) if part) or "the form"
+                found.append((where, held_by, child.text or ""))
+            walk(
+                child,
+                name if child.tag in _UI_OBJECTS and name else owner,
+                name if child.tag in ("property", "attribute") else held_by,
+            )
+
+    walk(root, "", "")
+    return found
+
+
 def scan_ui(path, failures, verbose):
     """Check ``toolTip`` property strings declared in a Qt Designer file."""
     checked = 0
@@ -229,19 +254,19 @@ def scan_ui(path, failures, verbose):
     except ET.ParseError as e:
         failures.append((path, 0, f"unparseable .ui: {e}"))
         return 0
-    for prop in root.iter("property"):
-        if prop.get("name") != "toolTip":
+    for where, held_by, text in _ui_strings(root):
+        if held_by != "toolTip":
             continue
-        text = (prop.findtext("string") or "").strip()
+        text = text.strip()
         # Plain text is fine — Qt only parses strings that look like markup.
         if not text or "<" not in text:
             continue
         checked += 1
         err = is_well_formed(text)
         if err:
-            failures.append((path, 0, err))
+            failures.append((path, 0, f"{where}: {err}"))
         elif verbose:
-            print(f"    ok {path} (toolTip)")
+            print(f"    ok {path} ({where})")
     return checked
 
 
@@ -305,14 +330,13 @@ def scan_panel_ui(path, rel, failures):
     except ET.ParseError:
         return 0  # scan_ui reports the file
     seen = 0
-    for node in root.iter("string"):
-        text = node.text or ""
+    for where, _held_by, text in _ui_strings(root):
         if not text.strip():
             continue
         seen += 1
         found = sentence_dash(text)
         if found:
-            failures.append((rel, 0, f"sentence dash: {found!r}"))
+            failures.append((rel, 0, f"{where}: sentence dash: {found!r}"))
     return seen
 
 

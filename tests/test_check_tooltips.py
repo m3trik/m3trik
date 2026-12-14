@@ -46,6 +46,27 @@ class TestIsWellFormed(unittest.TestCase):
     def test_unbalanced_tag_is_flagged(self):
         self.assertIsNotNone(ct.is_well_formed("<p><b>unclosed</p>"))
 
+    def test_a_ui_tooltip_is_flagged_by_its_widget(self):
+        """A .ui finding named its file alone: which of a panel's tooltips broke was left to a search."""
+        import tempfile
+
+        ui = (
+            '<ui><widget class="QWidget" name="panel"><widget class="QPushButton" name="b001">'
+            '<property name="toolTip"><string>&lt;b&gt;Fine&lt;/b&gt;</string></property></widget>'
+            '<widget class="QComboBox" name="cmb002"><item><property name="toolTip">'
+            "<string>&lt;p&gt;if &lt; 0.5&lt;/p&gt;</string></property></item></widget>"
+            '</widget><action name="tb003"><property name="toolTip">'
+            "<string>&lt;b&gt;open&lt;/p&gt;</string></property></action></ui>"
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "panel.ui")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(ui)
+            failures = []
+            self.assertEqual(ct.scan_ui(path, failures, False), 3)
+        found = [message.split(":")[0] for _path, _line, message in failures]
+        self.assertEqual(found, ["cmb002 toolTip", "tb003 toolTip"])
+
 
 class TestTooltipCallDetection(unittest.TestCase):
     """Only real tooltip builders are evaluated, however they were reached."""
@@ -293,6 +314,7 @@ class TestPanelTextDashes(unittest.TestCase):
             failures = []
             seen = ct.scan_panel_ui(path, "tentacle/tentacle/ui/tools/panel.ui", failures)
             self.assertEqual((seen, len(failures)), (2, 1))
+            self.assertTrue(failures[0][2].startswith("b000 toolTip: sentence dash"), failures[0][2])
             self.assertEqual(
                 ct.scan_panel_ui(path, "mayatk/mayatk/ui/panel.ui", []), 0
             )

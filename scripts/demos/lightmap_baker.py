@@ -120,7 +120,8 @@ def s_lightmap_baker(run):
     stage.wait(1.6)
     cmds.file(save=True)  # the maps land in the project's lightmaps folder
     stage.say("Manage: every map the scene reads, and its state")
-    run.log("page", how=stage.pick(ui.cmb_page, "Manage"), maps=ui.tbl_maps.rowCount())
+    stage.tab(ui.tabs, "Manage")
+    run.log("page", maps=ui.tbl_maps.rowCount())
     stage.wait(1.8)
     stage.say("Slide the new filter along the tray and save: Manage marks only what the move reaches")
     for _ in range(6):

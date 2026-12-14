@@ -110,12 +110,10 @@ class PageView:
         self.pointer("down", (x0, y0))
         stage.buttons = QtCore.Qt.LeftButton
         here = (x0, y0)
-        for beat in range(1, beats + 1):
-            t = beat / float(beats)
-            eased = t * t * (3.0 - 2.0 * t)
-            here = (round(x0 + (x1 - x0) * eased), round(y0 + (y1 - y0) * eased))
+        for cursor in stage._path(self.window, (x1, y1), beats=beats):
+            local = self.window.mapFromGlobal(cursor)
+            here = (local.x(), local.y())
             self.pointer("move", here)
-            stage.cursor = self.window.mapToGlobal(QtCore.QPoint(*here))
             stage.frame()
         self.pointer("up", here)
         stage.buttons = QtCore.Qt.NoButton

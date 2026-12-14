@@ -136,13 +136,19 @@ class CheckDialog:
         self.timer = QtCore.QTimer()
         self.timer.timeout.connect(self._poll)
         self.answered = None
-        self.answer, self.captions = "Cancel", ("", "")
+        self.answers = []  # each dialog's answer, in the order they opened
+        self.answer, self.captions, self.read = "Cancel", ("", ""), 2.3
+        self.then = []
 
-    def arm(self, answer, shown, answering):
-        """Answer the next dialog *answer*, captioned *shown* while it is read, *answering* as it is."""
+    def arm(self, answer, shown, answering, read=2.3, then=()):
+        """Answer the next dialog *answer*, captioned *shown* while it is read (*read* seconds), *answering* as it
+        is; *then*: ``(answer, shown, answering, read)`` for each dialog that follows it, in order (a check failing
+        after one overridden raises its own)."""
         self.run._watcher.stop()
         self.answered = None
-        self.answer, self.captions = answer, (shown, answering)
+        self.answers = []
+        self.answer, self.captions, self.read = answer, (shown, answering), read
+        self.then = list(then)
         self.timer.start(100)
 
     def disarm(self):
@@ -167,12 +173,12 @@ class CheckDialog:
                 geometry=[box.x(), box.y(), box.width(), box.height()])
         stage.add(box)
         stage.say(self.captions[0])
-        stage.frame(hold=46)
+        stage.wait(self.read)
         button = [b for b in box.buttons() if b.text().replace("&", "") == self.answer]
         if button:
             stage.glide(button[0], None, 0.5)
             stage.say(self.captions[1])
-            stage.wait(0.9)
+            stage.wait(0.9 if self.captions[1] != self.captions[0] else 0.2)  # a new line is read; the same, not again
             stage.press(button[0])
             stage.wait(0.1)
             stage.release()
@@ -181,6 +187,11 @@ class CheckDialog:
             box.reject()
             self.answered = "rejected"
         stage.windows.remove(box)
+        self.answers.append(self.answered)
+        if self.then:
+            self.answer, shown, answering, self.read = self.then.pop(0)
+            self.captions = (shown, answering)
+            self.timer.start(100)
 
 
 class Scene:

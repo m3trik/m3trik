@@ -15,6 +15,7 @@ demos up to date::
     python m3trik/scripts/record_demos.py unity_manifest --packages ../_wt_where   # a worktree's change, unmerged
     python m3trik/scripts/record_demos.py shot_sequencer --steps tracks,graph      # those segments' frames, to look at
     python m3trik/scripts/record_demos.py panels app_panels     # each panel's picture, for a guide with no clip
+    MAYATK_TEST_ASSETS=<the tests' assets> python m3trik/scripts/record_demos.py front_page   # tentacle's ``docs/demo.gif``
 """
 import argparse
 import json

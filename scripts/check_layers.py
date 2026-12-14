@@ -219,8 +219,12 @@ def iter_js_modules(repo: Path, package: str) -> Iterator[Path]:
 
 def js_imports(repo: Path, package: str, path: Path) -> List[str]:
     """Package-relative paths (posix) of the modules *path* imports by a
-    relative specifier; a bare one (``'three'``) names no part of *package*."""
-    text = _JS_BLOCK_COMMENT.sub("", path.read_text(encoding="utf-8", errors="ignore"))
+    relative specifier; a bare one (``'three'``) names no part of *package*.
+    A module gone since it was listed (another session removed it) imports nothing."""
+    try:
+        text = _JS_BLOCK_COMMENT.sub("", path.read_text(encoding="utf-8", errors="ignore"))
+    except FileNotFoundError:
+        return []
     root = (repo / package).resolve()
     targets = []
     for match in _JS_IMPORT.finditer(text):
@@ -252,7 +256,7 @@ def _module_imports(repo: Path, path: Path, parts: Tuple[str, ...]) -> Tuple[str
     collector = _Imports(package_parts, exists)
     try:
         collector.visit(ast.parse(path.read_text(encoding="utf-8", errors="ignore")))
-    except SyntaxError:
+    except (SyntaxError, FileNotFoundError):  # FileNotFoundError: removed since it was listed
         return ()
     return tuple(collector.targets)
 
@@ -600,11 +604,13 @@ def _read_asmdef(path: Path, root: Path) -> Tuple[Optional[Asmdef], Optional[str
             raise ValueError("not a JSON object")
     except (OSError, ValueError) as error:
         return None, f"{path.name} does not parse ({error}): fix its JSON"
-    guid = None
     meta = path.with_name(path.name + ".meta")
-    if meta.is_file():
-        match = re.search(r"^guid:\s*([0-9a-fA-F]+)", meta.read_text(errors="ignore"), re.M)
-        guid = match.group(1).lower() if match else None
+    try:
+        held = meta.read_text(errors="ignore") if meta.is_file() else ""
+    except FileNotFoundError:  # removed since it was listed
+        held = ""
+    match = re.search(r"^guid:\s*([0-9a-fA-F]+)", held, re.M)
+    guid = match.group(1).lower() if match else None
     try:
         folder = path.parent.relative_to(root).as_posix()
     except ValueError:

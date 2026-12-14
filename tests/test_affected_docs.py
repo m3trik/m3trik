@@ -213,6 +213,25 @@ class TestWhatAChangeNames(_Workspace):
         self.assertEqual(self.docs("alpha/pkg/site_deploy.py"), ["beta/docs/site_deploy.md"], "gamma is built on nothing")
         self.assertEqual(self.docs("beta/pkg/site_report.py"), [], "a page describes no code above its repo")
 
+    def test_a_page_names_another_repos_code_only_where_its_repo_is_built_on_it(self):
+        # A demo's own `class Kit` was read as unitytk's `Kit`, beside it: a name a page shares with such code is chance.
+        self.write("gamma/docs/chance.md", "# Gamma\n\nIts own `bake_scene`, `read_scene`, `BAKE_LIMIT` and `Rig.run`.\n")
+        self.write("gamma/docs/cited.md", "# Gamma\n\nAlpha's `alpha/pkg/tool.py`: its `bake_scene` writes.\n")
+        self.commit("gamma")
+        self.edit("alpha/pkg/tool.py", "def bake_scene(scene):\n    return scene", "def bake_scene(scene):\n    return None")
+        found = ad.describe(["alpha/pkg/tool.py"], workspace=self.workspace)
+        self.assertEqual(
+            [(item.doc, item.names) for item in found],
+            [("alpha/docs/bake.md", ("bake_scene",)), ("gamma/docs/cited.md", ("bake_scene",)), ("beta/docs/contract.md", ("bake_scene",))],
+            "a page that writes the file's path is about it, wherever it sits",
+        )
+
+    def test_a_name_that_only_reexports_anothers_is_no_definition(self):
+        # `Qt = QtCore.Qt` in a demo named every page that spells `Qt`: the name is Qt's, not the file's.
+        text = "Qt = QtCore.Qt\nPath = pathlib.Path\nLIMIT = OTHER_LIMIT\n\n\nclass Panel:\n    Signal = QtCore.Signal\n    WIDTH = 4\n"
+        found = {(item.owner, item.member) for item in ad.definitions(text, ".py")}
+        self.assertEqual(found, {("LIMIT", ""), ("Panel", ""), ("Panel", "WIDTH")})
+
     def test_a_page_that_writes_the_files_folder_is_named(self):
         # A format page cites the folder that reads it (`engines/mapping/`) and names none of its files: the replay's one miss.
         self.write("alpha/pkg/engines/mapping/_reader.py", "WORDS = 1\n")
@@ -450,58 +469,80 @@ class TestWhatNoChangeReaches(_Workspace):
 @unittest.skipUnless((ad.WORKSPACE / "uitk" / ".git").exists(), "needs the workspace's repos")
 class TestTheRealWorkspace(unittest.TestCase):
     """Pages the docs sweep of 2026-12-11 corrected, each asked from the code that holds its fact: the
-    acceptance this tool was built to (all fourteen), then the page that prompted each rule added since."""
+    acceptance this tool was built to (all fourteen), then the page that prompted each rule added since.
 
-    #: (the page, the code file, the definition a change would touch: none where the file alone is known)
+    A case holds while its page still says what ties it to the code: a page another repo rewrites, or a
+    file moved, leaves the replay (the made-up workspace above holds each rule), so a sibling's prose
+    edit never reds this one. A page tied by its own name or path (``""``) holds while it exists."""
+
+    #: (the page, the code file, the definition a change would touch: none where the file alone is known,
+    #: the words in the page that tie it to the code: "" where its name or path does)
     CASES = (
-        ("uitk/docs/reference/bridge.md", "uitk/uitk/bridge/spec.py", ("KindHandler", "")),
-        ("uitk/docs/COOKBOOK.md", "uitk/uitk/widgets/optionBox/options/browse.py", ("BrowseOption", "")),
-        ("uitk/docs/USER_GUIDE.md", "uitk/uitk/switchboard/_core.py", ("Switchboard", "_add_existing_wrapped_ui")),
+        ("uitk/docs/reference/bridge.md", "uitk/uitk/bridge/spec.py", ("KindHandler", ""), "KindHandler"),
+        ("uitk/docs/COOKBOOK.md", "uitk/uitk/widgets/optionBox/options/browse.py", ("BrowseOption", ""), "BrowseOption"),
+        ("uitk/docs/USER_GUIDE.md", "uitk/uitk/switchboard/_core.py", ("Switchboard", "_add_existing_wrapped_ui"), "Switchboard"),
         (
             "unitytk/com.m3trik.unitytk/Documentation~/render_effects.md",
             "unitytk/com.m3trik.unitytk/Features/RenderEffects/Runtime/Highlight.cs",
             ("Highlight", ""),
+            "",
         ),
         (
             "unitytk/com.m3trik.unitytk/Documentation~/articulated_rigs.md",
             "unitytk/com.m3trik.unitytk/Features/ArticulatedRig/XRI/M3trik.Unitytk.ArticulatedRig.XRI.asmdef",
             None,
+            "",
         ),
-        ("mayatk/docs/reference/data_nodes.md", "mayatk/mayatk/env_utils/handoff_export.py", ("MayaExportMixin", "include_data_export")),
-        ("mayatk/docs/reference/data_nodes.md", "mayatk/mayatk/audio_utils/migrate.py", ("Migrate", "migrate_legacy_triggers")),
-        ("tentacle/docs/tools/lightmap_baker.md", "mayatk/mayatk/light_utils/lightmap_baker/lightmap_baker.py", ("LightmapBakeResult", "")),
-        ("tentacle/docs/tools/hdr_manager.md", "tentacle/tentacle/slots/tools/hdr_manager.py", ("HdrManagerSlots", "HELP_SPEC")),
+        (
+            "mayatk/docs/reference/data_nodes.md",
+            "mayatk/mayatk/env_utils/handoff_export.py",
+            ("MayaExportMixin", "include_data_export"),
+            "include_data_export",
+        ),
+        (
+            "mayatk/docs/reference/data_nodes.md",
+            "mayatk/mayatk/audio_utils/migrate.py",
+            ("Migrate", "migrate_legacy_triggers"),
+            "migrate_legacy_triggers",
+        ),
+        ("tentacle/docs/tools/lightmap_baker.md", "mayatk/mayatk/light_utils/lightmap_baker/lightmap_baker.py", ("LightmapBakeResult", ""), ""),
+        ("tentacle/docs/tools/hdr_manager.md", "tentacle/tentacle/slots/tools/hdr_manager.py", ("HdrManagerSlots", "HELP_SPEC"), ""),
         (
             "pythontk/docs/reference/formats/build_sheets.md",
             "pythontk/pythontk/core_utils/engines/shots/manifest/mapping/_mapping.py",
             ("Mapping", "SETTINGS_FILE"),
+            "mapping/",
         ),
         (
             "extapps/docs/tools/metashape_workflow.md",
             "extapps/extapps/photogrammetry/metashape_workflow/_metashape_runner.py",
             None,
+            "",
         ),
-        ("m3trik/AGENTS.md", "m3trik/push.ps1", None),
-        ("m3trik/scripts/AGENTS.md", "m3trik/scripts/check_dcc_twins.py", None),
-        ("tentacle/docs/tools/marmoset_bridge.md", "tentacle/tentacle/slots/tools/marmoset_bridge.py", ("MarmosetBridgeSlots", "HELP_SPEC")),
+        ("m3trik/AGENTS.md", "m3trik/push.ps1", None, "push.ps1"),
+        ("m3trik/scripts/AGENTS.md", "m3trik/scripts/check_dcc_twins.py", None, "check_dcc_twins.py"),
+        ("tentacle/docs/tools/marmoset_bridge.md", "tentacle/tentacle/slots/tools/marmoset_bridge.py", ("MarmosetBridgeSlots", "HELP_SPEC"), ""),
         # A rule each, held to the page that prompted it: a formats page, a feature list's section, a runner's standard,
         # and a page that links its code by its web address.
-        ("tentacle/docs/reference/formats/scene_exporter_presets.md", "mayatk/mayatk/env_utils/scene_exporter/_scene_exporter.py", None),
-        ("mayatk/docs/reference/features.md", "mayatk/mayatk/anim_utils/smart_bake/_smart_bake.py", None),
-        ("m3trik/docs/design/TEST_BADGE_STANDARD.md", "mayatk/tests/run_tests.py", None),
-        ("pythontk/docs/USER_GUIDE.md", "pythontk/examples/texture_factory_extensibility_example.py", None),
+        ("tentacle/docs/reference/formats/scene_exporter_presets.md", "mayatk/mayatk/env_utils/scene_exporter/_scene_exporter.py", None, ""),
+        ("mayatk/docs/reference/features.md", "mayatk/mayatk/anim_utils/smart_bake/_smart_bake.py", None, "anim_utils"),
+        ("m3trik/docs/design/TEST_BADGE_STANDARD.md", "mayatk/tests/run_tests.py", None, "run_tests.py"),
+        ("pythontk/docs/USER_GUIDE.md", "pythontk/examples/texture_factory_extensibility_example.py", None, "texture_factory_extensibility_example.py"),
     )
 
     def test_a_change_to_the_code_behind_a_corrected_fact_names_its_page(self):
-        for page, code, touched in self.CASES:
-            path = ad.WORKSPACE / code
-            if not path.is_file() or not (ad.WORKSPACE / page).is_file():
-                continue  # moved since: the made-up workspace above holds the rule
+        asked = 0
+        for page, code, touched, anchor in self.CASES:
+            path, doc = ad.WORKSPACE / code, ad.WORKSPACE / page
+            if not path.is_file() or not doc.is_file() or anchor not in doc.read_text(encoding="utf-8", errors="replace"):
+                continue  # moved, or rewritten since: the made-up workspace above holds the rule
+            asked += 1
             with self.subTest(page=page):
                 text = path.read_text(encoding="utf-8", errors="replace")
                 owners = {item.owner for item in ad.definitions(text, path.suffix.lower()) if not item.member}
                 change = (code.split("/")[0], code, {touched} if touched else set(), owners, text)
                 self.assertIn(page, [item.doc for item in ad.rank([change], ad.WORKSPACE)])
+        self.assertGreaterEqual(asked, len(self.CASES) // 2, "most corrected pages moved on: ask today's pages instead")
 
 
 if __name__ == "__main__":

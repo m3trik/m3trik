@@ -7,9 +7,6 @@ description: Keep every ask, plan and open question from the user's prompts in `
 
 A plan agreed in a prompt can be half built, then assumed finished because everything still
 passes. A question put to the user can stand unanswered while the work it gates waits behind it.
-Both happened with the sequence doc's behavior layer. Its design was approved, and its sheet half
-was built. Its builders' half sat behind one naming question that was never asked again. A
-translation layer kept every suite green, so nothing failed.
 
 This skill keeps each ask alive until it has a definitive answer or is built and verified, and keeps
 the user able to see what is being built.

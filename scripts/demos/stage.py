@@ -93,10 +93,14 @@ class Stage:
         gpu_windows: Top-level widgets read with ``PrintWindow`` (a viewport).
         windows: The tools' own top-level windows, bottom first, rendered by Qt (``add`` puts one on
             later); what they pop up is painted with them.
-        fps: Beats per second of the finished recording; a pointer glide takes ``seconds * fps`` frames.
+        fps: Beats per second of the finished recording; a pointer glide takes ``seconds * fps * travel`` frames.
     """
 
     BACKGROUND = QtGui.QColor(38, 38, 38)
+    #: How long the pointer takes to travel, against the seconds a step asks: below 1, every glide (and the clicks,
+    #: drags and menu moves made of one) is that much brisker. Holds (:meth:`wait`) and real time (:meth:`settle`)
+    #: stay as asked: a scenario sets it once for its whole clip.
+    travel = 1.0
 
     def __init__(self, out_dir, rect, gpu_windows=(), windows=(), fps=20):
         os.makedirs(out_dir, exist_ok=True)
@@ -165,6 +169,10 @@ class Stage:
             self.frame()
         self._write({"event": "still", "name": name, "file": "f%05d.png" % (self.index - 1)})
 
+    def beats(self, seconds):
+        """The frames a glide of *seconds* takes at the stage's :attr:`travel`."""
+        return max(1, round(seconds * self.travel * self.fps))
+
     def wait(self, seconds):
         """Hold the stage as it stands for *seconds*."""
         self.frame(hold=max(1, round(seconds * self.fps)))
@@ -210,7 +218,9 @@ class Stage:
             painter.drawImage(place(widget), image)
         for widget in self._qt_windows():
             target = place(widget).toRect()
-            if widget.testAttribute(Qt.WA_TranslucentBackground):
+            # A window marked ``demo_clear`` is a clear overlay over the whole screen (the marking menu's): what
+            # stands behind it shows sharp, as on a desktop.
+            if widget.testAttribute(Qt.WA_TranslucentBackground) and not widget.property("demo_clear"):
                 self._frost(painter, canvas, target)
             painter.drawPixmap(target, widget.grab())
         painter.end()
@@ -235,12 +245,16 @@ class Stage:
 
     @staticmethod
     def _id(widget):
-        """A widget's identity: its C++ address (a host hands out a new wrapper for each lookup)."""
+        """A widget's identity: its C++ address (a host hands out a new wrapper for each lookup); a window that is no
+        Qt object (a host's own, read by its handle: ``blender_host.NativeWindow``), the object itself."""
         try:
             import shiboken6 as shiboken
         except ImportError:  # pragma: no cover - older hosts
             import shiboken2 as shiboken
-        return shiboken.getCppPointer(widget)[0]
+        try:
+            return shiboken.getCppPointer(widget)[0]
+        except TypeError:
+            return id(widget)
 
     def add(self, widget):
         """Put a tool's window on the stage: it is painted where it stands, with what it pops up."""
@@ -308,19 +322,27 @@ class Stage:
     def _hover(self, widget, global_pos):
         """A move with no button held goes to *widget*, the one glided over; a held one to what was pressed."""
         target = self._grabbed or widget
+        if not isinstance(target, QtWidgets.QWidget):
+            return  # a host's own window (``blender_host.NativeWindow``): the pointer is drawn over it, no event sent
         self._send(QtCore.QEvent.MouseMove, target, target.mapFromGlobal(global_pos))
 
-    def glide(self, widget, pos=None, seconds=0.5):
-        """Move the pointer to *pos* of *widget* over *seconds*, eased, a frame per beat."""
+    def _path(self, widget, pos=None, seconds=0.5, beats=None):
+        """The pointer moved to *pos* of *widget* over *seconds* (or a fixed count of *beats*), eased: each beat
+        moves :attr:`cursor` and yields it, for the caller to send its move to whoever takes it, then draw the frame."""
         end = widget.mapToGlobal(self._point(widget, pos))
         start = QtCore.QPoint(self.cursor)
-        beats = max(1, round(seconds * self.fps))
+        beats = beats or self.beats(seconds)
         for beat in range(1, beats + 1):
             t = beat / float(beats)
             eased = t * t * (3.0 - 2.0 * t)
             self.cursor = QtCore.QPoint(round(start.x() + (end.x() - start.x()) * eased),
                                         round(start.y() + (end.y() - start.y()) * eased))
-            self._hover(widget, self.cursor)
+            yield self.cursor
+
+    def glide(self, widget, pos=None, seconds=0.5):
+        """Move the pointer to *pos* of *widget* over *seconds*, eased, a frame per beat."""
+        for cursor in self._path(widget, pos, seconds):
+            self._hover(widget, cursor)
             self.frame()
 
     def press(self, widget, pos=None, button=Qt.LeftButton):
@@ -357,6 +379,19 @@ class Stage:
         if hold:
             self.wait(hold)
 
+    def click_away(self, popup, pos, seconds=0.4):
+        """Glide to *pos* of *popup*, a point beside it, and click there: a popup holds the mouse, so the press is its,
+        and it closes as it does on a person's click beside it."""
+        local = self._point(popup, pos)
+        self.glide(popup, local, seconds)
+        self.buttons = Qt.LeftButton
+        self._send(QtCore.QEvent.MouseButtonPress, popup, local, Qt.LeftButton)
+        self.frame()
+        self.buttons = Qt.NoButton
+        if popup.isVisible():
+            self._send(QtCore.QEvent.MouseButtonRelease, popup, local, Qt.LeftButton)
+        self.frame()
+
     def pick(self, combo, text):
         """Open *combo* by a click and click its row *text*. Returns how it went: ``"clicked"``, or ``"set"`` where its
         list did not open on the click (the row is then set, and the clip shows the combo change without its list)."""
@@ -379,6 +414,15 @@ class Stage:
             how = "set"
         self.settle(0.3)
         return how
+
+    def tab(self, bar, text):
+        """Click the tab *text* of the tab row *bar* (a ``QTabBar``)."""
+        for index in range(bar.count()):
+            if bar.tabText(index) == text:
+                self.click(bar, bar.tabRect(index).center(), seconds=0.5, hold=0.1)
+                self.settle(0.3)
+                return
+        raise ValueError("%r has no tab %r" % (bar.objectName(), text))
 
     def double_click(self, widget, pos=None, seconds=0.5):
         self.click(widget, pos, seconds=seconds, hold=0)
@@ -561,6 +605,107 @@ class Stage:
         for widget in self._qt_windows():
             return widget
         return (self.gpu_windows or [None])[0]
+
+
+class Gesture:
+    """The marking menu, driven as a hand drives it: the key held, a button pressed, the pointer glided over the
+    pages that open under it, the button let go on a row.
+
+    The menu reads the pointer and the widget under it from the desktop (``QCursor.pos``, ``QApplication.widgetAt``),
+    which on the recording's desktop is nobody's hand: both answer for the stage's pointer while the demo runs, the
+    second by the menu's own geometry. A move goes to whichever widget holds the mouse, as the window system sends it:
+    the menu passes the hold to the button under the pointer, and takes it back as the pointer leaves.
+    """
+
+    def __init__(self, run, menu):
+        self.run, self.stage, self.menu = run, run.stage, menu
+        self.button = Qt.NoButton
+        QtGui.QCursor.pos = staticmethod(lambda *_args: QtCore.QPoint(self.stage.cursor))
+        QtWidgets.QApplication.widgetAt = staticmethod(self.widget_at)
+        menu.mouse_tracking._buttons_provider = lambda: self.stage.buttons
+        menu.setProperty("demo_clear", True)  # a clear overlay: the scene shows through it sharp (``Stage._compose``)
+        self.stage.add(menu)
+        # The pages are built from the host's own loop, which a step holds: built here, before the first key press.
+        menu.host.preload_only_from_host_loop = False
+        app = QtWidgets.QApplication.instance()
+        deadline = QtCore.QDeadlineTimer(60000)
+        while menu._preload_queue is not None and not deadline.hasExpired():
+            app.processEvents(QtCore.QEventLoop.AllEvents, 50)
+
+    def widget_at(self, *where):
+        """The widget at a desktop point, by geometry: the menu's item there while it is up (its page and the clear
+        overlay around it answer None, as a click passes through them), else the stage's topmost window's."""
+        point = where[0] if len(where) == 1 else QtCore.QPoint(int(where[0]), int(where[1]))
+        menu = self.menu
+        if menu.isVisible():
+            child = menu.childAt(menu.mapFromGlobal(point))
+            page = menu.sb.active_ui
+            bare = (None, page, page.centralWidget() if page is not None and hasattr(page, "centralWidget") else None)
+            return None if any(child is one for one in bare) else child
+        for window in reversed(self.stage._qt_windows()):
+            if window.frameGeometry().contains(point):
+                return window.childAt(window.mapFromGlobal(point)) or window
+        return None
+
+    @property
+    def page(self):
+        """The menu page that is up."""
+        return self.menu.sb.active_ui
+
+    def _holder(self):
+        return QtWidgets.QWidget.mouseGrabber() or self.menu
+
+    def open(self, button=Qt.RightButton, read=0.0):
+        """The key goes down (the heads-up page, held *read* seconds to be read), then *button* (its menu), where the
+        pointer is."""
+        self.menu.activate(Qt.NoButton)
+        self.stage.settle(0.15)
+        if read:
+            self.stage.wait(read)
+        self.button = self.stage.buttons = button
+        self.stage._send(QtCore.QEvent.MouseButtonPress, self.menu, self.menu.mapFromGlobal(self.stage.cursor), button)
+        self.stage.settle(0.35)
+
+    def glide(self, widget, pos=None, seconds=0.5, settle=0.3):
+        """Move the pointer to *pos* of *widget* with the button held; the page it opens is up after *settle*."""
+        stage = self.stage
+        for cursor in stage._path(widget, pos, seconds):
+            holder = self._holder()
+            stage._send(QtCore.QEvent.MouseMove, holder, holder.mapFromGlobal(cursor))
+            stage.frame()
+        if settle:
+            stage.settle(settle)
+
+    def reach(self, trigger, row, seconds=0.5, settle=0.3):
+        """From *trigger* (a row whose flyout is open) onto *row* of that flyout: across at the trigger's height, then
+        along the flyout. A straight line would cross the rows under the trigger, each opening a flyout of its own."""
+        level = trigger.mapToGlobal(trigger.rect().center()).y()
+        across = QtCore.QPoint(row.mapToGlobal(row.rect().center()).x(), level)
+        self.glide(row, row.mapFromGlobal(across), seconds * 0.5, settle=0.1)
+        self.glide(row, None, seconds * 0.5, settle=settle)
+
+    def let_go(self, on=None):
+        """The button comes up where the pointer is (a row there runs), then the key. *on*: the row meant; a pointer
+        that is on another is an error raised before the button comes up, so no other tool runs."""
+        under = self.widget_at(self.stage.cursor)
+        if on is not None and not (under is on or (under is not None and on.isAncestorOf(under))):
+            raise RuntimeError("the pointer is on %r (%s), not on the row meant" % (
+                under.text() if hasattr(under, "text") else under, type(under).__name__))
+        stage, holder = self.stage, self._holder()
+        button, self.button = self.button, Qt.NoButton
+        stage.buttons = Qt.NoButton
+        stage._send(QtCore.QEvent.MouseButtonRelease, holder, holder.mapFromGlobal(stage.cursor), button)
+        QtWidgets.QApplication.processEvents()
+        self.menu.release()
+        stage.frame()
+
+    @staticmethod
+    def item(listing, text):
+        """The row *text* of an expandable *listing* (a list, or a row's ``sublist``)."""
+        for row in listing.get_items():
+            if listing.get_item_text(row) == text:
+                return row
+        raise KeyError("no row %r in %s" % (text, [listing.get_item_text(row) for row in listing.get_items()]))
 
 
 class Scenario:

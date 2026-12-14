@@ -41,6 +41,15 @@ among them, and fourteen mayatk/blendertk panels did). Production code fails whe
 Tests are exempt. A reset that can't be wired goes in :data:`RESET_ALLOWLIST`
 with its reason.
 
+Panel text
+----------
+Text a person reads in a panel breaks a sentence with a colon or a period,
+never a dash (CODE_STANDARD §15): every string of a panel package
+(:data:`PANEL_TEXT_ROOTS`; docstrings aside) and every ``<string>`` of its
+``.ui`` files fails on a spaced `` -- ``, em dash or en dash, or one at a
+string's edge beside its text. A range keeps its unspaced en dash
+(``100–200``), and a lone dash may stand for an empty value or a minus.
+
 Usage
 -----
     python m3trik/scripts/check_tooltips.py [--workspace <dir>] [-v]
@@ -125,6 +134,14 @@ RESET_ALLOWLIST = {
 }
 
 
+#: Packages whose strings a person reads in a panel: the products and the UI
+#: library.
+PANEL_TEXT_ROOTS = ("tentacle/tentacle/", "extapps/extapps/", "uitk/uitk/")
+_DASH = r"(?:--|\u2014|\u2013|&mdash;|&ndash;|&#8212;|&#8211;)"
+#: A dash that breaks a sentence: spaced, or at a string's edge beside its text.
+_SENTENCE_DASH = re.compile(rf"\s{_DASH}(?:\s|<br)|^{_DASH}\s+\S|\S\s+{_DASH}$")
+
+
 def _load_dsl(workspace):
     """Import pythontk's TooltipFormat from the workspace copy (not an installed one).
 
@@ -204,6 +221,31 @@ def scan_python(path, tree, fmt_cls, failures, verbose):
     return checked, skipped
 
 
+#: The ``.ui`` elements Designer names (its Object Inspector): a finding in a form names the one holding it.
+_UI_OBJECTS = ("widget", "layout", "spacer", "action", "actiongroup")
+
+
+def _ui_strings(root):
+    """``(where, property, text)`` of each ``<string>`` in a ``.ui`` tree: *where* names the object and the
+    property holding it as Designer does (``b001 toolTip``; a combo box item's is its combo box's)."""
+    found = []
+
+    def walk(node, owner, held_by):
+        for child in node:
+            name = child.get("name") or ""
+            if child.tag == "string":
+                where = " ".join(part for part in (owner, held_by) if part) or "the form"
+                found.append((where, held_by, child.text or ""))
+            walk(
+                child,
+                name if child.tag in _UI_OBJECTS and name else owner,
+                name if child.tag in ("property", "attribute") else held_by,
+            )
+
+    walk(root, "", "")
+    return found
+
+
 def scan_ui(path, failures, verbose):
     """Check ``toolTip`` property strings declared in a Qt Designer file."""
     checked = 0
@@ -212,20 +254,90 @@ def scan_ui(path, failures, verbose):
     except ET.ParseError as e:
         failures.append((path, 0, f"unparseable .ui: {e}"))
         return 0
-    for prop in root.iter("property"):
-        if prop.get("name") != "toolTip":
+    for where, held_by, text in _ui_strings(root):
+        if held_by != "toolTip":
             continue
-        text = (prop.findtext("string") or "").strip()
+        text = text.strip()
         # Plain text is fine — Qt only parses strings that look like markup.
         if not text or "<" not in text:
             continue
         checked += 1
         err = is_well_formed(text)
         if err:
-            failures.append((path, 0, err))
+            failures.append((path, 0, f"{where}: {err}"))
         elif verbose:
-            print(f"    ok {path} (toolTip)")
+            print(f"    ok {path} ({where})")
     return checked
+
+
+def sentence_dash(text: str) -> str | None:
+    """The sentence dash in *text* with the words round it, else ``None``."""
+    found = _SENTENCE_DASH.search(text)
+    if not found:
+        return None
+    return " ".join(text[max(0, found.start() - 24) : found.end() + 24].split())
+
+
+def _strings(tree):
+    """``(node, text)`` of each string a module holds, docstrings aside. An
+    f-string is read whole, each placeholder as ``{}``: a dash between two
+    placeholders sits in no part of its own."""
+    skip = set()
+    for node in ast.walk(tree):
+        if isinstance(
+            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
+            first = node.body[0] if node.body else None
+            if (
+                isinstance(first, ast.Expr)
+                and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)
+            ):
+                skip.add(id(first.value))
+        elif isinstance(node, ast.JoinedStr):
+            skip.update(id(part) for part in node.values)
+    for node in ast.walk(tree):
+        if id(node) in skip:
+            continue
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            yield node, node.value
+        elif isinstance(node, ast.JoinedStr):
+            yield node, "".join(
+                part.value if isinstance(part, ast.Constant) else "{}"
+                for part in node.values
+            )
+
+
+def scan_panel_text(rel, tree, failures):
+    """Flag a sentence dash in a panel package's string. Returns strings read."""
+    if not rel.startswith(PANEL_TEXT_ROOTS):
+        return 0
+    seen = 0
+    for node, text in _strings(tree):
+        seen += 1
+        found = sentence_dash(text)
+        if found:
+            failures.append((rel, node.lineno, f"sentence dash: {found!r}"))
+    return seen
+
+
+def scan_panel_ui(path, rel, failures):
+    """Flag a sentence dash in a panel package's ``.ui`` string. Returns strings read."""
+    if not rel.startswith(PANEL_TEXT_ROOTS):
+        return 0
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError:
+        return 0  # scan_ui reports the file
+    seen = 0
+    for where, _held_by, text in _ui_strings(root):
+        if not text.strip():
+            continue
+        seen += 1
+        found = sentence_dash(text)
+        if found:
+            failures.append((rel, 0, f"{where}: sentence dash: {found!r}"))
+    return seen
 
 
 def _reset_exempt(rel):
@@ -423,6 +535,7 @@ def main(argv=None):
 
     failures, checked, skipped, ui_checked = [], 0, 0, 0
     resets, reset_seen, trees = [], 0, {}
+    dashes, panel_seen = [], 0
     for dirpath, dirnames, filenames in os.walk(workspace):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         here = os.path.relpath(dirpath, workspace).replace("\\", "/") + "/"
@@ -442,11 +555,13 @@ def main(argv=None):
                 checked += c
                 skipped += s
                 reset_seen += scan_reset_python(rel, tree, resets)
+                panel_seen += scan_panel_text(rel, tree, dashes)
             elif fn.endswith(".ui"):
                 ui_checked += scan_ui(path, failures, args.verbose)
                 reset_seen += scan_reset_ui(path, rel, resets, trees)
+                panel_seen += scan_panel_ui(path, rel, dashes)
 
-    for path, line, err in failures + resets:
+    for path, line, err in failures + resets + dashes:
         if os.path.isabs(path):
             path = os.path.relpath(path, workspace).replace("\\", "/")
         where = f"{path}:{line}" if line else path
@@ -455,7 +570,8 @@ def main(argv=None):
     print(
         f"{checked} tooltip call(s) + {ui_checked} .ui toolTip(s) checked, "
         f"{skipped} runtime-built (skipped), {len(failures)} malformed; "
-        f"{reset_seen} reset control(s), {len(resets)} outside ResetGesture"
+        f"{reset_seen} reset control(s), {len(resets)} outside ResetGesture; "
+        f"{panel_seen} panel string(s), {len(dashes)} with a sentence dash"
     )
     if failures:
         print("MALFORMED TOOLTIPS — Qt renders these silently truncated.")
@@ -465,7 +581,12 @@ def main(argv=None):
             "the tooltip that teaches them. Wire the button with "
             "ResetGesture(button) (uitk.managers.reset_gesture)."
         )
-    if failures or resets:
+    if dashes:
+        print(
+            "PANEL TEXT WITH A SENTENCE DASH — write a colon or two sentences "
+            "(CODE_STANDARD §15, Panels)."
+        )
+    if failures or resets or dashes:
         return 1
     print("Result: clean")
     return 0

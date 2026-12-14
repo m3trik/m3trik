@@ -33,24 +33,11 @@ written before it has been checked against the code.
 
 ## Why the gates exist
 
-Measured over one 2026-08-20 session, of six entries actually worked:
-
-| Entry | Verdict on the entry itself |
-|:---|:---|
-| `assembly_reconstructor` MFnMesh writes (S1) | **premise refuted** - no defect existed |
-| object-space bounding box (S1) | symptom real, **prescribed fix wrong** |
-| scene-exporter sidecar ordering (S2) | real but **narrower** than written |
-| texture-token classification (S2) | **root cause misdiagnosed** |
-| `list_transforms` instances (S1) | accurate |
-| www favicon (S3) | accurate, first fix incomplete |
-
-Four of six carried a materially wrong premise, scope, or prescribed fix. A full
-25-entry S1 sweep the same week confirmed the rate at scale: 3 premises refuted
-outright, and **0 of the 22 surviving prescribed fixes came through critique
-unchanged**. Entries are written at defer time, when the author is mid-way through
-other work and has not re-measured; the code then moves under them in days. Treat
-every entry as a **lead**, never as a specification - and treat that rot rate as
-the reason the fix-now bar and the TTL exist (both in the file header).
+Entries are written at defer time, mid-way through other work and never
+re-measured, and the code moves under them in days: most carry a wrong premise,
+scope or prescribed fix (the file header has the measurement). Treat every entry
+as a **lead**, never as a specification; that rot is why the fix-now bar and the
+TTL exist (both in the file header).
 
 ## Phase 1 - SELECT
 
@@ -62,8 +49,7 @@ its blocker, per `FUTURE.md`'s "How an entry moves": a `scope` or `decision`
 entry is a structural observation, so it moves to `FUTURE.md` with its
 `- Next step:` line stripped and Where/Symptom intact; a `ready` or `blocked`
 entry is appended verbatim to `BACKLOG.archive.md`. A stamp resets the clock; it
-never exempts permanently. The archive is the file's only history (it is not
-under version control), so expiry is a move, never a hard delete.
+never exempts permanently. Expiry is a move, never a hard delete.
 
 Then `python m3trik/scripts/ledger_drift.py check`: an entry whose `- Anchors:` name
 code that changed (or vanished) since its stamp is re-measured before anything is

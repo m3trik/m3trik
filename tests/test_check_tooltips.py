@@ -46,6 +46,27 @@ class TestIsWellFormed(unittest.TestCase):
     def test_unbalanced_tag_is_flagged(self):
         self.assertIsNotNone(ct.is_well_formed("<p><b>unclosed</p>"))
 
+    def test_a_ui_tooltip_is_flagged_by_its_widget(self):
+        """A .ui finding named its file alone: which of a panel's tooltips broke was left to a search."""
+        import tempfile
+
+        ui = (
+            '<ui><widget class="QWidget" name="panel"><widget class="QPushButton" name="b001">'
+            '<property name="toolTip"><string>&lt;b&gt;Fine&lt;/b&gt;</string></property></widget>'
+            '<widget class="QComboBox" name="cmb002"><item><property name="toolTip">'
+            "<string>&lt;p&gt;if &lt; 0.5&lt;/p&gt;</string></property></item></widget>"
+            '</widget><action name="tb003"><property name="toolTip">'
+            "<string>&lt;b&gt;open&lt;/p&gt;</string></property></action></ui>"
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "panel.ui")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(ui)
+            failures = []
+            self.assertEqual(ct.scan_ui(path, failures, False), 3)
+        found = [message.split(":")[0] for _path, _line, message in failures]
+        self.assertEqual(found, ["cmb002 toolTip", "tb003 toolTip"])
+
 
 class TestTooltipCallDetection(unittest.TestCase):
     """Only real tooltip builders are evaluated, however they were reached."""
@@ -201,6 +222,102 @@ class TestResetControls(unittest.TestCase):
             seen, failures = self._scan_ui(path)
             self.assertEqual(len(failures), 1)
             self.assertIn("slots/blender/panel.py", failures[0][2])
+
+
+class TestPanelTextDashes(unittest.TestCase):
+    """Panel text breaks a sentence with a colon or a period, never a dash.
+
+    Seen in the demo clips' review: "Build stopped -- no shot moved." beside
+    footers written with an em dash. One rule, held where the strings are.
+    """
+
+    PANEL = "tentacle/tentacle/slots/tools/shot_manifest.py"
+
+    @staticmethod
+    def _scan(src, rel=PANEL):
+        import ast
+
+        failures = []
+        seen = ct.scan_panel_text(rel, ast.parse(src), failures)
+        return seen, failures
+
+    def test_a_spaced_dash_of_any_kind_is_flagged(self):
+        for text in (
+            "Build stopped -- no shot moved.",
+            "Nothing resized \u2014 the timeline was redrawn.",
+            "Frames 10 \u2013 20 only.",
+            "<b>Diff</b> &mdash; compare the scenes<br>",
+            "they can be told apart \u2014<br>re-export",
+        ):
+            self.assertIsNotNone(ct.sentence_dash(text), text)
+
+    def test_a_dash_at_a_strings_edge_beside_text_is_flagged(self):
+        # A fragment appended to a message: its dash meets the text at run time.
+        for text in (" -- not in the scene", "\u2014 its keyframes?", "the others \u2014"):
+            self.assertIsNotNone(ct.sentence_dash(text), text)
+
+    def test_a_range_a_lone_dash_a_minus_label_and_a_flag_are_not(self):
+        for text in (
+            "Frames 100\u2013200",
+            "\u2014",
+            "--",
+            "the <b>\u2014</b> toggle flips either",
+            "pass --force to overwrite",
+            "<!-- kept -->",
+            "Build stopped: no shot moved.",
+        ):
+            self.assertIsNone(ct.sentence_dash(text), text)
+
+    def test_a_string_literal_is_flagged_with_its_line(self):
+        seen, failures = self._scan('x = 1\nMSG = "No shot yet -- Build creates it."\n')
+        self.assertEqual(seen, 1)
+        self.assertEqual([(f[0], f[1]) for f in failures], [(self.PANEL, 2)])
+
+    def test_an_f_string_is_read_whole(self):
+        # The dash sits between two placeholders: no constant part holds it alone.
+        self.assertEqual(len(self._scan('row = f"{lo} \u2013 {hi}"\n')[1]), 1)
+        self.assertEqual(self._scan('row = f"{lo}\u2013{hi}"\n')[1], [])
+
+    def test_adjacent_literals_are_one_sentence(self):
+        src = 'MSG = ("Off: only the selection is read "\n       "-- nothing else.")\n'
+        self.assertEqual(len(self._scan(src)[1]), 1)
+
+    def test_a_docstring_is_not_panel_text(self):
+        src = 'def f():\n    """Runs the build -- and reports it."""\n'
+        self.assertEqual(self._scan(src), (0, []))
+
+    def test_only_the_panel_packages_are_held(self):
+        src = 'MSG = "No shot yet -- Build creates it."\n'
+        for rel in (
+            "mayatk/mayatk/anim_utils/shots/_shots.py",
+            "tentacle/tests/test_shot_manifest_panel.py",
+            "m3trik/scripts/check_docs.py",
+        ):
+            self.assertEqual(self._scan(src, rel), (0, []), rel)
+        for rel in ("extapps/extapps/color_swap/slots.py", "uitk/uitk/widgets/footer.py"):
+            self.assertEqual(len(self._scan(src, rel)[1]), 1, rel)
+
+    def test_a_ui_string_is_flagged(self):
+        import tempfile
+
+        ui = (
+            '<ui><widget class="QPushButton" name="b000">'
+            '<property name="toolTip"><string>Scope \u2014 which objects it reads.'
+            "</string></property>"
+            '<property name="text"><string>\u2014</string></property>'
+            "</widget></ui>"
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "panel.ui")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(ui)
+            failures = []
+            seen = ct.scan_panel_ui(path, "tentacle/tentacle/ui/tools/panel.ui", failures)
+            self.assertEqual((seen, len(failures)), (2, 1))
+            self.assertTrue(failures[0][2].startswith("b000 toolTip: sentence dash"), failures[0][2])
+            self.assertEqual(
+                ct.scan_panel_ui(path, "mayatk/mayatk/ui/panel.ui", []), 0
+            )
 
 
 class TestWorkspaceSweep(unittest.TestCase):

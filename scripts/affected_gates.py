@@ -20,6 +20,10 @@ So this adds no check, only an earlier run of one. A row belongs here when its
 script answers in a few seconds; the slow ones stay with CI and the release (the
 twins' written-once scan, public hygiene, the API surface).
 
+Above its verdict it names the docs that describe what the change touched
+(``affected_docs.py``): no gate, and never a failure, but the one moment a page that
+restates the changed code is read against it. The verdict counts them.
+
 A pattern is ``fnmatch`` against the workspace-relative path; one that names no
 folder is matched against the file's name alone, wherever the file is.
 """
@@ -42,6 +46,7 @@ WORKSPACE = SCRIPTS.parents[1]
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+import affected_docs  # noqa: E402  (the docs that describe a change: named beside its gates)
 import sync_workspace as sync  # noqa: E402  (the ecosystem set is declared once, there)
 
 #: The last lines of a failing gate's output the report carries.
@@ -244,9 +249,10 @@ def run(
     workspace: Path = WORKSPACE,
     scripts: Path = SCRIPTS,
     timeout: float = TIMEOUT,
+    described: Sequence = (),
 ) -> int:
-    """Run *selected* side by side (each only reads); print what failed, then one
-    summary line. 0 when every gate passed."""
+    """Run *selected* side by side (each only reads); print what failed, the docs that
+    describe the change (*described*), then one summary line. 0 when every gate passed."""
     with ThreadPoolExecutor(max_workers=max(1, len(selected))) as pool:
         results = list(pool.map(lambda row: _run_one(row[0], row[1], workspace, scripts, timeout), selected))
     failed = []
@@ -258,10 +264,14 @@ def run(
         print(f"--- {gate.name}: FAILED ({why}): {_display(gate, argv, workspace, scripts)}")
         for line in output.rstrip().splitlines()[-TAIL:]:
             print("    " + line)
+    if described:
+        print(affected_docs.line(described))
     if failed:
         print(f"=== affected gates: FAILED: {', '.join(failed)} ===")
         return 1
-    print(f"=== affected gates: all passed ({', '.join(gate.name for gate, _ in selected)}) ===")
+    count = len(described)
+    docs = f"; {count} doc{' describes' if count == 1 else 's describe'} what changed, named above" if count else ""
+    print(f"=== affected gates: all passed ({', '.join(gate.name for gate, _ in selected)}){docs} ===")
     return 0
 
 
@@ -270,6 +280,7 @@ def main(
     workspace: Path = WORKSPACE,
     gates: Sequence[Gate] = GATES,
     scripts: Path = SCRIPTS,
+    docs=affected_docs.describe,
 ) -> int:
     parser = argparse.ArgumentParser(description="The static gates a change reaches; --run runs them.")
     parser.add_argument("files", nargs="*", help="the changed files (relative or absolute)")
@@ -279,14 +290,22 @@ def main(
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")  # a gate's output may hold what the console cannot print
 
+    try:
+        described = docs(options.files, workspace)
+    except Exception:  # a pointer, never a gate: what it cannot read it does not name
+        described = []
     selected = select(options.files, workspace, gates)
     if not selected:
+        if described:
+            print(affected_docs.line(described))
         print("No gate reaches these changes.")
         return 0
     if options.run:
-        return run(selected, workspace, scripts, options.timeout)
+        return run(selected, workspace, scripts, options.timeout, described)
     for gate, args in selected:
         print(f"{gate.name}: {_display(gate, args, workspace, scripts)}")
+    if described:
+        print(affected_docs.line(described))
     return 0
 
 

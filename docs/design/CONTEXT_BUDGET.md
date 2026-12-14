@@ -1,17 +1,11 @@
 # Context Budget — keeping Claude agent queries fast
 
-The instructions and auto-memory exist to make agent queries
-*better*. They only do that while they stay small and in sync. Past a few silent
-size cliffs they make queries **worse** — context the agent pays for on every
-query, or recall that is dropped without warning. This is the contract that keeps
-that from happening, and [`check_context_budget.py`](../../scripts/check_context_budget.py)
-is what enforces it.
-
-> **Root cause this prevents (2026-06-21 audit):** `MEMORY.md` silently grew past
-> its 24,400-byte load cap, so the agent's memory index was **truncated tail-first
-> every session** — the most recently learned facts vanished first. That is the
-> "queries falling off lately" failure. Nothing was watching the budget. Now
-> something is.
+The instructions and auto-memory make agent queries *better* only while they stay
+small and in sync. Past a few silent size cliffs they make queries **worse**:
+context the agent pays for on every query, or recall dropped without warning (a
+`MEMORY.md` past its load cap is truncated tail-first, so the newest facts vanish
+first). This page is the contract that prevents it;
+[`check_context_budget.py`](../../scripts/check_context_budget.py) enforces it.
 
 ## Tier the context — never load a lower tier whole
 
@@ -27,7 +21,7 @@ The API is never a file to read: a search returns the few symbols asked for.
 
 - `MEMORY.md` ≤ **24,400 bytes** (the harness load cap). Over → the index is silently truncated.
 - Each `MEMORY.md` index entry ≤ **280 chars** (slug + link + one ≤200-char relevance hook).
-- Every `memory/*.md` topic file has **exactly one** index link — no orphans (un-recallable), no broken links — **or** one link from an indexed **hub** topic (a family index like the live-pass queue: the whole family costs MEMORY.md one entry; hub links are checked too, one level deep).
+- Every `memory/*.md` topic file has **exactly one** index link (no orphan, which nothing can recall, and no broken link) **or** one link from an indexed **hub** topic, a family index whose whole family costs `MEMORY.md` one entry. Hub links are checked too, one level deep.
 - Each `AGENTS.md` ≤ **10,240 bytes**, measured as git stores it (LF), so a `core.autocrlf` checkout reads what CI reads.
 - Root dispatch table matches `m3trik/workspace.json` (`sync_workspace.py`).
 - Every relative markdown link in an `AGENTS.md` resolves (no broken nav).
@@ -36,16 +30,16 @@ The API is never a file to read: a search returns the few symbols asked for.
 
 ## Soft budgets (WARN — advisory, flag for cleanup)
 
-- Sub-repo `AGENTS.md` > 6,144 bytes — trim; move runbook/recipe content into `<subdir>/docs/`. The **root** `AGENTS.md` gets 8,192: it carries the ecosystem-wide one-line rules for every sub-repo and holds no runbook content (the long form is [`CODE_STANDARD.md`](CODE_STANDARD.md)); every sub file loaded beside it stays under the 6,144 line, so the always-on pair stays lean.
-- Topic file > 20,480 bytes — compress to durable lessons or split (one fact per file).
+- Sub-repo `AGENTS.md` > 6,144 bytes: trim, and move runbook and recipe content into `<subdir>/docs/`. The **root** `AGENTS.md` gets 8,192, since it carries the ecosystem-wide one-line rules and no runbook content (the long form is [`CODE_STANDARD.md`](CODE_STANDARD.md)); every sub file loaded beside it stays under 6,144, so the always-on pair stays lean.
+- Topic file > 20,480 bytes: compress to durable lessons or split (one fact per file).
 
 ## The rules behind the numbers
 
 1. **The memory index is a relevance router, not a knowledge store.** Each bullet
-   is `[slug](file) — one hook answering "when would I need this?"`. All
-   PRIMARY/SECONDARY/Phase-N/`→`/`=` narrative chains live in the *topic file*,
-   never the index line. Truncation is tail-first → keep broadly-applicable
-   `feedback`/`user` entries short and near the **top**.
+   is `[slug](file) — one hook answering "when would I need this?"`. Narrative
+   chains (PRIMARY/SECONDARY, Phase-N, `→`, `=`) live in the *topic file*, never
+   the index line. Truncation is tail-first, so keep broadly applicable
+   `feedback` and `user` entries short and near the **top**.
 2. **A `reference` memory reads as a timeless rule, not a dated event.** When work
    ships, extract the one gotcha that survives the fix and let `CHANGELOG`/`git`
    own the history. Retire DONE `project_*` files to `reference_*`. Name-prefix ==
@@ -56,7 +50,7 @@ The API is never a file to read: a search returns the few symbols asked for.
 4. **One SSoT for the package set.** [`m3trik/workspace.json`](../../workspace.json)
    is canonical (`check_api_surface.ECOSYSTEM_PACKAGES` and `push.ps1` read it).
    The root dispatch table and the CI clone/commit loops restate it and are
-   CI-asserted equal (`sync_workspace.py --check`) — never hand-maintained lists
+   CI-asserted equal (`sync_workspace.py --check`), never hand-maintained lists
    that drift.
 5. **Protect the prompt cache.** It keys on a stable prefix. Keep `MEMORY.md`
    edits small (the index sits in that prefix).
@@ -76,20 +70,18 @@ python m3trik/scripts/check_context_budget.py --no-memory --no-runtime
 - **Repo-side (automated):** the guard runs in m3trik's
   [`tests.yml`](../../.github/workflows/tests.yml) on every push to `main`, over
   the seven packages cloned as siblings at `dev`. A hard budget breach fails it.
-- **Memory-side (local):** the auto-memory dir is local, so it can't be checked in
-  the cloud. The **`ClaudeContextBudget`** Windows Scheduled Task runs the guard
-  weekly (Mon ~09:07) via
-  [`Invoke-ContextBudgetCheck.ps1`](../../scripts/Invoke-ContextBudgetCheck.ps1) —
+- **Memory-side (local):** the auto-memory dir is local, so the cloud cannot check
+  it. The **`ClaudeContextBudget`** Windows Scheduled Task runs the guard weekly
+  through [`Invoke-ContextBudgetCheck.ps1`](../../scripts/Invoke-ContextBudgetCheck.ps1),
   logging to `%LOCALAPPDATA%\claude-context-budget.log` and raising a toast on a
-  hard FAIL or when `MEMORY.md` is within 2 KB of cap. The agent also self-enforces
+  hard FAIL or when `MEMORY.md` is within 2 KB of its cap. The agent also keeps
   the `MEMORY.md` cap whenever it writes a memory (the cap is in the header).
 - **Runtime API drift (local):** the same weekly task then runs
-  [`Check-RuntimeSurface.ps1`](../../scripts/Check-RuntimeSurface.ps1) — the DCC half
-  of the drift gate cloud CI can't run (no Maya/Qt/Blender). It dumps each
-  package's live surface (`ApiSurface.members`) from a fresh session-safe DCC instance and
-  diffs it against a static read of the source (`verify_runtime_surface.py`), logging to
-  `%LOCALAPPDATA%\claude-runtime-surface.log` and toasting on a `missing`-member
-  FAIL. This covers ALL packages incl. pythontk; cloud CI stays import-free
-  (`--no-runtime`), since runtime drift needs importable/DCC runtimes it lacks.
-- **When a WARN shows up,** don't wait for it to become a FAIL — that is the
-  early-warning the audit found was missing.
+  [`Check-RuntimeSurface.ps1`](../../scripts/Check-RuntimeSurface.ps1), the half
+  of the drift gate cloud CI cannot run (no Maya, Qt or Blender). It dumps every
+  package's live surface (`ApiSurface.members`) from a fresh DCC instance the
+  tooling launched, diffs it against a static read of the source
+  (`verify_runtime_surface.py`), logs to `%LOCALAPPDATA%\claude-runtime-surface.log`
+  and toasts on a `missing`-member FAIL. Cloud CI stays import-free (`--no-runtime`).
+- **When a WARN shows up,** act before it becomes a FAIL: the WARN is the early
+  warning.

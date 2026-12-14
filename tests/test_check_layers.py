@@ -15,6 +15,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -155,6 +156,17 @@ class TestRules(unittest.TestCase):
             cl.part_of("core/engines/x", ["core", "core/engines"]), "core/engines"
         )
         self.assertIsNone(cl.part_of("corex/y", ["core"]))
+
+    def test_a_file_removed_after_the_listing_is_skipped(self):
+        """A scan crashed with FileNotFoundError on a module another session
+        removed between the listing and the read: it imports nothing now."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _package(Path(tmp), self.FILES)
+            listed = list(cl.iter_modules(repo, "pkg"))
+            (repo / "pkg/core/base.py").unlink()
+            with mock.patch.object(cl, "iter_modules", lambda *_: iter(listed)):
+                found = cl.layer_violations(repo, "pkg", self.ORDER)
+        self.assertEqual(found, {"peer/x.py -> pkg.side.y"})
 
 
 class TestProductAndRoles(unittest.TestCase):
@@ -309,6 +321,15 @@ class TestWebRuntime(unittest.TestCase):
                 "web/features/rig/rig.js -> web/features/spin.js",
             },
         )
+
+    def test_a_module_removed_after_the_listing_is_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _package(Path(tmp), self.FILES)
+            listed = list(cl.iter_js_modules(repo, "pkg"))
+            (repo / "pkg/web/kernel/main.js").unlink()
+            with mock.patch.object(cl, "iter_js_modules", lambda *_: iter(listed)):
+                found = cl.layer_violations(repo, "pkg", self.ORDER)
+        self.assertEqual(found, {"web/features/rig/rig.js -> web/features/spin.js"})
 
     def test_a_wildcard_part_is_each_child_a_peer(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -15,6 +15,7 @@ demos up to date::
     python m3trik/scripts/record_demos.py unity_manifest --packages ../_wt_where   # a worktree's change, unmerged
     python m3trik/scripts/record_demos.py shot_sequencer --steps tracks,graph      # those segments' frames, to look at
     python m3trik/scripts/record_demos.py panels app_panels     # each panel's picture, for a guide with no clip
+    MAYATK_TEST_ASSETS=<the tests' assets> python m3trik/scripts/record_demos.py front_page   # tentacle's ``docs/demo.gif``
 """
 import argparse
 import json
@@ -147,10 +148,15 @@ def prepare_example(work):
 
 def record_in_maya(demo, work, timeout):
     """Run *demo* in a fresh hidden GUI Maya this run launches and ends."""
+    from mayatk.env_utils.fbx_utils import FbxUtils
     from mayatk.env_utils.maya_connection import MayaConnection
 
     prepare_example(work)
     os.environ["MAYA_SKIP_USERSETUP_PY"] = "1"
+    # The run's own FBX presets: a picture lists no person's, and the default preset an export writes when
+    # absent lands in the run's folder, never in theirs.
+    os.environ[FbxUtils.PRESET_ROOT_ENV] = os.path.join(work, "fbx_presets")
+    os.makedirs(os.environ[FbxUtils.PRESET_ROOT_ENV], exist_ok=True)
     paths = [HERE] + demos.package_paths(*PACKAGES)
     connection = MayaConnection()
     print("launching a fresh hidden Maya ...", flush=True)

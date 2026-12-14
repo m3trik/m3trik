@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import affected_docs as ad  # noqa: E402
 import affected_gates as ag  # noqa: E402
 
 
@@ -155,6 +156,38 @@ class TestRun(_Workspace):
         code, out = self.run_main("alpha/alpha/a.py", "--run")
         self.assertEqual(code, 0)
         self.assertEqual(out.strip(), "=== affected gates: all passed (layers, english) ===")
+
+    def run_described(self, *argv: str, docs) -> tuple:
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = ag.main(list(argv), workspace=self.workspace, gates=self.gates, scripts=self.scripts, docs=docs)
+        return code, out.getvalue().strip().splitlines()
+
+    def test_the_docs_that_describe_the_change_are_named_above_the_verdict(self):
+        # A page goes wrong when its code changes and nothing points at it: the run that checks a change names them.
+        self.gates = (ag.Gate("layers", self.gate("layers"), ("*.py",), scope="package"),)
+        found = [ad.Described("alpha/docs/a.md", ("Bake",), 3), ad.Described("alpha/docs/b.md", (), 1)]
+        code, lines = self.run_described("alpha/alpha/a.py", "--run", docs=lambda files, workspace: found)
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[-2], ad.line(found))
+        self.assertEqual(lines[-1], "=== affected gates: all passed (layers); 2 docs describe what changed, named above ===")
+
+    def test_a_change_no_gate_reaches_still_names_its_docs(self):
+        self.gates = (ag.Gate("docs", self.gate("docs"), ("*.md",)),)
+        found = [ad.Described("alpha/docs/a.md", ("Bake",), 3)]
+        for flag in ((), ("--run",)):
+            with self.subTest(flag=flag):
+                code, lines = self.run_described("alpha/alpha/a.py", *flag, docs=lambda files, workspace: found)
+                self.assertEqual((code, lines), (0, [ad.line(found), "No gate reaches these changes."]))
+
+    def test_a_pointer_that_fails_never_fails_the_gates(self):
+        self.gates = (ag.Gate("layers", self.gate("layers"), ("*.py",), scope="package"),)
+
+        def broken(files, workspace):
+            raise RuntimeError("git is away")
+
+        code, lines = self.run_described("alpha/alpha/a.py", "--run", docs=broken)
+        self.assertEqual((code, lines), (0, ["=== affected gates: all passed (layers) ==="]))
 
     def test_a_failing_gate_fails_the_run_with_its_output(self):
         self.gates = (

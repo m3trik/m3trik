@@ -255,7 +255,7 @@ A fact two pages show is declared once and copied by a generator, whose `--check
 | A test count | the suite's run | the Tests badge | `ptk.StatusBadge` |
 | A scene record's keys | `ptk.SceneRecords` | the deliverable format's record tables | [`sync_scene_records.py`](../../scripts/sync_scene_records.py) |
 | A build sheet's columns and words | its templates (`ptk.TemplateSet`) | the build-sheet spec's tables | its restating test, `pythontk/tests/test_shots_manifest_actions.py` |
-| An example's names | the live API | the example | `ptk.DocAudit`, in the guides' tests |
+| An example's names | the live API | the example | `ptk.DocAudit`, in each repo's tests |
 | What a subpackage holds | its `__init__.py` docstring's first paragraph | a front page's What's in it: a `map:` block | [`sync_doc_blocks.py`](../../scripts/sync_doc_blocks.py) |
 | A passage two pages need | the owner's section | an `embed:` block in the other page | [`sync_doc_blocks.py`](../../scripts/sync_doc_blocks.py) |
 
@@ -277,6 +277,8 @@ An embed is `<!-- embed:<path>#<anchor> -->` ... `<!-- /embed -->`, the path rel
 ## 9. Checks
 
 Each runs from the workspace root; the Stop hook runs the docs gates for the files a turn changed (`affected_gates.py`).
+
+No check sees a page whose words still parse and whose code has moved on: a restated value, a behavior, a list kept by hand. So a code change is pointed at its pages while it is fresh: the gates' run names the docs that describe what the change touched ([`affected_docs.py`](../../scripts/affected_docs.py): the docs that name a changed definition or its file, the page the file names, and the page or section named for the tool or its folder), for the turn to read against the change. A release asks it once more, of everything the release changed: `affected_docs.py --repo <pkg> --since origin/main --unedited` names the pages that describe it and were left as they were. What is left is a sweep's to read: `affected_docs.py --unreached` lists the pages no code change can name, the longest first.
 
 | Check | What fails |
 |:--|:--|

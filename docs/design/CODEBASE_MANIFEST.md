@@ -2,11 +2,11 @@
 
 **Nav**: [← m3trik](../../AGENTS.md) · [README](../../README.md) · [Code standard](CODE_STANDARD.md) · [Docs standard](DOCS_STANDARD.md)
 
-The architecture of record for the ecosystem: what each package is for, where each kind of code goes, how a tool is put together, which check holds each part of the shape, and the decisions behind it. The rules themselves live in [CODE_STANDARD.md](CODE_STANDARD.md); the public surface of each package is read from its source (`api.search`). This file replaces the 2026-10 restructure plan: what the plan decided is recorded here, what it scheduled is done.
+The architecture of record for the ecosystem: what each package is for, where each kind of code goes, how a tool is put together, which check holds each part of the shape, and the decisions behind it. The rules themselves live in [CODE_STANDARD.md](CODE_STANDARD.md); the public surface of each package is read from its source (`api.search`).
 
 ## What we are building
 
-An open source technical art pipeline for real-time 3D production, built to seven principles: simplicity (always the search for the elegant solution), modularity, structure and foundation, general over specific, one source of truth, time-tested standards and best practices, and rails and QA everywhere. This is the concept of record: the [README](../../README.md) and every pitch of the codebase are written from it ([DOCS_STANDARD](DOCS_STANDARD.md), "State the concept first").
+An open source technical art pipeline for real-time 3D production, built to seven principles: simplicity (always the search for the elegant solution), modularity, structure and foundation, general over specific, one source of truth, time-tested standards and best practices, and rails and QA everywhere. This is the concept of record: the [README](../../README.md) and every pitch of the codebase are written from it ([DOCS_STANDARD](DOCS_STANDARD.md) §2, "The concept first").
 
 Two products of tools on four general libraries:
 
@@ -62,12 +62,12 @@ A `_`-prefixed module is internal; other packages reach a package only through i
 
 ## How the shape is held
 
-Each part of the shape has a check, so the rule it holds is stated once, in the check and the table below; every gate, with what fails it, is mapped in [`scripts/AGENTS.md`](../../scripts/AGENTS.md), and what holds each shared rule (a check, review, or both) in [CODE_STANDARD §16](CODE_STANDARD.md#16-how-each-rule-is-held). The checks run in the turn that makes a change, in CI and in `push.ps1` before a release.
+Each part of the shape has a check, in the table below; every gate, with what fails it, is mapped in [`scripts/AGENTS.md`](../../scripts/AGENTS.md), and what holds each shared rule (a check, review, or both) in [CODE_STANDARD §16](CODE_STANDARD.md#16-how-each-rule-is-held). The checks run in the turn that makes a change, in CI and in `push.ps1` before a release.
 
 | Part of the shape | Check |
 |:--|:--|
 | Layer order; no library imports a product; a Slots module imports no host | `check_layers.py` (layer and role rules) |
-| Written once; bindings never override | `check_dcc_twins.py` (+ `extapps/tests/test_vendor_sync.py` for the one sanctioned vendored copy) |
+| Written once; bindings never override | `check_dcc_twins.py` (+ `extapps/tests/test_vendor_sync.py` for the vendored app-bridge engines) |
 | Every `self.tk` call a shared panel makes exists in both libraries | `compare_panel_surface.py` |
 | A user's saved widget and record names survive every move | `check_saved_names.py` |
 | A removed public name names its new home | `check_api_surface.py --semver` and each package's `MOVED_NAMES` |
@@ -83,7 +83,7 @@ The calls that set the shape, with the reason each one was made. A later decisio
 | 2026-10-27 | **Libraries hold the logic, tentacle the UI** (corrects the first reading, which moved tool logic into `tentacle/tools/`). | The point of the split: scripts, other tools and the other host reuse an operation only if it lives in the library. |
 | 2026-10-26 | **Facades over collaborators; host behavior injected.** | A 200-method object with single-use mixins cannot be reused or tested in parts; a per-host subclass can override anything, so hosts drift silently. |
 | 2026-10-26 | **Guardrails strict on the new layout from its first file, nothing frozen,** on checks that already exist. | Baselines kept for months become exceptions nobody removes; a draining legacy tree needs none. |
-| 2026-10-26 | **CLAUDE.md keeps judgment rules, one line each;** rules a check holds collapse into one line naming the checks. | A rule a check holds needs no prose; a failing check carries the detail. |
+| 2026-10-26 | **Instructions keep judgment rules, one line each;** rules a check holds collapse into one line naming the checks. | A rule a check holds needs no prose; a failing check carries the detail. |
 | 2026-10-26 | **tentacle is GPL-3.0+,** with its exception for mayatk and Maya. | Every tool, panel and Slots class runs in Blender, whose Python API makes that code GPL-covered; no part could keep a no-sale term. |
 | 2026-10-28 | **uitk's generic sequencer stays; its shot layer moves to tentacle** behind uitk extension seams (`SequencerLayer`). | Shots are our pipeline's vocabulary; a generic timeline is not. |
 | 2026-10-28 | **Marking-menu categories composed at once,** one Slots class each over `self.tk`. | Composing them when next touched would have kept two layouts alive for months. |

@@ -197,7 +197,7 @@ class Deliveries:
             artifact=str(artifact),
             timeout=harness.TIMEOUT,
             script_prefix="same_space",
-            env=dict(ptk.AppLauncher.process_environ(), **samples.CHILD_ENV),
+            env=samples.child_env(out),
         )
         return json.loads(artifact.read_text(encoding="utf-8"))
 

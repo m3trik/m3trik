@@ -18,27 +18,30 @@ ORIGIN = (40, 40)
 WINDOW = ORIGIN + (1280, 720)
 
 
-def _green_spot(path):
-    """A point on the map's bright green (the key tag's ring), in its pixels: the solid green nearest the ring's middle
-    (the middle itself is the tag's white label, a gray the app refuses)."""
+def _color_spot(path, match, name="the color"):
+    """A point on the map where *match* ``(r, g, b) -> bool`` holds, in its pixels: of the spots it holds on, the solid
+    one (it holds all round) nearest their middle."""
     from PIL import Image
 
     image = Image.open(path).convert("RGB")
     small = image.resize((image.width // 8, image.height // 8))
 
-    def green(x, y):
-        if not (0 <= x < small.width and 0 <= y < small.height):
-            return False
-        r, g, b = small.getpixel((x, y))
-        return g > 140 and g > r + 60 and g > b + 60
+    def held(x, y):
+        return 0 <= x < small.width and 0 <= y < small.height and match(*small.getpixel((x, y)))
 
-    spots = [(x, y) for y in range(small.height) for x in range(small.width) if green(x, y)]
+    spots = [(x, y) for y in range(small.height) for x in range(small.width) if held(x, y)]
     if not spots:
-        raise LookupError("no bright green in %s" % path)
+        raise LookupError("no %s in %s" % (name, path))
     cx, cy = sum(x for x, _ in spots) / len(spots), sum(y for _, y in spots) / len(spots)
-    solid = [(x, y) for x, y in spots if all(green(x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1))]
+    solid = [(x, y) for x, y in spots if all(held(x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1))]
     x, y = min(solid or spots, key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
     return (8 * x + 4, 8 * y + 4)
+
+
+def _green_spot(path):
+    """A point on the map's bright green (the key tag's ring), in its pixels: the solid green nearest the ring's middle
+    (the middle itself is the tag's white label, a gray the app refuses)."""
+    return _color_spot(path, lambda r, g, b: g > 140 and g > r + 60 and g > b + 60, "bright green")
 
 
 def s_setup(run):

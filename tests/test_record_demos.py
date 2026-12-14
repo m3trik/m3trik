@@ -13,6 +13,7 @@ import os
 import re
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -266,6 +267,47 @@ class ScenarioDialogTest(unittest.TestCase):
         self.assertEqual(stage.windows, [panel], "what is off the stage is no longer painted")
         self.assertTrue(stage.rect.contains(stage.cursor), "the pointer starts inside the new frame")
 
+    def test_a_click_beside_a_popup_closes_it(self):
+        """A color swatch's editor is a popup a click beside it closes: the press it takes is outside it, which a press
+        sent to the widget under the pointer never reaches (the popup holds the mouse), and :meth:`Stage.press`
+        refuses as out of view (2026-12-13)."""
+        from qtpy import QtCore, QtWidgets
+
+        from demos.stage import Stage
+
+        popup = QtWidgets.QWidget(None, QtCore.Qt.Popup)
+        self.addCleanup(popup.deleteLater)
+        popup.setGeometry(100, 100, 120, 80)
+        popup.show()
+        stage = Stage(os.path.join(self.folder.name, "frames"), (0, 0, 640, 480))
+        self.addCleanup(stage.close)
+        stage.click_away(popup, (150, 40), seconds=0.1)
+        self.assertFalse(popup.isVisible())
+        self.assertEqual(stage.buttons, QtCore.Qt.NoButton, "the button is let go")
+
+    def test_a_brisker_stage_glides_in_fewer_frames_and_holds_as_asked(self):
+        """The workflow demo came out at 172 s against 103 planned, a glide as slow as the first demo's (2026-12-13):
+        a stage's travel shortens every glide (the menu's gesture counts its beats by it too); a hold stays as a step
+        asks it."""
+        from qtpy import QtWidgets
+
+        from demos.stage import Stage
+
+        widget = QtWidgets.QWidget()
+        self.addCleanup(widget.deleteLater)
+        widget.setGeometry(100, 100, 200, 100)
+        widget.show()
+        stage = Stage(os.path.join(self.folder.name, "frames"), (0, 0, 640, 480))
+        self.addCleanup(stage.close)
+        counts = []
+        for travel in (1.0, 0.5):
+            stage.travel = travel
+            start = stage.index
+            stage.glide(widget, (10, 10), 1.0)
+            stage.wait(1.0)
+            counts.append((stage.index - start, stage.beats(1.0)))
+        self.assertEqual(counts, [(20 + 1, 20), (10 + 1, 10)])
+
     def test_a_window_is_kept_inside_the_stage(self):
         """A form opened over a panel at the stage's top stood above the frame a clip shows (2026-11-30)."""
         from types import SimpleNamespace
@@ -508,6 +550,42 @@ class ComposeTest(unittest.TestCase):
         self.assertNotEqual(with_keys.getpixel(chip), compose.PAPER)
         self.assertEqual(without.getpixel(chip), compose.PAPER)
 
+    def test_a_run_of_frames_that_repeat_is_cut_and_a_held_frame_is_kept(self):
+        """USER 12-13, of the front page's demo: "we can cut processing dead frames if we want to make this shorter".
+        Dead time is a run of single-beat frames that repeat the one before (the stage settling while a menu opens or
+        a tool works): cut to the beats asked. A frame a step holds is one record with its own count and stays whole,
+        and a pointer, a button, a key or a caption that changes is a change."""
+        with tempfile.TemporaryDirectory() as folder:
+            def frame(index, shade, hold=1, cursor=(10.0, 12.0), pressed=False, caption="Said"):
+                name = "f%05d.png" % index
+                Image.new("RGB", (64, 40), (shade, 60, 90)).save(os.path.join(folder, name))
+                return {"event": "frame", "file": name, "hold": hold, "segment": "only", "cursor": list(cursor),
+                        "pressed": pressed, "mods": [], "caption": caption}
+
+            frames = [
+                frame(0, 20),                        # the picture
+                frame(1, 20), frame(2, 20), frame(3, 20),   # three beats of nothing: dead time
+                frame(4, 20, cursor=(30.0, 12.0)),   # the pointer moved: a change
+                frame(5, 20, cursor=(30.0, 12.0), pressed=True),   # the button went down: a change
+                frame(6, 20, cursor=(30.0, 12.0), pressed=True, hold=20),   # held by its step: kept whole
+                frame(7, 20, cursor=(30.0, 12.0), pressed=True),   # two more beats of the same after the hold
+                frame(8, 20, cursor=(30.0, 12.0), pressed=True),
+                frame(9, 20, cursor=(30.0, 12.0), pressed=True, caption="Next"),   # a new line: a change
+                frame(10, 200, cursor=(30.0, 12.0), pressed=True, caption="Next"),   # another picture
+            ]
+            kept = [record["file"][1:6] for record in compose.cut_stills(folder, frames, 1)]
+            none = [record["file"][1:6] for record in compose.cut_stills(folder, frames, 0)]
+            self.assertEqual(sum(r["hold"] for r in compose.cut_stills(folder, frames, 1)), 27)
+        self.assertEqual(kept, ["00000", "00001", "00004", "00005", "00006", "00007", "00009", "00010"])
+        self.assertEqual(none, ["00000", "00004", "00005", "00006", "00009", "00010"])
+        self.assertEqual(len(frames), 11, "the recording's own list is left as it was")
+
+    def test_only_a_demo_that_asks_has_its_repeats_cut(self):
+        self.assertIn("front_page", compose.STILL_BEATS)
+        for demo in compose.STILL_BEATS:
+            self.assertIn(demo, compose.TARGETS)
+        self.assertNotIn("scene_exporter", compose.STILL_BEATS, "a tool's demo keeps every beat it recorded")
+
     def test_a_clip_with_a_look_of_its_own_is_drawn_by_it_and_every_other_as_before(self):
         # The walked task's GIF, a camera's render, weighed 12.5 MB at a window's look: too heavy for a docs page.
         plain = compose.gif_filter("unlisted_demo", "first", 1280)
@@ -521,40 +599,75 @@ class ComposeTest(unittest.TestCase):
         self.assertIn("max_colors=%d" % own["colors"], drawn)
         self.assertLessEqual(own["width"], 960, "no wider than a docs page shows it")
 
-    def test_a_clip_over_the_limit_is_drawn_again_narrower_until_it_fits(self):
-        """A page that embeds another repository's image is served it up to about 5 MB, and a clip's length differs a
-        little run to run: the cap is what is declared, the width gives way to it."""
-        widths = []
-
+    @staticmethod
+    def _weighing_writer(tries, weigh):
+        """A stand-in for ``_write`` that records each GIF's (width, fps, colors) in *tries* and weighs it by *weigh*."""
         def write(path, size, images, arguments):
             if path.endswith(".gif"):
-                width = int(re.search(r"scale=(\d+):", arguments[1]).group(1))
-                widths.append(width)
+                look = (int(re.search(r"scale=(\d+):", arguments[1]).group(1)),
+                        int(re.search(r"fps=(\d+),", arguments[1]).group(1)),
+                        int(re.search(r"max_colors=(\d+)", arguments[1]).group(1)))
+                tries.append(look)
                 with open(path, "wb") as handle:
-                    handle.write(b"0" * (width * 10))  # a clip's weight, by its width
+                    handle.write(b"0" * weigh(*look))
             else:
                 open(path, "wb").close()
             return path
 
+        return write
+
+    def test_a_clip_over_the_cap_is_compressed_at_its_width_before_it_is_narrowed(self):
+        """USER 12-13, of the workflow demo narrowed to 704 wide by the cap: "We should be able to compress using
+        ffmpeg without screwing up the resolution". A page that embeds another repository's image is served it up to
+        about 5 MB: a clip over the cap is drawn again at its width at a lower frame rate, then on fewer colors, and only
+        then narrower, a step at a time; a narrowed clip is said to be."""
         with tempfile.TemporaryDirectory() as folder:
             frames = os.path.join(folder, "frames")
             os.makedirs(frames)
             _recording(frames, size=(128, 72))
+            tries = []
+            # Weighed by frame rate and width: the lower frame rate fits, at the width asked.
+            write = self._weighing_writer(tries, lambda width, fps, colors: width * fps)
+            said = io.StringIO()
+            with mock.patch.object(compose, "_write", write), mock.patch.object(compose, "GIF_LIMIT", 1100), \
+                    mock.patch("sys.stdout", said):
+                compose.encode(frames, "unlisted_demo", folder, gif_width=128)
+            self.assertEqual(tries, [(128, 10, 256), (128, 8, 256)] * 2)
+            self.assertNotIn("narrowed", said.getvalue())
+            self.assertEqual(said.getvalue().count("compressed"), 2, said.getvalue())
+            # Weighed by width alone: every compression is tried at the width asked, then the clip is narrowed.
+            del tries[:]
+            write = self._weighing_writer(tries, lambda width, fps, colors: width * 10)
+            said = io.StringIO()
             with mock.patch.object(compose, "_write", write), mock.patch.object(compose, "GIF_LIMIT", 1000), \
-                    mock.patch.object(compose, "GIF_FLOOR", 64):
+                    mock.patch.object(compose, "GIF_FLOOR", 64), mock.patch("sys.stdout", said):
                 written = compose.encode(frames, "unlisted_demo", folder, gif_width=128)
                 sizes = [os.path.getsize(path) for path in written if path.endswith(".gif")]
-                # Each clip as asked first, then a step narrower: 1280 bytes is over, 960 fits.
-                self.assertEqual(widths, [128, 128 - compose.GIF_STEP] * 2)
-                self.assertTrue(all(size <= 1000 for size in sizes), sizes)
-                # No narrower than the floor, whatever the cap: a clip nobody can read is no clip.
-                del widths[:]
-                said = io.StringIO()
-                with mock.patch.object(compose, "GIF_LIMIT", 10), mock.patch("sys.stdout", said):
-                    compose.encode(frames, "unlisted_demo", folder, gif_width=128)
-                self.assertEqual(min(widths), 64)
-                # A clip still over at its floor is said to be: never passed off as fitting.
-                self.assertEqual(said.getvalue().count("over the limit"), 2, said.getvalue())
+            self.assertEqual(tries, [(128, 10, 256), (128, 8, 256), (128, 8, 128), (96, 8, 128)] * 2)
+            self.assertTrue(all(size <= 1000 for size in sizes), sizes)
+            self.assertEqual(said.getvalue().count("narrowed"), 2, said.getvalue())
+            # No narrower than the floor, whatever the cap: a clip nobody can read is no clip; a clip still over at
+            # its floor is said to be, never passed off as fitting.
+            del tries[:]
+            said = io.StringIO()
+            with mock.patch.object(compose, "_write", write), mock.patch.object(compose, "GIF_LIMIT", 10), \
+                    mock.patch.object(compose, "GIF_FLOOR", 64), mock.patch("sys.stdout", said):
+                compose.encode(frames, "unlisted_demo", folder, gif_width=128)
+            self.assertEqual(min(width for width, _, _ in tries), 64)
+            self.assertEqual(said.getvalue().count("over the limit"), 2, said.getvalue())
+
+    def test_a_pixel_that_barely_moves_keeps_the_value_shown(self):
+        """A viewport redraws a still scene a level or two off; each such pixel breaks the GIF's run of unchanged ones
+        (1,420,908 to 1,162,264 bytes on the front page's clip when held, 2 levels). A change of more than
+        ``GIF["hold"]`` levels on any channel shows."""
+        shown = Image.new("RGB", (3, 1), (100, 100, 100))
+        image = Image.new("RGB", (3, 1))
+        image.putdata([(102, 100, 98), (100, 103, 100), (40, 200, 10)])
+        held = compose.held(shown, image, 2)
+        self.assertEqual([held.getpixel((x, 0)) for x in range(3)], [(100, 100, 100), (100, 103, 100), (40, 200, 10)])
+        self.assertIs(compose.held(None, image, 2), image, "the first frame is shown as drawn")
+        self.assertIs(compose.held(shown, image, 0), image, "no hold: every frame as drawn")
+        self.assertEqual(compose.GIF["hold"], 2)
 
     def test_encode_writes_a_clip_per_segment_and_the_joined_clip(self):
         try:
@@ -707,6 +820,39 @@ class ComposeTest(unittest.TestCase):
                 kept = Image.open(os.path.join(folder, "m3trik", "docs", "demos", name)).convert("RGB")
                 bare = Image.open(os.path.join(frames, frame)).convert("RGB")
                 self.assertEqual(kept.tobytes(), bare.tobytes(), name)
+
+
+def _front_page():
+    """``demos.front_page``, imported without Maya: its host module's ``maya`` imports are stubbed for the import
+    alone, and ``sys.modules`` is put back after it."""
+    stubs = {name: types.ModuleType(name) for name in ("maya", "maya.cmds", "maya.OpenMayaUI")}
+    with mock.patch.dict(sys.modules, stubs):
+        from demos import front_page
+    return front_page
+
+
+class TestTheScenesPrivateCheck(unittest.TestCase):
+    """``front_page.Project.private``: the guard between a production scene and a public recording."""
+
+    def test_counts_the_places_the_denylist_matches(self):
+        front_page = _front_page()
+
+        with tempfile.TemporaryDirectory() as folder:
+            denylist = os.path.join(folder, "public_hygiene.txt")
+            with open(denylist, "w", encoding="utf-8") as handle:
+                handle.write("zebra_fixture\n")
+            with mock.patch("check_public_hygiene.DEFAULT_DENYLIST", denylist):
+                self.assertEqual(front_page.Project.private("a zebra_fixture and a ZEBRA_FIXTURE"), 2)
+                self.assertEqual(front_page.Project.private("nothing here"), 0)
+
+    def test_no_denylist_refuses_rather_than_passing(self):
+        front_page = _front_page()
+
+        with tempfile.TemporaryDirectory() as folder:
+            missing = os.path.join(folder, "public_hygiene.txt")
+            with mock.patch("check_public_hygiene.DEFAULT_DENYLIST", missing):
+                with self.assertRaises(RuntimeError):
+                    front_page.Project.private("any scene text")
 
 
 if __name__ == "__main__":

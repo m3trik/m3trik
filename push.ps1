@@ -3199,9 +3199,9 @@ if ($Merge -and $Strict -and -not $SkipReview) {
 # it judges, exempt ones included, is pinned: each later commit re-checks it (Assert-GatedTree),
 # so a tree that moves during the run is judged again instead of absorbed.
 #
-# The "tests" half is a HARD gate, not advisory: mayatk and blendertk ship no
-# pull_request-triggered tests workflow (only bump-dev / publish / static-analysis), so the
-# local receipt is the ONLY evidence that this exact tree's suite ever ran. -SkipTestsReceipt
+# The "tests" half is a HARD gate, not advisory: mayatk's and blendertk's pull_request
+# tests workflow runs only the no-DCC subset, so the local receipt is the ONLY evidence
+# that this exact tree's full suite ever ran. -SkipTestsReceipt
 # waives that half alone and says so loudly; -SkipReview waives the whole pre-pass.
 # The failure text carries the full protocol so any session (or human) can complete preflight
 # without being re-instructed.

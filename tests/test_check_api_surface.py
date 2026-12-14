@@ -442,6 +442,20 @@ class TestSemverVerdict(unittest.TestCase):
             "a template removal is still REPORTED, it just owes nothing",
         )
 
+    def test_a_plugin_another_application_loads_is_not_contract(self):
+        """A ``plugin_src/`` tree is a plug-in another application loads from
+        its folder (Substance Painter's ``substance_rpc``), never imported by its
+        dotted path, so its names break no consumer. Measured 2026-12-12: the
+        plug-in's ``setup_ops.pending_setup`` and ``teardown`` were removed, and
+        mayatk, blendertk and extapps each read as unaccounted, stopping their
+        next release."""
+        fn2 = '"""P."""\n\n\ndef pending_setup():\n    """S."""\n\n\ndef keep():\n    """K."""\n'
+        fn1 = '"""P."""\n\n\ndef keep():\n    """K."""\n'
+        relpath = "rpc/plugin_src/rpc/ops/setup_ops.py"
+        delta = self._delta({relpath: fn2}, {relpath: fn1})
+        self.assertIn(f"{relpath}::pending_setup", delta.removed, "still REPORTED")
+        self.assertEqual(g.required_bump(delta), ("patch", []))
+
     def test_a_name_under_an_underscore_package_is_internal(self):
         """A ``_``-prefixed package is internal (CODE_STANDARD section 4: a
         package is reached through its root, never its ``_`` modules): a tool's

@@ -265,6 +265,19 @@
    "grp_palette",
    "header"
   ],
+  "color_swap": [
+   "QtUi",
+   "b001",
+   "central_widget",
+   "chk_region",
+   "chk_use",
+   "footer",
+   "grp_swaps",
+   "header",
+   "image_view",
+   "txt000",
+   "txt001"
+  ],
   "compositor": [
    "QtUi",
    "central_widget",
@@ -924,7 +937,6 @@
    "cmb000",
    "cmb002",
    "cmb_device",
-   "cmb_page",
    "cmb_resolution",
    "cmb_scope",
    "footer",
@@ -932,6 +944,7 @@
    "header",
    "lbl_exclude",
    "lbl_isolate",
+   "logging_group",
    "output_group",
    "page_bake",
    "page_manage",
@@ -941,10 +954,29 @@
    "spn_bounces",
    "spn_gi_samples",
    "spn_samples",
-   "stk_pages",
+   "tabs",
    "tbl_maps",
    "txt000",
+   "txt003",
    "txt_output_dir"
+  ],
+  "lod_groups": [
+   "QtUi",
+   "b000",
+   "b001",
+   "central_widget",
+   "chk000",
+   "chk001",
+   "chk002",
+   "footer",
+   "header",
+   "page_create",
+   "page_manage",
+   "tabs",
+   "tbl_groups",
+   "txt000",
+   "txt003",
+   "txt004"
   ],
   "look_match": [
    "QtUi",
@@ -1052,7 +1084,7 @@
    "i031",
    "widget"
   ],
-  "mat_updater": [
+  "mat_converter": [
    "QtUi",
    "b001",
    "central_widget",
@@ -1117,13 +1149,22 @@
    "widget"
   ],
   "mesh_convert": [
-   "Convert_group",
    "QtUi",
+   "b000",
+   "b001",
    "central_widget",
+   "chk_cad_verify",
+   "chk_check_materials",
+   "chk_draco",
+   "chk_overwrite",
+   "cmb_cad_up",
    "footer",
-   "groupBox_convert",
    "header",
-   "tb000"
+   "page_cad",
+   "page_fbx",
+   "toolbox",
+   "txt_cad_angle",
+   "txt_cad_deviation"
   ],
   "mesh_display#submenu": [
    "QtUi",
@@ -1519,13 +1560,12 @@
    "btn_remove",
    "btn_webxr",
    "centralwidget",
-   "cmb_effect",
    "footer",
    "header",
    "page_fade",
    "page_pulse",
    "render_effects",
-   "stk_effects"
+   "tabs"
   ],
   "rendering": [
    "QtUi",
@@ -2012,7 +2052,6 @@
    "chk_rotate",
    "chk_tt_lightmaps",
    "cmb_atlas",
-   "cmb_mode",
    "cmb_normalize",
    "cmb_quality",
    "cmb_set",
@@ -2037,6 +2076,7 @@
    "t_output",
    "t_tt_dst_uvset",
    "t_tt_src_uvset",
+   "tabs",
    "tbl_sources"
   ],
   "texture_path_editor": [
@@ -2310,6 +2350,9 @@
   "color_id": [
    "tentacle"
   ],
+  "color_swap": [
+   "extapps"
+  ],
   "compositor": [
    "extapps"
   ],
@@ -2475,6 +2518,9 @@
   "lightmap_baker": [
    "tentacle"
   ],
+  "lod_groups": [
+   "tentacle"
+  ],
   "look_match": [
    "extapps"
   ],
@@ -2493,7 +2539,7 @@
   "mash#submenu": [
    "tentacle"
   ],
-  "mat_updater": [
+  "mat_converter": [
    "tentacle"
   ],
   "materials": [
@@ -2814,6 +2860,7 @@
   "materials",
   "render_effects",
   "render_effects_bindings",
+  "rendering",
   "scene_sidecar",
   "shadow_metadata",
   "shadow_web",

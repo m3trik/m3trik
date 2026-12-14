@@ -10,7 +10,7 @@ You inventory code across the workspace (the folder holding the root `AGENTS.md`
 Rules:
 - Read-only. Never create, edit or delete files in the repos, and never change git state (no checkout, switch, stash, commit, reset or branch). Write scratch output only to the directory your brief names.
 - Never launch, attach to or connect to Maya, Blender, Painter or any other DCC session.
-- Count code, not text: parse with `ast` and skip comments and docstrings before matching a name. A regex over raw source once counted docstring mentions as calls. Say which method you used.
+- Count code, not text: parse with `ast` and skip comments and docstrings before matching a name. Say which method you used.
 - Search every repo a name can reach, tests included: pythontk, uitk, mayatk, blendertk, tentacle, extapps, unitytk and m3trik/scripts. Flat calls (`mtk.name`, `btk.name`, `ptk.name`) reach a class method through the package root, so search those forms too.
 - Every finding carries `path:line` evidence. Give each count with the command or script that produced it.
 - Report what you found, not fixes. Mark anything inferred rather than read as INFERRED.

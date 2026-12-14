@@ -7,7 +7,6 @@ then runs the real linter where this interpreter has it, and the real
 workspace's packages are held to one pin.
 """
 import io
-import re
 import sys
 import tempfile
 import textwrap
@@ -361,16 +360,16 @@ class TestTheRealWorkspace(unittest.TestCase):
                     f"{name}: no workflow runs `ruff check`, so nothing holds its lint at a release",
                 )
 
-    def test_the_packages_and_the_standard_name_one_pin(self):
-        # The pin is written in each package's workflow (a workflow reads no other repo) and
-        # in the standard: a bump is made in all of them, or a release stops on a linter
-        # that is not the one its pull request ran.
+    def test_the_packages_name_one_pin(self):
+        # The pin is written in each package's workflow (a workflow reads no other repo), and
+        # only there: the standard says lint is pinned in CI, not which version, so a bump
+        # touches no standard. A bump is made in every workflow, or a release stops on a
+        # linter that is not the one its pull request ran.
+        pins = {name: cl.pins(cl.WORKSPACE / name) for name in self.packages}
+        named = {pin for found in pins.values() for pin in found}
+        self.assertEqual(len(named), 1, f"the workflows pin {sorted(named) or 'no ruff'}: {pins}")
         standard = (ROOT / "docs" / "design" / "CODE_STANDARD.md").read_text(encoding="utf-8")
-        named = set(re.findall(r"ruff==(\d+(?:\.\d+)+)", standard))
-        self.assertEqual(len(named), 1, f"CODE_STANDARD names {sorted(named) or 'no pin'}")
-        for name in self.packages:
-            with self.subTest(package=name):
-                self.assertEqual(cl.pins(cl.WORKSPACE / name), sorted(named))
+        self.assertIn("pinned in CI", standard)
 
 
 if __name__ == "__main__":

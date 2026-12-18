@@ -830,6 +830,56 @@ class TestTheMaterialCorpus(_Fixture):
         self.assertEqual(argv["material_corpus"][1:], self.ARGV)
 
 
+class TestTheRigTransferMatrix(_Fixture):
+    """The matrix (``m3trik/tests/rig_transfer/``) sends every skeleton shape
+    and rig family from Maya to Blender and back. It sits in a folder no
+    runner collects, and the rig builders, the carriers and the arrival ladder
+    run in the child apps, which no import reaches: its own files select it
+    whole, and so do a file of either bridge and a rig builder of either app."""
+
+    FILES = dict(
+        _Fixture.FILES,
+        **{
+            "mayatk/mayatk/env_utils/blender_bridge/arrival.py": "class Arrival:\n    pass\n",
+            "blendertk/blendertk/__init__.py": "",
+            "blendertk/tests/run_tests.py": "",
+            "blendertk/blendertk/rig_utils/_rig_graph_networks.py": "class RigGraphNetworks:\n    pass\n",
+            "pythontk/pythontk/core_utils/handoff/arrival_ladder.py": "class ArrivalLadder:\n    pass\n",
+            "m3trik/tests/rig_transfer/test_rig_transfer.py": "def test_t():\n    pass\n",
+            "m3trik/tests/rig_transfer/transfer_today.json": "{}\n",
+            "m3trik/tests/rig_transfer/fixtures.py": "import os\n",
+        },
+    )
+    ARGV = ["-m", "pytest", "-q", "m3trik/tests/rig_transfer"]
+
+    def test_its_own_files_select_it_whole(self):
+        for rel in (
+            "m3trik/tests/rig_transfer/test_rig_transfer.py",
+            "m3trik/tests/rig_transfer/fixtures.py",
+            "m3trik/tests/rig_transfer/transfer_today.json",
+        ):
+            with self.subTest(rel=rel):
+                sel, picks = self.picks(rel)
+                self.assertEqual(set(picks), {"rig_transfer"}, picks)
+                self.assertEqual(sel.notes, [])
+                (name, argv, _), = at.commands(sel, workspace=self.ws)
+                self.assertEqual((name, argv[1:]), ("rig_transfer", self.ARGV))
+
+    def test_what_runs_in_the_child_apps_selects_it_whole(self):
+        """The ladder, a bridge and a rig builder run in the mayapy and
+        Blender the matrix starts: no test imports them there."""
+        for rel in (
+            "mayatk/mayatk/env_utils/blender_bridge/arrival.py",
+            "blendertk/blendertk/rig_utils/_rig_graph_networks.py",
+            "pythontk/pythontk/core_utils/handoff/arrival_ladder.py",
+        ):
+            with self.subTest(rel=rel):
+                sel, picks = self.picks(rel)
+                self.assertIn("rig_transfer", picks)
+                argv = dict((n, a) for n, a, _ in at.commands(sel, workspace=self.ws))
+                self.assertEqual(argv["rig_transfer"][1:], self.ARGV)
+
+
 class TestTheOutsideReader(_Fixture):
     """The outside reader (``m3trik/tests/outside_reader/``) reads every sample
     delivery from the format guide alone. It sits in a folder no runner

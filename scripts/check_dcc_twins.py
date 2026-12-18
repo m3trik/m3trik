@@ -204,9 +204,7 @@ LEDGER: List[TwinSpec] = [
             "moved to ptk.UsdLayers on 2026-12-02, over the interpreter's own "
             "pxr. The other shared names (export, import_scene, is_usd_file, "
             "sampling_frame_range) each wrap their own host's importer and are "
-            "expected to differ. sanitize_prim_name also has a third, "
-            "dependency-free copy in mayatk's _import_scene_usd template, "
-            "executed by that suite's template guards."
+            "expected to differ."
         ),
     ),
     TwinSpec(
@@ -1517,6 +1515,10 @@ BINDING_EXEMPT: Dict[str, str] = {
         "_produce / _deliver / params_defaults are the hooks a bridge fills"
     ),
     "ScriptLaunchBridge": "kit: the handoff kit's script-launch bridge (its templates)",
+    "ForeignSceneImport": (
+        "kit: the handoff kit's importer -- one per host and the "
+        "application it reads, its hooks under 'what a host fills'"
+    ),
     "PreviewBridge": "kit: the handoff kit's preview bridge (net_utils/preview)",
     "Deliverer": "kit: the handoff kit's delivery strategy (deliver / preflight)",
     "RpcClient": (

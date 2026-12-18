@@ -171,6 +171,75 @@ class TestSavedNames(unittest.TestCase):
         )
 
 
+class TestOwnerDeclaredRecords(unittest.TestCase):
+    """A private record its own tool declares (``RECORDS`` on the class a
+    store's ``OWNERS`` row names) is stored in scenes like the registry's, so
+    its key is frozen like theirs."""
+
+    ENGINE = textwrap.dedent(
+        """\
+        class Engine:
+            SENT = ptk.RecordSpec("sent", ptk.Scope.PRIVATE, 1, renamed_from=("sent_old",))
+            RECORDS = (SENT,)
+
+
+        class Reader:
+            def spec(self):
+                return ptk.RecordSpec("made_up", ptk.Scope.PRIVATE, 1)
+        """
+    )
+    MAYA = "mayatk/mayatk/mat_utils/engine.py"
+    BLENDER = "blendertk/blendertk/mat_utils/engine.py"
+    PACKAGES = ("mayatk", "blendertk", "pythontk")
+    BEFORE = {
+        MAYA: ENGINE,
+        "blendertk/blendertk/__init__.py": "",
+        gate.RECORDS_FILE: RECORDS,
+    }
+
+    def scan(self, files: dict) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            return gate.scan(_tree(Path(tmp), files), packages=self.PACKAGES)
+
+    def test_its_key_and_its_former_names_are_frozen(self):
+        """A spec made in a method is no declaration: only ``RECORDS`` classes."""
+        found = self.scan(self.BEFORE)
+        self.assertEqual(found["owned"], {"sent": ["mayatk"], "sent_old": ["mayatk"]})
+        self.assertEqual(found["records"], ["materials", "shots"])
+
+    def test_a_renamed_key_is_lost(self):
+        after = {**self.BEFORE, self.MAYA: self.ENGINE.replace('"sent"', '"mesh"')}
+        frozen, now = self.scan(self.BEFORE), self.scan(after)
+        self.assertEqual(gate.lost(frozen, now), ["RECORDS: sent"])
+        self.assertEqual(gate.lost(frozen, now, ["mayatk"]), ["RECORDS: sent"])
+        self.assertEqual(gate.lost(frozen, now, ["blendertk"]), [])
+
+    def test_a_record_that_changes_its_declarer_loses_nothing(self):
+        """To another package's class, into the registry, or out of it."""
+        empty = {"mayatk/mayatk/__init__.py": "", gate.RECORDS_FILE: RECORDS}
+        in_registry = RECORDS + (
+            '    SENT = RecordSpec("sent", Scope.PRIVATE, 1, renamed_from=("sent_old",))\n'
+        )
+        frozen = self.scan(self.BEFORE)
+        moved = self.scan({**empty, self.BLENDER: self.ENGINE})
+        registered = self.scan(
+            {
+                **empty,
+                "blendertk/blendertk/__init__.py": "",
+                gate.RECORDS_FILE: in_registry,
+            }
+        )
+        self.assertEqual(gate.lost(frozen, moved), [])
+        self.assertEqual(gate.lost(frozen, registered), [])
+        self.assertEqual(gate.lost(registered, frozen), [])
+
+    def test_a_partial_checkout_judges_and_keeps_what_it_cannot_see(self):
+        frozen = self.scan(self.BEFORE)
+        now = self.scan({gate.RECORDS_FILE: RECORDS})
+        self.assertEqual(gate.lost(frozen, now), [])
+        self.assertEqual(gate.merged(frozen, now)["owned"], frozen["owned"])
+
+
 class TestRenamedPanels(unittest.TestCase):
     """A panel renamed or merged into a tool passes when tentacle's
     ``RENAMED_FROM`` lists it under the tool and the tool's ``.ui`` carries each

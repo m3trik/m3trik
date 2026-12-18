@@ -542,7 +542,10 @@ class TestSemverVerdict(unittest.TestCase):
             )
             self.assertEqual(g.moved_names(src), {"Spin": ("tentacle.Spin", "0.30.0")})
             (src / "__init__.py").write_text("MOVED_NAMES = dict(build())\n", encoding="utf-8")
-            self.assertEqual(g.moved_names(src), {})
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said):
+                self.assertEqual(g.moved_names(src), {})
+            self.assertIn("not a literal", said.getvalue(), "a table left unread is said")
 
     FN = '"""Mod."""\n\n\ndef add_layer():\n    """A."""\n\n\nPARAMS = {}\n'
 

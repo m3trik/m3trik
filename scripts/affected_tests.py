@@ -43,7 +43,9 @@ What a changed file selects, in its own package:
   (``sync_unity_samples.py --check``, an owned headless mayapy), a file of the
   end-to-end suite (``m3trik/tests/unity_e2e/``) that suite, and a file of the
   material corpus (``m3trik/tests/material_corpus/``) or of either bridge between
-  Maya and Blender, whose script texts run in the other app, the corpus; a file an MSBuild
+  Maya and Blender, whose script texts run in the other app, the corpus; a file
+  of the rig transfer matrix (``m3trik/tests/rig_transfer/``), of either bridge,
+  of a rig builder, carrier or the arrival ladder, the matrix; a file an MSBuild
   project compiles or copies (``Runner.project``), or the Python reference its
   golden cases come from (``ptk.Conformance.PROVIDERS``, by the case names its
   C# asks for), its ``dotnet test`` run: the C# ports' conformance suites
@@ -268,6 +270,28 @@ RUNNERS: Dict[str, Runner] = {
         ),
         label="every reader of a material, and a hand-off there and back, in owned headless Blender and Maya",
         reads=("m3trik/tests/material_corpus/*.py",),
+    ),
+    # Every skeleton shape and rig family sent from Maya to Blender and back,
+    # measured against Maya and held to its table, in headless mayapy and
+    # Blender the run starts (a test skips where one is missing). The rig
+    # builders, the carriers and the ladder run in the child apps, which no
+    # import reaches. Only this row runs it.
+    "rig_transfer": Runner(
+        ("-m", "pytest", "-q", "m3trik/tests/rig_transfer"), extra=(), unit="m3trik",
+        selects=(
+            "m3trik/tests/rig_transfer/*",
+            "mayatk/mayatk/env_utils/blender_bridge/*",
+            "blendertk/blendertk/env_utils/maya_bridge/*",
+            "mayatk/mayatk/rig_utils/*",
+            "blendertk/blendertk/rig_utils/*",
+            "pythontk/pythontk/core_utils/engines/rig_graph/*",
+            "pythontk/pythontk/core_utils/handoff/arrival_ladder.py",
+            "mayatk/mayatk/env_utils/fbx_utils.py",
+            "blendertk/blendertk/env_utils/fbx_utils.py",
+            "blendertk/blendertk/env_utils/upstream_patches.py",
+        ),
+        label="every skeleton and rig family sent to Blender and back, in owned headless Maya and Blender",
+        reads=("m3trik/tests/rig_transfer/*.py",),
     ),
     # A reader written from the format guide alone, on every sample FBX and
     # the GLB the converter makes of it (which its test imports). A sample is

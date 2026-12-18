@@ -50,6 +50,6 @@ def build(out_dir: str) -> list:
         raise RuntimeError(f"the Scene Exporter wrote no {recipe.MODEL}.usdz; its log above says why")
     glb = ptk.MeshConvert.usd_to_glb(exporter.export_path, os.path.join(work, recipe.MODEL + ".glb"))
     ptk.MeshConvert.gltf_to_fbx(
-        glb, os.path.join(out_dir, recipe.MODEL + ".fbx"), records=True, manifest=False, overwrite=True
+        glb, os.path.join(out_dir, recipe.MODEL + ".fbx"), records=True, overwrite=True
     )
     return [f"{recipe.MODEL}.fbx"]

@@ -692,20 +692,18 @@ def s_export_stops(run):
 
 
 def s_unlink(run):
-    """Beat 4: the first failure mended: the Reference Manager's Unlink and Import All, the three files the scene's
-    own."""
+    """Beat 4: the first failure mended: the Unlink and Import All icon in the Reference Manager's footer, the three
+    files the scene's own."""
     import maya.cmds as cmds
 
     stage = run.stage
     _ready(run, "referenced")
     stage.say("1. References left in: Unlink and Import All")
     ui = _references(run)
-    menu = _header_menu(run, ui)
-    button = menu.btn_unlink_import_all
-    stage.glide(button, (60, button.height() // 2), 0.4)
+    button = ui.btn_unlink_import_all
+    stage.glide(button, seconds=0.4)
     run.hold_dialog("Yes", 0.9)  # it asks first: the references become the scene's own
-    stage.click(button, (60, button.height() // 2), seconds=0.1, hold=0)
-    menu.hide()
+    stage.click(button, seconds=0.1, hold=0)
     MayaHost.idle(1.5, redraw=True)
     stage.settle(0.3)
     stage.wait(0.5)
@@ -1368,26 +1366,39 @@ def s_export_passes(run):
     stage.wait(1.4)
 
 
+def _in_blender(maya_offset):
+    """A world offset in Maya's (centimeters, Y up) as it stands in Blender (meters, Z up)."""
+    x, y, z = maya_offset
+    return [x / 100.0, -z / 100.0, y / 100.0]
+
+
 #: What beat 16 plays in the Blender the bridge launches (:class:`blender_host.BlenderBeat`): the kit framed, shaded
-#: as the bridge's Frame in View left it (Material Preview), the hose's armature drawn over it in Blender's Stick
-#: display (its octahedra are drawn as long as the importer made each bone: the rig's driver joints stand 7 m tall over
-#: a 1.5 m hose, BACKLOG 2026-12-13); then tentacle's menu there, its Scene page opened and let go on nothing.
-IN_BLENDER = (("view", None, True, "STICK", "MESH"), ("wait", 1.2), ("glide", (0.45, 0.5), 0.4),
-              ("menu", ("i003",), 0.8), ("wait", 0.6))
+#: as the bridge's Frame in View left it (Material Preview), the hose's rig shown by its controls (its armature hidden:
+#: the importer draws each bone as long as it guesses, BACKLOG 2026-12-13); the hose's middle control dragged as in
+#: Maya, the hose bending under the rig Blender rebuilt: straightened, bent the other way, then back as it was sent;
+#: then tentacle's menu there, its Scene page opened and let go on nothing.
+IN_BLENDER = (("view", None, True, False, "MESH"), ("wait", 0.8),
+              ("say", "In Blender the rig is rebuilt: its control bends the hose there too"),
+              ("pose", "*_mid_CTRL", _in_blender([-value for value in BEND]), 1.2), ("wait", 0.3),
+              ("pose", "*_mid_CTRL", _in_blender((-2 * BEND[0], 0.0, 0.0)), 1.4), ("wait", 0.3),
+              ("pose", "*_mid_CTRL", [0.0, 0.0, 0.0], 1.2), ("wait", 0.6),
+              ("say", "Blender Bridge: the same menu there"),
+              ("glide", (0.45, 0.5), 0.4), ("menu", ("i003",), 0.8), ("wait", 0.6))
 
 
 def s_send(run):
     """Beat 16: the kit and its rig handed to Blender by the Blender Bridge, from the Scene page's Tools: Send to
-    Blender, and the Blender it launches recorded into the clip (:mod:`demos.blender_host`): the kit, the hose's
-    armature posed as the hose was bent, and the same menu there. The panel is set off camera, before it shows: the
-    import template, the whole scene, Blender's start-up scene cleared and the kit framed."""
+    Blender, its question answered Yes (the hose's rig travels as a rig), and the Blender it launches recorded into the
+    clip (:mod:`demos.blender_host`): the kit, the hose's control dragged there and the hose bending under it, and the
+    same menu there. The panel is set off camera, before it shows: the import template, the whole scene, Blender's
+    start-up scene cleared and the kit framed."""
     import maya.cmds as cmds
 
     from demos.blender_host import BlenderHost
 
     stage, view = run.stage, run.state["view"]
     _ready(run, "bent")
-    stage.say("Blender Bridge: the kit and its rig, sent to Blender; the same menu there")
+    stage.say("Blender Bridge: the kit and its rig, sent to Blender")
     stage.glide(view, (600, 470), 0.4)
     _tool(run, "i003", "list003", ("Tools", "Bridges", "Blender Bridge"))
     ui = run.state["menu"].sb.loaded_ui.dcc_bridge
@@ -1405,6 +1416,7 @@ def s_send(run):
     hose = _hose()
     run.log("sending", hose=hose, bounds=[round(value, 3) for value in cmds.exactWorldBoundingBox(hose)])
     with BlenderHost.launching(run, ready=hose.split("|")[-1], actions=IN_BLENDER):
+        run.hold_dialog("Yes", 1.8)  # the rig moves the hose: transfer it (Yes) or bake it (No)
         stage.click(ui.b000, seconds=0.5, hold=0.15)  # Send to Blender: exports, launches Blender, returns
         MayaHost.idle(0.5, redraw=True)
     stage.settle(0.3)

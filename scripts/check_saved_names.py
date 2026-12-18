@@ -7,8 +7,8 @@ CODE_STANDARD section 5, keep saved names: a panel's settings live under its
 window's name -- the ``.ui`` file's stem -- and each widget's ``objectName``
 (uitk's ``StateManager``: ``QSettings(org, <stem>)``, key ``<objectName>/<signal>``),
 and presets store the same names; a scene stores its records under their
-``SceneRecords`` keys, and an older scene under each key's ``renamed_from``
-names. A move changes paths, never these, so they are frozen by name, not by
+``SceneRecords`` keys (a tool's private one under the key its class declares in
+``RECORDS``), and an older scene under each key's ``renamed_from`` names. A move changes paths, never these, so they are frozen by name, not by
 path: a ``.ui`` may move between packages (a panel into tentacle, two twins into
 one shared panel) and pass, while a stem or a widget name that disappears from
 every package fails, and so does a record key or an old name (a rename passes
@@ -24,9 +24,10 @@ in its own host's store) or the table renames one.
 New names are not failures; ``--update`` freezes them, and its diff is the
 review, as is the reason for a name that goes on purpose. A partial checkout
 judges only what it can see: a stem when every package that carried it at the
-freeze is present, the record keys when pythontk is, and ``--update`` keeps
-each frozen entry it cannot see. A run that names packages judges only the
-stems they carry, at the freeze or now, and the record keys when pythontk is
+freeze is present, the record keys when pythontk is (a tool's own, when every
+package that declared it is), and ``--update`` keeps each frozen entry it
+cannot see. A run that names packages judges only the stems and tools' records
+they carry, at the freeze or now, and the registry's keys when pythontk is
 among them, so another package's uncommitted edit never stops its release. A baseline describes the workspace it was
 frozen from, so ``--workspace`` reads that workspace's own ``m3trik/scripts``
 copy; a workspace that carries saved names without one fails.
@@ -47,8 +48,12 @@ from typing import Dict, List, Optional, Sequence
 SCRIPTS = Path(__file__).resolve().parent
 WORKSPACE = SCRIPTS.parents[1]
 BASELINE = SCRIPTS / "saved_names_baseline.json"
-#: The record registry, workspace-relative: every key a scene stores is declared there.
+#: The record registry, workspace-relative: every key a scene stores is declared
+#: there, or on its owner's class in :data:`OWNED_NAME`.
 RECORDS_FILE = "pythontk/pythontk/core_utils/engines/scene_export/scene_records.py"
+#: The class attribute a tool declares its own private records in (pythontk's
+#: ``SceneStoreBase.OWNERS``).
+OWNED_NAME = "RECORDS"
 SKIP_DIRS = {"__pycache__", "templates", "temp_tests"}
 #: The panel-rename table, workspace-relative: ``RENAMED_FROM = {tool: {former
 #: panel: {former widget name: its name now}}}``, read as a literal.
@@ -102,19 +107,52 @@ def record_keys(path: Path) -> List[str]:
             if any(getattr(t, "id", None) in RETIRED_NAMES for t in targets):
                 keys.update(_strings(value))
                 continue
-            for call in ast.walk(value):
-                if (
-                    isinstance(call, ast.Call)
-                    and getattr(call.func, "id", None) == "RecordSpec"
-                    and call.args
-                    and isinstance(call.args[0], ast.Constant)
-                    and isinstance(call.args[0].value, str)
-                ):
-                    keys.add(call.args[0].value)
-                    for keyword in call.keywords:
-                        if keyword.arg == "renamed_from":
-                            keys.update(_strings(keyword.value))
+            keys.update(_spec_keys(value))
     return sorted(keys)
+
+
+def owned_keys(path: Path) -> List[str]:
+    """The keys of the records *path*'s classes declare as their own: each
+    ``RecordSpec`` in the body of a class that assigns :data:`OWNED_NAME`, with
+    its ``renamed_from`` names. A spec made in a method declares nothing."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if "RecordSpec(" not in text or OWNED_NAME not in text:
+            return []
+        tree = ast.parse(text)
+    except (OSError, SyntaxError):
+        return []
+    keys = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef) or node.name == "SceneRecords":
+            continue
+        fields = [s for s in node.body if isinstance(s, (ast.Assign, ast.AnnAssign))]
+        names = {
+            getattr(target, "id", None)
+            for field in fields
+            for target in (getattr(field, "targets", None) or [field.target])
+        }
+        if OWNED_NAME in names:
+            for field in fields:
+                if field.value is not None:
+                    keys.update(_spec_keys(field.value))
+    return sorted(keys)
+
+
+def _spec_keys(value: ast.AST) -> set:
+    """Each ``RecordSpec("<key>", ...)`` in *value*, with its ``renamed_from``."""
+    keys = set()
+    for call in ast.walk(value):
+        if not isinstance(call, ast.Call) or not call.args:
+            continue
+        name = getattr(call.func, "id", None) or getattr(call.func, "attr", None)
+        if name != "RecordSpec" or not _strings(call.args[0]):
+            continue
+        keys.update(_strings(call.args[0]))
+        for keyword in call.keywords:
+            if keyword.arg == "renamed_from":
+                keys.update(_strings(keyword.value))
+    return keys
 
 
 def _strings(node: ast.AST) -> List[str]:
@@ -166,12 +204,13 @@ def scan(
     workspace: Path = WORKSPACE, packages: Optional[Sequence[str]] = None
 ) -> Dict[str, object]:
     """``{"ui": {stem: [names]}, "homes": {stem: [packages]}, "records":
-    [keys], "renamed": {former stem: [tool, {name: name now}]},
+    [keys], "owned": {key: [packages]}, "renamed": {former stem: [tool, {name: name now}]},
     "renamed_hosts": {former stem: [hosts]}, "present": [packages]}`` over every
     package: a stem's names are the union of every ``.ui`` that carries it,
     wherever."""
     ui: Dict[str, set] = {}
     homes: Dict[str, set] = {}
+    owned: Dict[str, set] = {}
     present = []
     for package in packages or _registry_set():
         root = workspace / package / package
@@ -183,11 +222,16 @@ def scan(
                 continue
             ui.setdefault(path.stem, set()).update(ui_names(path))
             homes.setdefault(path.stem, set()).add(package)
+        for path in sorted(root.rglob("*.py")):
+            if not SKIP_DIRS & set(path.relative_to(root).parts):
+                for key in owned_keys(path):
+                    owned.setdefault(key, set()).add(package)
     registry = records_file(workspace)
     return {
         "ui": {stem: sorted(names) for stem, names in sorted(ui.items())},
         "homes": {stem: sorted(pkgs) for stem, pkgs in sorted(homes.items())},
         "records": record_keys(registry) if registry else None,
+        "owned": {key: sorted(pkgs) for key, pkgs in sorted(owned.items())},
         "renamed": {
             **panel_renames(workspace / EXTAPPS_RENAMES_FILE),
             **panel_renames(workspace / RENAMES_FILE),
@@ -222,9 +266,11 @@ def lost(
 ) -> List[str]:
     """Each frozen name *current* no longer carries, judged where *current*
     can see: a stem whose frozen packages are all present, the record keys
-    when a checked-out pythontk declares ``SceneRecords``. Naming *packages*
-    narrows it to the stems they carry, at the freeze or now, and to the
-    record keys when pythontk is among them."""
+    when a checked-out pythontk declares ``SceneRecords``, a tool's own record
+    when its frozen packages are all present (it may change its declarer: to
+    another package's class, into the registry or out of it). Naming *packages*
+    narrows it to the stems and tools' records they carry, at the freeze or
+    now, and to the registry's keys when pythontk is among them."""
     present = set(current["present"])
     homes = baseline.get("homes", {})
     run = None if not packages else set(packages)
@@ -245,12 +291,17 @@ def lost(
             continue
         found += [f"{stem}.ui: {name}" for name in names if name not in set(now)]
     found += _kept_twice(baseline, current, run)
+    declared = set(current["records"] or ()) | set(current["owned"])
     if current["records"] is not None and (run is None or "pythontk" in run):
         found += [
             f"SceneRecords: {key}"
             for key in baseline.get("records", [])
-            if key not in set(current["records"])
+            if key not in declared
         ]
+    for key, declarers in baseline.get("owned", {}).items():
+        judged = set(declarers) <= present and (run is None or set(declarers) & run)
+        if judged and key not in declared:
+            found.append(f"{OWNED_NAME}: {key}")
     return found
 
 
@@ -307,7 +358,8 @@ def _lost_into(stem: str, names, renamed, tool_names) -> List[str]:
 def merged(baseline: Dict[str, object], current: Dict[str, object]) -> Dict[str, object]:
     """*current*, keeping each frozen entry it cannot see: a stem whose frozen
     packages are not all present keeps its frozen names (with any it now
-    carries), and the record keys stay when no pythontk declares them."""
+    carries), a tool's own record likewise, and the registry's keys stay when no
+    pythontk declares them."""
     present = set(current["present"])
     ui = dict(current["ui"])
     homes = dict(current["homes"])
@@ -316,11 +368,16 @@ def merged(baseline: Dict[str, object], current: Dict[str, object]) -> Dict[str,
         if not set(frozen_homes) <= present:
             ui[stem] = sorted(set(names) | set(ui.get(stem, ())))
             homes[stem] = sorted(set(frozen_homes) | set(homes.get(stem, ())))
+    owned = dict(current["owned"])
+    for key, declarers in baseline.get("owned", {}).items():
+        if not set(declarers) <= present:
+            owned[key] = sorted(set(declarers) | set(owned.get(key, ())))
     records = current["records"]
     return {
         "ui": dict(sorted(ui.items())),
         "homes": dict(sorted(homes.items())),
         "records": baseline.get("records", []) if records is None else records,
+        "owned": dict(sorted(owned.items())),
         "present": current["present"],
     }
 
@@ -341,8 +398,9 @@ def write_baseline(current: Dict[str, object], path: Path = BASELINE) -> None:
     data = {
         "_doc": (
             "The names saved data reads, frozen by name (check_saved_names.py): "
-            "each .ui stem's widget names and the SceneRecords keys with their "
-            "renamed_from names. A name that "
+            "each .ui stem's widget names, the SceneRecords keys and the records "
+            "tools declare on their own classes (owned: key, then the packages "
+            "that declare it), with their renamed_from names. A name that "
             "goes on purpose leaves with a reason in the commit. Rewrite: "
             "check_saved_names.py --update."
         )
@@ -385,7 +443,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         write_baseline(current, frozen_file)
         print(
             f"[WROTE] {frozen_file}: {len(current['ui'])} panel(s), "
-            f"{len(current['records'] or [])} record key(s)"
+            f"{len(current['records'] or []) + len(current['owned'])} record key(s)"
         )
         return 0
 

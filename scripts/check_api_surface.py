@@ -1365,7 +1365,8 @@ def moved_names(source_dir: Path) -> dict[str, tuple[str, str]]:
     the subpackage's dotted path and the name (``photo.scan.Widget``) so a row
     covers its own subpackage alone. A root row may name a subpackage
     (``substance_workflow``): it renamed or left, and covers every name under
-    it. Empty when absent or not a literal."""
+    it. Empty when absent; one that is not a literal reads as empty too, and is
+    said on stderr, since every row it states goes unread."""
     table: dict[str, tuple[str, str]] = {}
     inits = [source_dir / "__init__.py"] + sorted(
         p for p in source_dir.rglob("__init__.py") if p.parent != source_dir
@@ -1393,8 +1394,13 @@ def _moved_literal(init: Path) -> dict[str, tuple[str, str]]:
         try:
             table = ast.literal_eval(node.value)
         except (ValueError, TypeError, SyntaxError):
-            return {}
+            table = None
         if not isinstance(table, dict):
+            print(
+                f"warning: {init.parent.name}/__init__.py: MOVED_NAMES is not a literal "
+                "dict, so none of its rows is read: write each row out",
+                file=sys.stderr,
+            )
             return {}
         return {
             str(name): (str(entry[0]), str(entry[1]))

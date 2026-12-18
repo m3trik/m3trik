@@ -8,10 +8,14 @@ by their type; a packed image read by component and an inverted gloss map,
 both named after a product; a cutout read from one image's alpha; and one
 with no map at all, every value a hand-off carries set off its default) is
 
-* pulled into Blender, and that .blend pulled back into Maya, by FBX and USD;
-* pushed into Blender, and that .blend pushed back into Maya, by FBX and USD;
-* exported from Blender as a GLB, converted by ``ptk.MeshConvert.gltf_to_fbx``,
-  and that payload read by both receivers.
+* pulled into Blender, and that .blend pulled back into Maya;
+* pushed into Blender, and that .blend pushed back into Maya;
+* exported from Blender as a GLB, written as a Maya scene by
+  ``ptk.MeshConvert.gltf_to_ma``, and that read by Maya.
+
+The bridge's one script that comes home by itself is held whole too: a room of
+two objects and a light is baked in Blender (``BlenderLightmapBake.bake``),
+and what the bake sent back is held to what was wired into the Maya scene.
 
 At each stop the materials are read by that app's own ``MatManifest.reading``
 and held to the source's, map by map: the channel, the image file on disk, the
@@ -36,10 +40,16 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
 from test_readers import ROOTS, find_blender, find_mayapy
+
+TESTS = str(Path(__file__).resolve().parents[1])
+if TESTS not in sys.path:
+    sys.path.insert(0, TESTS)
+import section_watch  # noqa: E402
 
 import pythontk as ptk
 
@@ -103,7 +113,10 @@ import maya.standalone
 maya.standalone.initialize(name="python")
 import maya.cmds as cmds
 import pythontk as ptk
+import section_watch
 from mayatk.mat_utils.mat_manifest import MatManifest
+
+section_watch.watch()
 
 # A pull writes its media into the open project, and mayapy opens the user's own: a throwaway one,
 # beside this step's files.
@@ -123,7 +136,10 @@ def _read_scene():
 BLENDER_HEAD = """
 import bpy
 import pythontk as ptk
+import section_watch
 from blendertk.mat_utils.mat_manifest import MatManifest
+
+section_watch.watch()
 
 
 def _read_scene():
@@ -230,12 +246,12 @@ ptk.ProcessExit.hard_exit(0)
 """
 
 PULL_TO_BLENDER = PREAMBLE + BLENDER_HEAD + """
-SRC, VIA, OUT, READ = sys.argv[sys.argv.index("--") + 1:][:4]
+SRC, OUT, READ = sys.argv[sys.argv.index("--") + 1:][:3]
 from blendertk.env_utils.maya_bridge._scene_import import MayaSceneImport
 bpy.ops.wm.read_factory_settings(use_empty=True)
 said = _listen(MayaSceneImport)
 try:
-    MayaSceneImport(log_level="INFO").import_scene(SRC, via=VIA, use_cache=False)
+    MayaSceneImport(log_level="INFO").import_scene(SRC, use_cache=False)
     bpy.ops.wm.save_as_mainfile(filepath=OUT)
     json.dump({"readings": _read_scene(), "log": said.lines}, open(READ, "w"), indent=1)
     print("===STEP OK===", flush=True)
@@ -244,13 +260,13 @@ except Exception:
 """
 
 PULL_TO_MAYA = PREAMBLE + MAYA_HEAD + """
-SRC, VIA, SHADER, OUT, READ = sys.argv[1:6]
+SRC, SHADER, OUT, READ = sys.argv[1:5]
 from mayatk.env_utils.blender_bridge._scene_import import BlenderSceneImport
 cmds.file(new=True, force=True)
 said = _listen(BlenderSceneImport)
 try:
     BlenderSceneImport(log_level="INFO").import_scene(
-        SRC, via=VIA, use_cache=False, shader_type=SHADER, scene_settings=False
+        SRC, use_cache=False, shader_type=SHADER, scene_settings=False
     )
     json.dump({"readings": _read_scene(), "log": said.lines}, open(READ, "w"), indent=1)
     cmds.file(rename=OUT)
@@ -262,11 +278,11 @@ ptk.ProcessExit.hard_exit(0)
 """
 
 PUSH_TO_BLENDER = PREAMBLE + MAYA_HEAD + """
-SRC, CARRIER, OUT = sys.argv[1:4]
+SRC, OUT = sys.argv[1:3]
 from mayatk.env_utils.blender_bridge._blender_bridge import BlenderBridge
 cmds.file(SRC, open=True, force=True, prompt=False)
 try:
-    result = BlenderBridge().save_as(OUT, params={"CARRIER": CARRIER})
+    result = BlenderBridge().save_as(OUT)
     print("save_as:", result, flush=True)
     if result and os.path.isfile(OUT):
         print("===STEP OK===", flush=True)
@@ -276,11 +292,11 @@ ptk.ProcessExit.hard_exit(0)
 """
 
 PUSH_TO_MAYA = PREAMBLE + BLENDER_HEAD + """
-SRC, CARRIER, SHADER, OUT = sys.argv[sys.argv.index("--") + 1:][:4]
+SRC, SHADER, OUT = sys.argv[sys.argv.index("--") + 1:][:3]
 from blendertk.env_utils.maya_bridge._maya_bridge import MayaBridge
 bpy.ops.wm.open_mainfile(filepath=SRC)
 try:
-    result = MayaBridge().save_as(OUT, params={"CARRIER": CARRIER, "SHADER_TYPE": SHADER})
+    result = MayaBridge().save_as(OUT, params={"SHADER_TYPE": SHADER})
     print("save_as:", result, flush=True)
     if result and os.path.isfile(OUT):
         print("===STEP OK===", flush=True)
@@ -310,28 +326,56 @@ bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB")
 print("===STEP OK===", flush=True)
 """
 
-PAYLOAD_TO_BLENDER = PREAMBLE + BLENDER_HEAD + """
-SRC, READ = sys.argv[sys.argv.index("--") + 1:][:2]
-from blendertk.env_utils.maya_bridge._scene_import import MayaSceneImport
-bpy.ops.wm.read_factory_settings(use_empty=True)
-said = _listen(MayaSceneImport)
-try:
-    MayaSceneImport(log_level="INFO").import_payload(SRC, reduce_keys=False)
-    json.dump({"readings": _read_scene(), "log": said.lines}, open(READ, "w"), indent=1)
-    print("===STEP OK===", flush=True)
-except Exception:
-    traceback.print_exc()
-"""
-
 PAYLOAD_TO_MAYA = PREAMBLE + MAYA_HEAD + """
 SRC, SHADER, READ = sys.argv[1:4]
 from mayatk.env_utils.blender_bridge._scene_import import BlenderSceneImport
 cmds.file(new=True, force=True)
 said = _listen(BlenderSceneImport)
 try:
-    BlenderSceneImport(log_level="INFO").import_payload(SRC, via="fbx", shader_type=SHADER)
+    BlenderSceneImport(log_level="INFO").import_payload(SRC, shader_type=SHADER)
     json.dump({"readings": _read_scene(), "log": said.lines}, open(READ, "w"), indent=1)
     print("===STEP OK===", flush=True)
+except Exception:
+    traceback.print_exc()
+ptk.ProcessExit.hard_exit(0)
+"""
+
+BAKE_THERE_AND_BACK = PREAMBLE + MAYA_HEAD + """
+READ = sys.argv[1]
+from mayatk.env_utils.blender_bridge._blender_bridge import BlenderBridge
+from mayatk.env_utils.blender_bridge.blender_lightmap_bake import BlenderLightmapBake
+from mayatk.light_utils.lightmap_baker.lightmap_records import LightmapRecords
+cmds.file(new=True, force=True)
+floor = cmds.polyPlane(name="bk_floor", width=4, height=4, subdivisionsX=2, subdivisionsY=2)[0]
+box = cmds.polyCube(name="bk_box")[0]
+cmds.move(0, 0.5, 0, box)
+shader = cmds.shadingNode("lambert", asShader=True, name="bk_mat")
+cmds.select(floor, box)
+cmds.hyperShade(assign=shader)
+sun = cmds.listRelatives(cmds.directionalLight(name="bk_sun", intensity=1.0), parent=True)[0]
+cmds.rotate(-50, 30, 0, sun)
+cmds.select(clear=True)
+cmds.file(rename=os.path.join(_project, "scenes", "bk_room.ma"))
+cmds.file(save=True, type="mayaAscii", force=True)
+said = _listen(BlenderBridge)
+try:
+    sent = cmds.ls(floor, box, long=True)
+    result = BlenderLightmapBake().bake(
+        objects=sent, resolution=64, samples=4, bounces=1, LIGHTMAP_DEVICE="CPU", LIGHTMAP_DENOISE=False
+    ) or {}
+    print("bake_lightmaps:", result, flush=True)
+    wired = {}
+    for node, path in (result.get("reassembled") or {}).items():
+        wired[node] = {
+            "map": path,
+            "on_disk": os.path.isfile(LightmapRecords.lightmap_info(node).get("path") or ""),
+            "uv_sets": cmds.polyUVSet(node, query=True, allUVSets=True) or [],
+        }
+    probe = LightmapRecords.probe() or {}
+    readings = {"sent": sent, "output": result.get("output"), "wired": wired, "probe": bool(probe.get("map"))}
+    json.dump({"readings": readings, "log": said.lines}, open(READ, "w"), indent=1)
+    if result.get("output"):
+        print("===STEP OK===", flush=True)
 except Exception:
     traceback.print_exc()
 ptk.ProcessExit.hard_exit(0)
@@ -429,6 +473,9 @@ class TestThereAndBack(unittest.TestCase):
             raise unittest.SkipTest(f"no {' or '.join(absent)} to carry a material there and back")
         cls.work = Path(ptk.TempArtifacts("material_corpus").dir_path())
         cls.steps = 0
+        #: The sections of the documents each app wrote or read, all held to
+        #: what they declare (``step``).
+        cls.carried = {"blender": set(), "mayapy": set()}
         cls.made = {}
         tex = cls.work / "tex"
         tex.mkdir()
@@ -457,7 +504,7 @@ class TestThereAndBack(unittest.TestCase):
         """
         cls.steps += 1
         script = cls.work / f"{cls.steps:02d}.py"
-        script.write_text(text.replace("__ROOTS__", repr(ROOTS)), encoding="utf-8")
+        script.write_text(text.replace("__ROOTS__", repr([*ROOTS, TESTS])), encoding="utf-8")
         exe = cls.apps[app]
         if app == "blender":
             command = [exe, "--background", "--factory-startup", "--python", str(script), "--", *args]
@@ -477,6 +524,10 @@ class TestThereAndBack(unittest.TestCase):
         (cls.work / f"{cls.steps:02d}.log").write_text(out, encoding="utf-8")
         if "===STEP OK===" not in out:
             raise RuntimeError(f"step {cls.steps} in {app} (exit {proc.returncode}) did not finish:\n{out[-3000:]}")
+        sections, problems = section_watch.said(out)
+        cls.carried[app] |= sections
+        if problems:
+            raise AssertionError(f"step {cls.steps} in {app}: a document breaks what its sections declare: {problems}")
         read = read or (args[-1] if args and args[-1].endswith(".json") else "")
         return json.loads(Path(read).read_text(encoding="utf-8"))["readings"] if read else {}
 
@@ -485,12 +536,12 @@ class TestThereAndBack(unittest.TestCase):
         return json.loads(Path(read).read_text(encoding="utf-8")).get("log") or []
 
     @classmethod
-    def pulled(cls, via: str) -> str:
-        """The fixture pulled into Blender by *via*, once: the .blend."""
-        blend = cls.path(f"pull_{via}.blend")
-        if via not in cls.made:
-            cls.made[via] = cls.step(
-                "blender", PULL_TO_BLENDER, [cls.source_ma, via, blend, cls.path(f"pull_{via}_blender.json")]
+    def pulled(cls) -> str:
+        """The fixture pulled into Blender, once: the .blend."""
+        blend = cls.path("pull.blend")
+        if "pull" not in cls.made:
+            cls.made["pull"] = cls.step(
+                "blender", PULL_TO_BLENDER, [cls.source_ma, blend, cls.path("pull_blender.json")]
             )
         return blend
 
@@ -500,55 +551,50 @@ class TestThereAndBack(unittest.TestCase):
         tex = cls.work / "tex"
         return sorted(str(found.relative_to(tex)) for found in tex.rglob("*") if found.is_file())
 
-    def _pull(self, via: str) -> None:
-        blend = self.pulled(via)
-        self.assertEqual(differences(self.source, self.made[via]), [], f"pulled into Blender by {via}")
-        self.assertEqual(value_differences(self.source, self.made[via]), [], f"pulled into Blender by {via}")
+    def assert_documents_held(self) -> None:
+        for app, sections in self.carried.items():
+            # A ``.ma`` states each material as its own nodes, and names them alone.
+            self.assertTrue(sections & {"materials", "scene_materials"}, f"no document was checked in {app}")
+
+    def test_a_pull_there_and_back(self):
+        blend = self.pulled()
+        self.assertEqual(differences(self.source, self.made["pull"]), [], "pulled into Blender")
+        self.assertEqual(value_differences(self.source, self.made["pull"]), [], "pulled into Blender")
         before = self.images()
         back = self.step(
             "mayapy",
             PULL_TO_MAYA,
-            [blend, via, "standard_surface", self.path(f"pull_{via}_back.ma"), self.path(f"pull_{via}_maya.json")],
+            [blend, "standard_surface", self.path("pull_back.ma"), self.path("pull_maya.json")],
         )
-        self.assertEqual(differences(self.source, back), [], f"pulled back into Maya by {via}")
-        self.assertEqual(value_differences(self.source, back), [], f"pulled back into Maya by {via}")
+        self.assertEqual(differences(self.source, back), [], "pulled back into Maya")
+        self.assertEqual(value_differences(self.source, back), [], "pulled back into Maya")
+        self.assert_documents_held()
         self.assertEqual(self.images(), before, "a shader that builds its maps with nodes is handed no new image")
 
-    def _push(self, via: str) -> None:
+    def test_a_push_there_and_back(self):
         before = self.images()
-        blend = self.path(f"push_{via}.blend")
-        self.step("mayapy", PUSH_TO_BLENDER, [self.source_ma, via, blend])
-        there = self.step("blender", READ_BLEND, [blend, self.path(f"push_{via}_blender.json")])
-        self.assertEqual(differences(self.source, there), [], f"pushed into Blender by {via}")
-        self.assertEqual(value_differences(self.source, there), [], f"pushed into Blender by {via}")
-        back = self.path(f"push_{via}_back.ma")
-        self.step("blender", PUSH_TO_MAYA, [blend, via, "standard_surface", back])
-        here = self.step("mayapy", READ_MA, [back, self.path(f"push_{via}_maya.json")])
-        self.assertEqual(differences(self.source, here), [], f"pushed back into Maya by {via}")
-        self.assertEqual(value_differences(self.source, here), [], f"pushed back into Maya by {via}")
+        blend = self.path("push.blend")
+        self.step("mayapy", PUSH_TO_BLENDER, [self.source_ma, blend])
+        there = self.step("blender", READ_BLEND, [blend, self.path("push_blender.json")])
+        self.assertEqual(differences(self.source, there), [], "pushed into Blender")
+        self.assertEqual(value_differences(self.source, there), [], "pushed into Blender")
+        back = self.path("push_back.ma")
+        self.step("blender", PUSH_TO_MAYA, [blend, "standard_surface", back])
+        here = self.step("mayapy", READ_MA, [back, self.path("push_maya.json")])
+        self.assertEqual(differences(self.source, here), [], "pushed back into Maya")
+        self.assertEqual(value_differences(self.source, here), [], "pushed back into Maya")
+        self.assert_documents_held()
         self.assertEqual(self.images(), before, "a shader that builds its maps with nodes is handed no new image")
 
-    def test_a_pull_there_and_back_by_fbx(self):
-        self._pull("fbx")
-
-    def test_a_pull_there_and_back_by_usd(self):
-        self._pull("usd")
-
-    def test_a_push_there_and_back_by_fbx(self):
-        self._push("fbx")
-
-    def test_a_push_there_and_back_by_usd(self):
-        self._push("usd")
-
-    def test_the_gltf_converters_payload_in_both_receivers(self):
-        glb, fbx = self.path("tb.glb"), self.path("gltf/tb.fbx")
-        os.makedirs(os.path.dirname(fbx), exist_ok=True)
-        self.step("blender", EXPORT_GLB, [self.pulled("fbx"), glb])
-        ptk.MeshConvert.gltf_to_fbx(glb, fbx, texture_dir=self.path("gltf/tex"), overwrite=True)
-        manifest = ptk.HandoffManifest.read(fbx)
+    def test_the_gltf_converters_payload_in_maya(self):
+        """Maya has no glTF importer of its own; Blender opens the glTF itself."""
+        glb, scene = self.path("tb.glb"), self.path("gltf/tb.ma")
+        os.makedirs(os.path.dirname(scene), exist_ok=True)
+        self.step("blender", EXPORT_GLB, [self.pulled(), glb])
+        ptk.MeshConvert.gltf_to_ma(glb, scene, texture_dir=self.path("gltf/tex"), overwrite=True)
+        manifest = ptk.HandoffManifest.read(scene)
         self.assertEqual(manifest.version, ptk.HandoffManifest.VERSION)
-        for entry in manifest["materials"]:
-            self.assertEqual(ptk.MaterialReading.check(entry), [], entry.get("name"))
+        self.assertEqual(ptk.TransferSections.problems(manifest), [])
         stated = by_material(
             {
                 entry["name"]: {"maps": entry["maps"], "props": entry.get("props") or {}}
@@ -559,21 +605,40 @@ class TestThereAndBack(unittest.TestCase):
         # The material with no map is an entry of the factors glTF holds for it.
         self.assertEqual(stated["tb_flat"]["maps"], [])
         self.assertLessEqual({"base_color", "metallic", "roughness"}, set(stated["tb_flat"]["props"]))
-        there = self.step("blender", PAYLOAD_TO_BLENDER, [fbx, self.path("gltf_blender.json")])
-        self.assertEqual(differences(stated, there), [], "the converter's payload in Blender")
-        self.assertEqual(value_differences(stated, there), [], "the converter's payload in Blender")
-        here = self.step("mayapy", PAYLOAD_TO_MAYA, [fbx, "standard_surface", self.path("gltf_maya.json")])
+        here = self.step("mayapy", PAYLOAD_TO_MAYA, [scene, "standard_surface", self.path("gltf_maya.json")])
         self.assertEqual(differences(stated, here), [], "the converter's payload in Maya")
         self.assertEqual(value_differences(stated, here), [], "the converter's payload in Maya")
+
+    def test_a_bake_there_and_back(self):
+        """A room baked in Blender comes home wired: each object sent reads its
+        map through a second UV set, and the scene says what lit it. What the
+        bake sent home is the one declared document (``ptk.LightmapReturn``),
+        written by its script as its template says."""
+        read = self.path("bake.json")
+        back = self.step("mayapy", BAKE_THERE_AND_BACK, [read])
+        log = self.log_of(read)
+        self.assertEqual(sorted(back["wired"]), sorted(back["sent"]), log)
+        for node, landed in back["wired"].items():
+            with self.subTest(node=node):
+                self.assertTrue(landed["on_disk"], landed)
+                self.assertEqual(len(landed["uv_sets"]), 2, landed)
+        self.assertTrue(back["probe"], "the room's reflection probe was recorded")
+        self.assertIn("INFO: Bake lighting: 1 imported light(s)", log)
+        self.assertFalse([line for line in log if line.startswith(("WARNING", "ERROR"))], log)
+        returned = ptk.Sidecar.read(back["output"], ptk.LightmapReturn.SPEC)
+        self.assertIsNone(returned.refused)
+        self.assertEqual(sorted(returned), ["lighting", "meshes", "objects", "probe", "version", "versions"])
+        self.assertEqual(ptk.LightmapReturn.problems(returned), [])
+        self.assertEqual(sorted(entry["node"] for entry in returned["objects"].values()), sorted(back["sent"]))
 
     def _stingray(self) -> tuple:
         """The pull back into Maya on its default shader: ``(readings, log)``."""
         if "stingray" not in self.made:
-            read = self.path("pull_fbx_stingray.json")
+            read = self.path("pull_stingray.json")
             readings = self.step(
                 "mayapy",
                 PULL_TO_MAYA,
-                [self.pulled("fbx"), "fbx", "stingray", self.path("pull_fbx_stingray.ma"), read],
+                [self.pulled(), "stingray", self.path("pull_stingray.ma"), read],
             )
             type(self).made["stingray"] = (by_material(readings), self.log_of(read))
         readings, log = self.made["stingray"]

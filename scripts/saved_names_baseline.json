@@ -1,5 +1,5 @@
 {
- "_doc": "The names saved data reads, frozen by name (check_saved_names.py): each .ui stem's widget names and the SceneRecords keys with their renamed_from names. A name that goes on purpose leaves with a reason in the commit. Rewrite: check_saved_names.py --update.",
+ "_doc": "The names saved data reads, frozen by name (check_saved_names.py): each .ui stem's widget names, the SceneRecords keys and the records tools declare on their own classes (owned: key, then the packages that declare it), with their renamed_from names. A name that goes on purpose leaves with a reason in the commit. Rewrite: check_saved_names.py --update.",
  "ui": {
   "add#submenu": [
    "QtUi",
@@ -1151,18 +1151,19 @@
   "mesh_convert": [
    "QtUi",
    "b000",
-   "b001",
    "central_widget",
    "chk_cad_verify",
    "chk_check_materials",
    "chk_draco",
    "chk_overwrite",
    "cmb_cad_up",
+   "cmb_from",
+   "cmb_preset",
+   "cmb_to",
    "footer",
    "header",
    "page_cad",
    "page_fbx",
-   "toolbox",
    "txt_cad_angle",
    "txt_cad_deviation"
   ],
@@ -1733,23 +1734,10 @@
    "b021",
    "b022",
    "b023",
-   "b_reset_bindings",
-   "bindings_group",
-   "bindings_group_2",
    "central_widget",
-   "cmb_bind_default",
-   "cmb_bind_left",
-   "cmb_bind_left_right",
-   "cmb_bind_middle",
-   "cmb_bind_right",
    "editors_group",
    "footer",
-   "header",
-   "lbl_bind_default",
-   "lbl_bind_left",
-   "lbl_bind_left_right",
-   "lbl_bind_middle",
-   "lbl_bind_right"
+   "header"
   ],
   "settings#submenu": [
    "QtUi",
@@ -1949,10 +1937,10 @@
    "QtUi",
    "b000",
    "b001",
-   "b005",
    "b008",
    "b011",
    "b028",
+   "b029",
    "central_widget",
    "footer",
    "gb000",
@@ -1960,14 +1948,12 @@
    "s000",
    "s001",
    "subdivision",
-   "tb000",
-   "tb001"
+   "tb000"
   ],
   "subdivision#submenu": [
    "QtUi",
    "b000",
    "b001",
-   "b005",
    "b008",
    "b011",
    "i057",
@@ -2870,5 +2856,12 @@
   "smart_bake_sessions",
   "texture_combine",
   "visibility_tracks"
- ]
+ ],
+ "owned": {
+  "substance_sent_mesh": [
+   "blendertk",
+   "extapps",
+   "mayatk"
+  ]
+ }
 }

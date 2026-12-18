@@ -3,11 +3,8 @@ nodes and run every reader of Blender's node graphs over it.
 
 Started by ``test_readers.py`` (``blender --background --factory-startup
 --python blender_driver.py -- <job.json>``). The job names the workspace's
-package roots, the pull scripts and the texts they share, the folder to write
-images in and the file to write the results to::
-
-    {"cases": {case: {reader: {"maps": [a reading's], "files": [file]}}},
-     "node_tables": {script: [node type the script's table and the toolkit's state differently]}}
+package roots, the folder to write images in and the file to write the results
+to: ``{"cases": {case: {reader: {"maps": [a reading's], "files": [file]}}}}``.
 
 Every row is a reading: ``maps`` (each map with its path). A bridge's row is
 its manifest entry (the maps it states, and beside them the ``files`` it
@@ -16,7 +13,6 @@ case's expected maps built on a bare material by ``MatManifest.wire`` and
 read back, which must give those maps again.
 """
 
-import ast
 import json
 import os
 import sys
@@ -130,26 +126,6 @@ def build(case, files):
     return material
 
 
-def script_readers(path):
-    """The functions and literal constants of a conversion script, compiled on
-    their own: its readers, without running the script. Each text the scripts
-    share is placed where the script names it, as its renderer does."""
-    text = open(path, encoding="utf-8").read()
-    for placeholder, shared in job["shared"].items():
-        text = text.replace(f"__{placeholder}__", open(shared, encoding="utf-8").read())
-    tree = ast.parse(text)
-    namespace = {"__name__": "corpus_script", "EXTRA_SYS_PATH": [], "TEX_DIR": job["images"]}
-    defs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.Import, ast.ImportFrom))]
-    exec(compile(ast.Module(defs, []), path, "exec"), namespace)
-    for node in tree.body:  # each constant on its own: one built from a template placeholder is skipped
-        if isinstance(node, ast.Assign):
-            try:
-                exec(compile(ast.Module([node], []), path, "exec"), namespace)
-            except Exception:  # noqa: BLE001
-                continue
-    return namespace
-
-
 def run(reader):
     """What a reader stated, or what it raised: ``{"maps", "files", "absent"}``
     of its ``(reading, files)``."""
@@ -229,17 +205,6 @@ def statement_maps(statements, name):
             }
     return {"maps": []}
 
-scripts = {route: script_readers(path) for route, path in job["scripts"].items()}
-# A script carries its own copy of the toolkit's node table (the toolkit may be
-# absent where the script runs): the node types the two state differently.
-node_tables = {
-    route: sorted(
-        kind
-        for kind in set(namespace.get("_NODE_TABLE") or {}) | set(MatManifest.NODE_TABLE)
-        if (namespace.get("_NODE_TABLE") or {}).get(kind) != MatManifest.NODE_TABLE.get(kind)
-    )
-    for route, namespace in scripts.items()
-}
 results = {}
 for name in ptk.MaterialCorpus.names(features=("group", "packed", "tiles", "split")):
     case = ptk.MaterialCorpus.case(name)
@@ -262,16 +227,7 @@ for name in ptk.MaterialCorpus.names(features=("group", "packed", "tiles", "spli
         "blendertk MatManifest.wire, read back": built_back,
         "blendertk MayaBridge (push)": run(lambda: entry_row(MayaBridge._material_entry(material))),
     }
-    for route, namespace in scripts.items():
-        found[f"mayatk pull script ({route})"] = run(
-            lambda ns=namespace: entry_row(
-                ns["_material_entry"](bpy, material, ns["_material_files"](bpy, material)[0], [])
-            )
-        )
-        found[f"mayatk pull script ({route}), its reading"] = run(
-            lambda ns=namespace: (ns["_material_reading"](bpy, material), ())
-        )
     results[name] = found
 
 with open(job["out"], "w", encoding="utf-8") as fh:
-    json.dump({"cases": results, "node_tables": node_tables}, fh, indent=1)
+    json.dump({"cases": results}, fh, indent=1)

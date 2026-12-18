@@ -2,10 +2,8 @@
 # coding=utf-8
 """Every reader of a shading network, held to one corpus.
 
-A material's shading network is read by several pieces of code: each app's
-delivery reader, the bridges' own, and the copies the pull scripts carry
-(which cannot count on the other toolkit being installed). They have drifted
-before. ``ptk.MaterialCorpus`` states, as host-free data, a set of graph
+A material's shading network is read by several pieces of code, each app's
+delivery reader and the bridges' own among them, and they have drifted before. ``ptk.MaterialCorpus`` states, as host-free data, a set of graph
 cases and the reading each should give; this suite builds every case in each
 app's own nodes (``blender_driver.py``, ``maya_driver.py``, each in a
 headless app this run starts and waits on, never one a person opened), runs
@@ -14,10 +12,6 @@ rule (``MaterialCorpus.verdict``): the channels, their files and each map's
 path. A bridge's reader is its manifest entry. One row is no reader but each
 app's builder (``MatManifest.wire``): the case's expected maps built on a bare
 material and read back, which must give those maps again.
-
-A pull script carries its own copy of the node table its app's toolkit reads
-by (the toolkit may be absent where the script runs); the drivers compare the
-two, and a difference fails the run.
 
 The outcome is a table, ``readers_today.json``: per app, case and reader, what
 that reader made of the case. It is the statement of where the readers stand,
@@ -48,29 +42,6 @@ import pythontk as ptk  # noqa: E402
 TABLE = HERE / "readers_today.json"
 #: The package roots an app's driver imports from.
 ROOTS = [str(WORKSPACE / name) for name in ("pythontk", "uitk", "blendertk", "mayatk")]
-#: The pull scripts whose readers are copies, by the app whose graphs they read.
-PULL_SCRIPTS = {
-    "blender": {
-        "FBX": WORKSPACE / "mayatk/mayatk/env_utils/blender_bridge/templates/_import_scene.py",
-        "USD": WORKSPACE / "mayatk/mayatk/env_utils/blender_bridge/templates/_import_scene_usd.py",
-    },
-    "maya": {
-        "FBX": WORKSPACE / "blendertk/blendertk/env_utils/maya_bridge/templates/_import_scene.py",
-        "USD": WORKSPACE / "blendertk/blendertk/env_utils/maya_bridge/templates/_import_scene_usd.py",
-    },
-}
-#: The texts those scripts share, by the placeholder each is placed at (the
-#: scripts' renderer owns the pairing: its ``_shared_texts``).
-PULL_SHARED = {
-    "blender": {
-        "MATERIAL_READERS": WORKSPACE / "mayatk/mayatk/env_utils/blender_bridge/templates/_material_readers.py",
-        "SCENE_READERS": WORKSPACE / "mayatk/mayatk/env_utils/blender_bridge/templates/_scene_readers.py",
-    },
-    "maya": {
-        "MATERIAL_READERS": WORKSPACE / "blendertk/blendertk/env_utils/maya_bridge/templates/_material_readers.py",
-        "SCENE_READERS": WORKSPACE / "blendertk/blendertk/env_utils/maya_bridge/templates/_scene_readers.py",
-    },
-}
 #: Seconds an app's run may take.
 TIMEOUT = 900
 #: The row that is no reader but what the app's delivery states of the case
@@ -119,7 +90,7 @@ def find_mayapy():
 
 def run_app(app: str, executable: str, out_root: Path) -> dict:
     """The raw results of *app*'s driver: ``{"cases": {case: {reader: {"maps",
-    "files"}}}, "node_tables": {script: [node type]}}``.
+    "files"}}}}``.
 
     Raises:
         RuntimeError: The run wrote no results (the message carries its log's tail).
@@ -132,8 +103,6 @@ def run_app(app: str, executable: str, out_root: Path) -> dict:
                 "roots": [r for r in ROOTS if not (app == "blender" and r.endswith("mayatk")) and not (app == "maya" and r.endswith("blendertk"))],
                 "images": str(out_root / "images"),
                 "out": str(out),
-                "scripts": {route: str(path) for route, path in PULL_SCRIPTS[app].items()},
-                "shared": {placeholder: str(path) for placeholder, path in PULL_SHARED[app].items()},
             }
         ),
         encoding="utf-8",
@@ -203,11 +172,6 @@ class TestReadersAgainstTheCorpus(unittest.TestCase):
             self.skipTest(f"no {app} to run the corpus in")
         store = ptk.TempArtifacts("material_corpus")
         raw = run_app(app, executable, Path(store.dir_path()) / app)
-        self.assertEqual(
-            {script: kinds for script, kinds in raw["node_tables"].items() if kinds},
-            {},
-            f"a pull script's copy of {app}'s node table states these node types differently than the toolkit's",
-        )
         judged = table_of(raw["cases"])
         recorded = json.loads(TABLE.read_text(encoding="utf-8")) if TABLE.is_file() else {}
         if os.environ.get("MATERIAL_CORPUS_WRITE") == "1":

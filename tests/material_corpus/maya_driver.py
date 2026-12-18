@@ -4,7 +4,7 @@ every reader of Maya's shading networks over it.
 Started by ``test_readers.py`` (``mayapy maya_driver.py <job.json>``). The
 job names the workspace's package roots, the folder to write images in and
 the file to write the results to: ``{"cases": {case: {reader: {"maps": [a
-reading's], "files": [file]}}}, "node_tables": {script: [node type]}}``.
+reading's], "files": [file]}}}}``.
 
 Every row is a reading. A bridge's row is its manifest entry (the maps it
 states, and beside them the ``files`` it leaves to their names). The ``wire``
@@ -24,7 +24,6 @@ feeds each component of its input, as the toolkit's engine wires a packed
 occlusion. An image read as data is a file node in ``Raw``.
 """
 
-import ast
 import json
 import os
 import sys
@@ -148,26 +147,6 @@ def build(case, files):
     return shader
 
 
-def script_readers(path):
-    """The functions and literal constants of a conversion script, compiled on
-    their own: its readers, without running the script. Each text the scripts
-    share is placed where the script names it, as its renderer does."""
-    text = open(path, encoding="utf-8").read()
-    for placeholder, shared in job["shared"].items():
-        text = text.replace(f"__{placeholder}__", open(shared, encoding="utf-8").read())
-    tree = ast.parse(text)
-    namespace = {"__name__": "corpus_script", "EXTRA_SYS_PATH": []}
-    defs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.Import, ast.ImportFrom))]
-    exec(compile(ast.Module(defs, []), path, "exec"), namespace)
-    for node in tree.body:  # each constant on its own: one built from a template placeholder is skipped
-        if isinstance(node, ast.Assign):
-            try:
-                exec(compile(ast.Module([node], []), path, "exec"), namespace)
-            except Exception:  # noqa: BLE001
-                continue
-    return namespace
-
-
 def run(reader):
     """What a reader stated, or what it raised: ``{"maps", "files", "absent"}``
     of its ``(reading, files)``."""
@@ -214,7 +193,7 @@ def rebuilt(case, files):
     return MatManifest.reading(shader), ()
 
 
-from mayatk.env_utils.blender_bridge._blender_bridge import BlenderBridge  # noqa: E402
+from mayatk.env_utils.ma_saving import MaSaving  # noqa: E402
 from mayatk.env_utils.material_records import MaterialRecords  # noqa: E402
 from mayatk.mat_utils.mat_manifest import MatManifest  # noqa: E402
 
@@ -248,29 +227,15 @@ def statement_maps(statements, name):
 
 
 def pushed(worn, name, folder):
-    """What the push states of material *name*: its entry in the manifest the
-    bridge writes for a payload of *worn*, as ``(entry, its files)``; a
-    material it writes no entry for states neither."""
-    payload = os.path.join(folder, "pushed.fbx")
-    sidecar = ptk.HandoffManifest.path_for(payload)
-    if os.path.isfile(sidecar):
-        os.remove(sidecar)  # the last material's
-    BlenderBridge()._write_manifest([worn], payload)
-    entries = ptk.HandoffManifest.read(payload).get("materials") or ()
+    """What a push hands Blender of material *name*: its entry as read from the
+    ``.ma`` the bridge writes of *worn*, as ``(entry, its files)``; a material
+    read as no entry states neither."""
+    payload = os.path.join(folder, "pushed.ma")
+    MaSaving.save([worn], payload, animation=False)
+    entries = ptk.MaReading(payload).materials().get("materials") or ()
     return entry_row(next((e for e in entries if e.get("name") == name), {}))
 
 
-scripts = {route: script_readers(path) for route, path in job["scripts"].items()}
-# A script carries its own copy of the toolkit's node table (the toolkit may be
-# absent where the script runs): the node types the two state differently.
-node_tables = {
-    route: sorted(
-        kind
-        for kind in set(namespace.get("_NODE_TABLE") or {}) | set(MatManifest.NODE_TABLE)
-        if (namespace.get("_NODE_TABLE") or {}).get(kind) != MatManifest.NODE_TABLE.get(kind)
-    )
-    for route, namespace in scripts.items()
-}
 results = {}
 for name in ptk.MaterialCorpus.names(features=("tiles",)):
     case = ptk.MaterialCorpus.case(name)
@@ -293,18 +258,9 @@ for name in ptk.MaterialCorpus.names(features=("tiles",)):
         "mayatk MatManifest.wire, read back": built_back,
         "mayatk BlenderBridge (push)": run(lambda: pushed(worn, shader, os.path.join(job["images"], name))),
     }
-    for route, namespace in scripts.items():
-        found[f"blendertk pull script ({route})"] = run(
-            lambda ns=namespace: entry_row(
-                ns["_material_entry"](cmds, shader, kind, shader, [], ns["_material_files"](cmds, shader, kind))
-            )
-        )
-        found[f"blendertk pull script ({route}), its reading"] = run(
-            lambda ns=namespace: (ns["_material_reading"](cmds, shader, kind), ())
-        )
     results[name] = found
 
 with open(job["out"], "w", encoding="utf-8") as fh:
-    json.dump({"cases": results, "node_tables": node_tables}, fh, indent=1)
+    json.dump({"cases": results}, fh, indent=1)
 sys.stdout.flush()
 os._exit(0)  # the result is the file; Maya's own teardown can crash a headless exit

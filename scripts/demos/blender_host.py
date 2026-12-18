@@ -276,6 +276,25 @@ class NativeWindow:
         self._user.SetWindowPos(self.hwnd, None, 0, 0, width + extra_width, height + extra_height, 0x0004)  # NOZORDER
 
 
+class _Tee:
+    """A stream written to its own and to a file alike."""
+
+    def __init__(self, stream, file):
+        self.stream, self.file = stream, file
+
+    def write(self, text):
+        self.file.write(text)
+        return self.stream.write(text) if self.stream else len(text)
+
+    def flush(self):
+        self.file.flush()
+        if self.stream:
+            self.stream.flush()
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
 class BlenderBeat:
     """The Blender side of a hand-over: the beat a Maya scenario handed it, played on a stage of its own once the
     tool's work has landed. Every name here runs inside Blender (``bpy``)."""
@@ -292,6 +311,11 @@ class BlenderBeat:
         with open(path, encoding="utf-8") as handle:
             cls.plan = json.load(handle)
         cls.path, cls.started = path, time.time()
+        # its console kept beside the log: what the tool printed as it landed its work (a launched Blender's own
+        # console is a window nobody sees, gone when it quits)
+        console = open(os.path.join(cls.plan["work"], "console.log"), "a", encoding="utf-8", buffering=1)
+        sys.stdout, sys.stderr = _Tee(sys.stdout, console), _Tee(sys.stderr, console)
+        cls._keep_handed()
         # its program and creation time beside its ID: the run ends this process alone (``BlenderHost._end``)
         cls.log("started", pid=os.getpid(), version=bpy.app.version_string, **BlenderHost.identity())
         view = bpy.context.preferences.view  # the run's own preferences, never saved over a person's
@@ -306,6 +330,27 @@ class BlenderBeat:
                 os.environ.setdefault("TENTACLE_QT_DEPS", folder)
                 break
         bpy.app.timers.register(cls._poll, first_interval=1.0, persistent=True)
+
+    @classmethod
+    def _keep_handed(cls):
+        """What the tool launched Blender to run, copied into the run's folder before it runs: the script
+        (``PYTHONTK_ARGV``, read here before the launcher's shim takes it) and the files beside it of its name (the
+        payload a bridge hands over, which its import removes once landed). Logged as ``handed_files``."""
+        import glob
+        import shutil
+
+        try:
+            script = json.loads(os.environ.get("PYTHONTK_ARGV", "[]"))[0]
+        except (ValueError, IndexError):
+            return
+        if not os.path.isfile(script):
+            return
+        kept = os.path.join(cls.plan["work"], "handed")
+        os.makedirs(kept, exist_ok=True)
+        files = sorted(glob.glob(glob.escape(os.path.splitext(script)[0]) + ".*"))
+        for path in files:
+            shutil.copy2(path, kept)
+        cls.log("handed_files", files=[os.path.basename(path) for path in files])
 
     @classmethod
     def log(cls, event, **data):
@@ -426,7 +471,8 @@ class BlenderBeat:
     @staticmethod
     def _view(run, shading=None, in_front=True, bones=None, frame="ALL"):
         """The 3D view shaded *shading* (None: as the tool left it), each armature drawn in front of its mesh
-        (*in_front*) and as *bones* (its display: ``STICK``, ``WIRE``; None keeps it), framed on *frame*: ``ALL``, the
+        (*in_front*) and as *bones* (its display: ``STICK``, ``WIRE``; None keeps it; False hides it, a rig shown by
+        its controls), framed on *frame*: ``ALL``, the
         scene; an object type (``MESH``), the objects of that type. Nothing is left selected, and the view is drawn
         until its shaders are made, before the first frame shows it."""
         import bpy
@@ -437,7 +483,9 @@ class BlenderBeat:
             obj.select_set(obj.type == frame)
             if obj.type == "ARMATURE":
                 obj.show_in_front = in_front
-                if bones:
+                if bones is False:
+                    obj.hide_set(True)
+                elif bones:
                     obj.data.display_type = bones
         for area in window.screen.areas:
             if area.type != "VIEW_3D":
@@ -468,6 +516,58 @@ class BlenderBeat:
         native = run.state["native"]
         x, y = where
         run.stage.glide(native, QtCore.QPoint(int(native.width() * x), int(native.height() * y)), seconds)
+
+    @staticmethod
+    def _pose(run, name, to, seconds=1.0):
+        """The object *name* (a name, or a pattern over names: ``*_mid_CTRL``) dragged to *to*, a world offset in
+        meters from where it landed, over *seconds*, a frame per beat: the pointer on it and pressed, as a drag in the
+        view is, and what its rig drives following it frame by frame. Logs where the beat's ready object then stands."""
+        import fnmatch
+
+        import bpy
+        from bpy_extras.view3d_utils import location_3d_to_region_2d
+        from mathutils import Vector
+        from qtpy import QtCore
+        from qtpy.QtCore import Qt
+
+        stage, native, window = run.stage, run.state["native"], run.state["window"]
+        obj = next((o for o in bpy.data.objects if fnmatch.fnmatchcase(o.name, name)), None)
+        if obj is None:
+            near = sorted(o.name for o in bpy.data.objects if o.type == "EMPTY")
+            raise LookupError("no object matches %r among %d: its Empties are %s" % (
+                name, len(bpy.data.objects), ", ".join(near[:40]) or "none"))
+        landed = run.state.setdefault("landed", {}).setdefault(obj.name, obj.matrix_world.copy())
+        area = next(area for area in window.screen.areas if area.type == "VIEW_3D")
+        region = next(region for region in area.regions if region.type == "WINDOW")
+
+        def pointer():
+            """Where the object stands on Blender's window, in its client's pixels (Blender counts from below)."""
+            at = location_3d_to_region_2d(region, region.data, obj.matrix_world.translation)
+            if at is None:  # behind the view: the pointer stays
+                return None
+            x, y = (region.x + at.x) / window.width, 1.0 - (region.y + at.y) / window.height
+            return QtCore.QPoint(int(native.width() * x), int(native.height() * y))
+
+        stage.glide(native, pointer(), 0.4)
+        start, end = obj.matrix_world.translation - landed.translation, Vector(to)
+        obj.select_set(True)
+        stage.buttons = Qt.LeftButton
+        try:
+            beats = max(1, round(seconds * stage.fps))
+            for beat in range(1, beats + 1):
+                t = beat / float(beats)
+                matrix = landed.copy()
+                matrix.translation = landed.translation + start.lerp(end, t * t * (3.0 - 2.0 * t))
+                obj.matrix_world = matrix
+                bpy.context.view_layer.update()
+                at = pointer()
+                if at is not None:
+                    stage.cursor = native.mapToGlobal(at)
+                stage.frame()
+        finally:
+            stage.buttons = Qt.NoButton
+            obj.select_set(False)
+        run.log("posed", object=obj.name, to=list(to), bounds=BlenderBeat._bounds(run.state["plan"]["ready"]))
 
     @staticmethod
     def _menu(run, buttons, hold=0.8, seconds=0.4):

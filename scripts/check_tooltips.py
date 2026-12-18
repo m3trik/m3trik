@@ -112,9 +112,6 @@ _RESET_PROSE_CALLS = (
 #: Resets that can't be wired through ResetGesture, each with the reason. A
 #: growing list means ResetGesture lacks a capability -- extend it instead.
 RESET_ALLOWLIST = {
-    "tentacle/tentacle/ui/settings.ui": (
-        "b_reset_bindings restores the marking-menu bindings, not panel fields"
-    ),
     "uitk/uitk/widgets/editors/color_mapping_editor.py": (
         "clears colour overrides from a mapping table; no field default to save"
     ),

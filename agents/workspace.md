@@ -11,7 +11,7 @@ Before touching a sub-repo, read its `AGENTS.md`. The rules every repo shares ar
 | [`pythontk/`](../../pythontk/AGENTS.md) | Core utils — DCC-agnostic, zero-dep |
 | [`uitk/`](../../uitk/AGENTS.md) | Generic Qt UI library; no DCC/app logic |
 | [`mayatk/`](../../mayatk/AGENTS.md) | Maya 2025+ host library; each tool's Maya API half |
-| [`blendertk/`](../../blendertk/AGENTS.md) | Blender 4.x+ host library, mirrors mayatk; each tool's Blender API half |
+| [`blendertk/`](../../blendertk/AGENTS.md) | Blender 4.5+ host library, mirrors mayatk; each tool's Blender API half |
 | [`tentacle/`](../../tentacle/AGENTS.md) | The product: the launcher, every tool's panel and Slots class |
 | [`unitytk/`](../../unitytk/AGENTS.md) | Unity integration |
 | [`server/`](../../server/AGENTS.md) | Linux infra, zero-trust secrets |
@@ -44,6 +44,7 @@ The [principles](packs/principles.md) rule for the tooling (bridges: §15), made
 - **Host conventions**: Maya selection in, one undo chunk, option box; Blender operator undo/redo.
 - **Export**: a lookdev aid composes over the authored value; it never duplicates, reassigns, renames or swaps what the exporter reads. Suspend steps and sidecars are a last resort: first ask whether what they undo should exist (§13).
 - **Build sheets**: the format is declared once, in pythontk's templates ([rules](../../pythontk/pythontk/core_utils/engines/shots/manifest/AGENTS.md)); a reader restates it under test.
+- **Export data**: what a delivery ships is declared once, in pythontk, and pinned ([rules](../../pythontk/pythontk/core_utils/engines/scene_export/AGENTS.md)); every export and import, a transfer's included, writes and reads a file the same way, and what a tool needs beyond it rides that tool's own document ([the transfer's](../../pythontk/pythontk/core_utils/handoff/AGENTS.md)). A change to either moves its version and names the goal it serves.
 - **Testing**: reproduce a bug in `tests/temp_tests/` (a run's start removes what sat there untouched unless its `.keep` names it, §10), the failing test in `tests/test_<module>.py`; the affected tests are `python m3trik/scripts/affected_tests.py <files> --run` (headless); full suites: full reviews and releases (§9).
 
 ## Conventions

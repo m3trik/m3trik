@@ -517,6 +517,27 @@ class TestHostLimits(unittest.TestCase):
         self.assertEqual(_gaps(result), {("CoreUtils.maya_only", "blender")})
         self.assertEqual({s.where for g in result.gaps for s in g.sites}, {"SceneSlots.b007"})
 
+    def test_a_requires_table_the_base_class_builds_hides_its_method(self):
+        ws = Workspace(self)
+        ws.write("tentacle/tentacle/slots/_slots.py", BASE_SLOTS + '''
+    def _add_rows(self, rows):
+        for label, _handler, host in rows:
+            self.requires(self.root.add(label), host)
+''')
+        ws.slots("edit.py", """
+            ROWS = [("Borders", "_borders", "maya"), ("Checker", "_checker", None)]
+
+            def list000_init(self, widget):
+                self._add_rows(self.ROWS)
+
+            def _borders(self):
+                self.tk.CoreUtils.maya_only()
+
+            def _checker(self):
+                self.tk.CoreUtils.shared([])
+        """)
+        self.assertEqual(_gaps(ws.sweep()), set())
+
     def test_an_init_returning_where_its_widget_is_hidden(self):
         # ``if widget.hidden_by_policy == "requires": return`` -- what follows
         # runs where the widget shows.

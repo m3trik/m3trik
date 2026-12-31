@@ -1,5 +1,8 @@
 # m3trik — Changelog
 
+- **2026-12-31 -- The line budget is raised to 850,677 source lines (`workspace.json` `line_budget`, from 733,746).** The growth is what moves a scene between Maya and Blender whole: pythontk's `ma_file` converter and `rig_graph`, blendertk's builders and readers for them, and the engines both hosts now share in pythontk (lighting, scene export, instancing).
+- **2026-12-31 -- Fixed: the parity gate follows a table of rows the base class builds (`scripts/compare_panel_surface.py`).** A row tagged for one host was read as a call the other host lacks, because the tag is set by a helper that calls the tagging one. Test (red first): `tests/test_compare_panel_surface.py` `test_a_requires_table_the_base_class_builds_hides_its_method`.
+- **2026-12-31 -- Docs: the session-safety rule says what the plugin's guard refuses and what it asks about (`docs/design/CODE_STANDARD.md` §9).**
 - **2026-12-29 -- Changed: the format guide says how a record points at an object, by the id it carries, and the reader written from it alone goes by that (`scripts/sync_scene_records.py`, `tests/outside_reader/`).** A record that points at no object is drift.
   - Changed: `sync_unity_samples.py` says that an entry has an id and an object carries it (never which), so a committed sample without them is drift; four samples are built again.
   - Changed: the check of the reader under glTFast and Unity's USD importer (`tests/unity_importers/`) states where each entry of its USD stands, and holds that no entry is left without its object.

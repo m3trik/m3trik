@@ -112,6 +112,10 @@ def scene():
     cmds.circle(name="wide", radius=5, constructionHistory=False)
     key("wide", "translateX", (0, 5, 0))
     cmds.circle(name="narrow", radius=0.5, constructionHistory=False)
+    # Told apart by color: an override by its RGB, a wireframe color.
+    for attr, value in (("overrideEnabled", (1,)), ("overrideRGBColors", (1,)), ("overrideColorRGB", (0.8, 0.1, 0.05))):
+        cmds.setAttr(f"wideShape.{attr}", *value)
+    cmds.color("narrow", rgbColor=(0.1, 0.4, 0.9))
     # One short name under two parents, one of them hidden.
     for index, parent in enumerate(("first", "second")):
         group(parent)
@@ -131,6 +135,7 @@ def scene():
     cmds.select(clear=True)
     cmds.skinCluster(cmds.joint(name="striped_jnt", position=(17, 0, 0)), "striped", toSelectedBones=True)
     key("striped_jnt", "translateY", (0, 2, 0))
+    cmds.setAttr("striped_jnt.drawStyle", 2)
     # A deformer no carrier states.
     cmds.polyCylinder(name="bent", subdivisionsHeight=6, constructionHistory=False)
     cmds.setAttr("bent.translate", 18, 0, 0)
@@ -157,6 +162,56 @@ def scene():
     cmds.setAttr("noted.note", "hi", type="string")
     cmds.camera(name="view1")
     cmds.directionalLight(name="sun1", intensity=2)
+    # What only Maya sets: a control's color, its line, its limits, an outliner's; how a mesh is drawn and rendered.
+    cmds.setAttr("noted.overrideEnabled", 1)
+    cmds.setAttr("noted.overrideColor", 13)
+    cmds.setAttr("noted.useOutlinerColor", 1)
+    cmds.setAttr("noted.outlinerColor", 1, 0.5, 0, type="double3")
+    cmds.transformLimits("noted", translationX=(-50, 50), enableTranslationX=(1, 1), rotationZ=(-30, 45), enableRotationZ=(1, 0))
+    cmds.setAttr("notedShape.displaySmoothMesh", 2)
+    cmds.setAttr("notedShape.smoothLevel", 3)
+    cmds.setAttr("notedShape.castsShadows", 0)
+    cmds.polyCrease("noted.e[0:3]", value=3)
+    cmds.polyCrease("noted.vtx[5]", vertexValue=1.5)
+    cmds.delete("noted", constructionHistory=True)
+    cmds.setAttr("view1Shape1.displayResolution", 1)
+    # A bend whose handle is turned as it plays, a twist about an object's own axis.
+    for name, x in (("curled", 25), ("wrung", 28)):
+        cmds.polyCylinder(name=name, height=4, radius=0.5, subdivisionsHeight=8, constructionHistory=False)
+        cmds.setAttr(name + ".translate", x, 0, 0)
+    bend, handle = cmds.nonLinear("curled", type="bend", curvature=60)
+    cmds.setAttr(handle + ".rotateZ", 10)
+    key(handle, "rotateY", (0, 90, 0))
+    twist, _ = cmds.nonLinear("wrung", type="twist")
+    key(twist, "endAngle", (0, 120, 0))
+    # Turned about one point and sized about another, sheared or not; a lamp that turns about a pivot.
+    for index, (name, shear) in enumerate((("two_points", 0), ("two_sheared", 0.4))):
+        cube(name, 33 + 3 * index)
+        for attr, value in (("scale", (2, 3, 1)), ("rotatePivot", (1, 0, 0)), ("rotatePivotTranslate", (0, 0, 0.5)), ("scalePivot", (0, 1, 0)), ("scalePivotTranslate", (0, 0.25, 0))):
+            cmds.setAttr(f"{name}.{attr}", *value)
+        cmds.setAttr(name + ".shearXY", shear)
+        key(name, "rotateZ", (0, 45, 90))
+    lamp = cmds.listRelatives(cmds.pointLight(name="swung", intensity=2), parent=True)[0]
+    cmds.xform(lamp, translation=(40, 0, 0), pivots=(2, 0, 0))
+    key(lamp, "rotateZ", (0, 45, 90))
+    # A mesh over a joint, and one between two.
+    cube("carries", 43)
+    key("carries", "rotateZ", (0, 30, 0))
+    cmds.select(clear=True)
+    cmds.joint(name="root_jnt", position=(46, 0, 0))
+    cmds.parent(cmds.joint(name="carried_jnt", position=(0, 0, 0)), "carries", relative=True)
+    cube("between", 1, "root_jnt")
+    cmds.parent(cmds.joint("root_jnt", name="tip_jnt"), "between", relative=True)
+    cmds.setAttr("tip_jnt.translate", 0, 2, 0)
+    key("root_jnt", "rotateZ", (0, 30, 0))
+    # A sky that brightens, and a strand of hair.
+    cmds.loadPlugin("mtoa", quiet=True)
+    sky = cmds.createNode("aiSkyDomeLight", name="duskShape", parent=cmds.group(empty=True, name="dusk"))
+    cmds.setAttr(sky + ".color", 0.2, 0.3, 0.5, type="double3")
+    key(sky, "intensity", (0.5, 2, 0.5))
+    strand = cmds.curve(name="strand", degree=3, point=[(30, 0, 0), (30, 1, 0), (31, 2, 0), (31, 3, 0), (30, 4, 1)])
+    cmds.setAttr(strand + ".aiRenderCurve", 1)
+    cmds.setAttr(strand + ".aiCurveWidth", 0.2)
 
 
 def write():
@@ -167,7 +222,7 @@ def write():
     cmds.file(os.path.join(OUT, "m.ma"), open=True, force=True)
     bridge = BlenderBridge()
     sent = bridge.save_as(os.path.join(OUT, "m.sent.blend"))
-    written = bridge.write_transfer(os.path.join(OUT, "m.file.ma"))
+    written = bridge.write_transfer(os.path.join(OUT, "file", "m.ma"))
     return {"sent": bool(sent), "written": bool(written)}
 
 
@@ -194,7 +249,7 @@ def land(how, path):
 
 
 def rounded(values):
-    return [round(float(v), 3) + 0.0 for v in values]
+    return [round(float(v), 6) + 0.0 for v in values]
 
 
 def plain(path):
@@ -225,6 +280,42 @@ def worn(shapes):
     return {name: faces for name, faces in count.items() if name}
 
 
+def keyed(curve):
+    """``{the frame of each of *curve*'s keys, as it is written: its value}``."""
+    times, values = (cmds.keyframe(curve, query=True, **{asked: True}) or [] for asked in ("timeChange", "valueChange"))
+    return {f"{time:.6g}": round(value, 6) + 0.0 for time, value in zip(times, values)}
+
+
+def told(node):
+    """``{attribute: its value}`` of each of *node*'s own that Maya itself says is not at its
+    default: whatever a trip loses of a node shows here, listed by no one."""
+    held, out = om.MGlobal.getSelectionListByName(node).getDependNode(0), {}
+    fn = om.MFnDependencyNode(held)
+    for index in range(fn.attributeCount()):
+        attr = om.MFnAttribute(fn.attribute(index))
+        if attr.array or not attr.writable or attr.hidden or attr.dynamic or attr.name in STANDS:
+            continue
+        above, arrayed = attr.parent, False
+        while not above.isNull() and not arrayed:
+            arrayed, above = om.MFnAttribute(above).array or om.MFnAttribute(above).name in STANDS, om.MFnAttribute(above).parent
+        plug = om.MPlug(held, fn.attribute(index))
+        if arrayed or plug.isCompound or plug.isDestination or plug.isDefaultValue():
+            continue
+        if attr.name.endswith("Limit") and not cmds.getAttr(f"{node}.{attr.name}Enable"):
+            continue  # one that is off
+        try:
+            value = cmds.getAttr(f"{node}.{attr.name}")
+        except (RuntimeError, ValueError):
+            continue
+        if isinstance(value, (bool, int, float, str)):
+            out[attr.name] = round(value, 6) if isinstance(value, float) else plain(value)
+    return out
+
+
+#: What :func:`told` leaves to the rows beside it: where a node stands, and what Maya notes for itself.
+STANDS = frozenset("translate rotate scale rotatePivot scalePivot rotatePivotTranslate scalePivotTranslate shear currentUVSet uvPivotX uvPivotY tweak showManipDefault handleWidth vertexColorSource".split())
+
+
 def look():
     """``{node: what a person sees of it}`` of the open scene."""
     started = {cmds.listRelatives(c, parent=True)[0] for c in cmds.ls(cameras=True) if cmds.camera(c, query=True, startupCamera=True)}
@@ -244,15 +335,26 @@ def look():
         row["notes"] = {a: str(cmds.getAttr(f"{node}.{a}"))[:60] for a in cmds.listAttr(node, userDefined=True) or []}
         curves = cmds.listConnections(node, source=True, destination=False, type="animCurve", connections=True) or []
         row["keys"] = {
-            plug.rsplit(".", 1)[-1]: cmds.keyframe(curve, query=True, keyframeCount=True)
+            plug.rsplit(".", 1)[-1]: keyed(curve)
             for plug, curve in zip(curves[::2], curves[1::2])
         }
         row["materials"] = worn(shapes)
+        row["set"] = {f"{at}{name}": value for at, held in [("", node), *(("shape.", s) for s in shapes[:1])] for name, value in told(held).items()}
+        if "nurbsCurve" in row["kind"]:
+            row["draws"] = [
+                [cmds.getAttr(s + ".degree"), cmds.getAttr(s + ".spans"), rounded([cmds.getAttr(s + ".aiCurveWidth")]) if cmds.attributeQuery("aiRenderCurve", node=s, exists=True) and cmds.getAttr(s + ".aiRenderCurve") else None]
+                for s in shapes
+            ]
     built_in = os.path.dirname(os.path.dirname(os.path.dirname(os.__file__))).replace("\\", "/").lower()
     files = {plain(cmds.getAttr(f + ".fileTextureName") or "") for f in cmds.ls(type="file")}
+    sky = {}
+    for dome in cmds.ls(type="aiSkyDomeLight") if cmds.pluginInfo("mtoa", query=True, loaded=True) else ():
+        sky[dome] = [rounded([*cmds.getAttr(dome + ".color", time=frame)[0], cmds.getAttr(dome + ".intensity", time=frame)]) for frame in FRAMES]
     rows["(scene)"] = {
         "rate": cmds.currentUnit(query=True, time=True),
         "range": rounded([cmds.playbackOptions(query=True, minTime=True), cmds.playbackOptions(query=True, maxTime=True)]),
+        "sky": sky,
+        "looks": {name: told(name) for name in sorted({name for row in rows.values() for name in row["materials"]})},
         "textures": sorted(f for f in files if f and "/presets/" not in f and not f.lower().startswith(built_in)),
     }
     return rows

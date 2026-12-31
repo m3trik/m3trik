@@ -16,7 +16,7 @@ Scope: direct child git repositories under the workspace root. Line counts cover
 | Repo | Domain | Kind | Package roots | Code roots | Docs | Tests | Files | Total lines | Non-empty |
 | --- | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: |
 | androidtk | Android device toolkit (satellite) | Python package | androidtk | examples<br>tests | Yes | Yes | 21 | 1814 | 1492 |
-| blendertk | Blender 4.x+ host library, mirrors mayatk; each tool's Blender API half | Python package | blendertk | tests | Yes | Yes | 413 | 238902 | 216294 |
+| blendertk | Blender 5.1+ host library, mirrors mayatk; each tool's Blender API half | Python package | blendertk | tests | Yes | Yes | 413 | 238902 | 216294 |
 | comfyui | ComfyUI custom nodes | Operations / scripts | - | comfyui<br>config<br>examples<br>patches<br>scripts<br>tests<br>workflows | Yes | Yes | 99 | 18609 | 17381 |
 | extapps | Standalone apps: each host-free app's engine, panel and Slots class | Python package | extapps | tests | Yes | Yes | 179 | 50554 | 44481 |
 | m3trik | PowerShell DevOps, release automation | Operations / scripts | - | claude<br>docs<br>release_runner<br>scripts<br>tests | Yes | Yes | 107 | 55455 | 49667 |
@@ -57,7 +57,7 @@ Scope: direct child git repositories under the workspace root. Line counts cover
 ### blendertk
 
 - Path: `blendertk`
-- Domain: Blender 4.x+ host library, mirrors mayatk; each tool's Blender API half
+- Domain: Blender 5.1+ host library, mirrors mayatk; each tool's Blender API half
 - Kind: Python package
 - Summary: Python toolkit for Blender mirroring mayatk's API: modeling, UV, materials, animation, rigging and export utilities.
 - Manifests: pyproject.toml

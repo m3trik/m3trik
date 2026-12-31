@@ -41,12 +41,14 @@ section 3):
 
    A path segment ``*`` matches any one segment and the most specific path wins;
    a group lists dotted roots (``maya`` covers ``maya.cmds``, never ``mayatk``),
-   ``*`` again matching one segment. Imports through a package root name no
-   module and are not counted, as in rule 2.
+   ``*`` again matching one segment. An import through the package root
+   counts as the module the root exports the name from, as in rule 2.
 
 Counted: every runtime import, deferred ones included (a function-level import is
-still a dependency), except those under ``if TYPE_CHECKING:``. Imports through the
-package root (``from pythontk import X``) name no part and are not counted.
+still a dependency), except those under ``if TYPE_CHECKING:``. An import through
+the package root (``from pythontk import X``, or ``ptk.X`` after ``import pythontk
+as ptk``) counts as the module the root's ``DEFAULT_INCLUDE`` exports ``X`` from
+(:func:`root_exports`), so the root hides no upward import.
 Exec-templates (``templates/``) and in-app ``plugin_src/`` run inside another host
 and are exempt, as ruff already treats them.
 
@@ -122,6 +124,7 @@ Usage:
 
 import argparse
 import ast
+import fnmatch
 import json
 import os
 import re
@@ -154,9 +157,15 @@ def _sync_workspace():
 class _Imports(ast.NodeVisitor):
     """Collect the dotted target of every runtime import in one module."""
 
-    def __init__(self, package_parts: List[str], exists) -> None:
+    def __init__(
+        self, package_parts: List[str], exists, exports: Optional[Dict[str, str]] = None
+    ) -> None:
         self.package_parts = package_parts
         self.exists = exists
+        #: Each name the package's root exports -> its module (:func:`root_exports`).
+        self.exports = exports or {}
+        #: Names this module binds to its own package's root (``import pkg as p``).
+        self.root_names: Set[str] = set()
         self.targets: List[str] = []
 
     def visit_If(self, node: ast.If) -> None:
@@ -170,6 +179,17 @@ class _Imports(ast.NodeVisitor):
 
     def visit_Import(self, node: ast.Import) -> None:
         self.targets.extend(alias.name for alias in node.names)
+        root = self.package_parts[0] if self.package_parts else None
+        self.root_names.update(
+            alias.asname or alias.name for alias in node.names if alias.name == root
+        )
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        # ``p.Tool`` after ``import pkg as p``: the module that exports Tool.
+        if isinstance(node.value, ast.Name) and node.value.id in self.root_names:
+            if node.attr in self.exports:
+                self.targets.append(self.exports[node.attr])
+        self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         if node.level:
@@ -180,6 +200,10 @@ class _Imports(ast.NodeVisitor):
         module = base + (node.module.split(".") if node.module else [])
         for alias in node.names:
             candidate = module + [alias.name]
+            if module == self.package_parts[:1] and alias.name in self.exports:
+                # ``from pkg import Tool``: the module the root exports it from.
+                self.targets.append(self.exports[alias.name])
+                continue
             # ``from pkg.sub import mod`` names the module ``mod`` when it is one.
             self.targets.append(
                 ".".join(candidate if self.exists(candidate) else module)
@@ -253,12 +277,87 @@ def _module_imports(repo: Path, path: Path, parts: Tuple[str, ...]) -> Tuple[str
         target = repo.joinpath(*candidate)
         return target.with_suffix(".py").is_file() or target.is_dir()
 
-    collector = _Imports(package_parts, exists)
+    collector = _Imports(package_parts, exists, root_exports(repo, parts[0]))
     try:
         collector.visit(ast.parse(path.read_text(encoding="utf-8", errors="ignore")))
     except (SyntaxError, FileNotFoundError):  # FileNotFoundError: removed since it was listed
         return ()
     return tuple(collector.targets)
+
+
+def _public_names(path: Path) -> List[str]:
+    """What a wildcard entry exports from *path*: its public classes and
+    functions, and each class's public methods (the resolver publishes those
+    as package attributes too)."""
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8", errors="ignore"))
+    except (SyntaxError, OSError):
+        return []
+    names = []
+    for node in tree.body:
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if not node.name.startswith("_"):
+                names.append(node.name)
+        if isinstance(node, ast.ClassDef):
+            names.extend(
+                child.name
+                for child in node.body
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and not child.name.startswith("_")
+            )
+    return names
+
+
+@lru_cache(maxsize=None)
+def root_exports(repo: Path, root: str) -> Dict[str, str]:
+    """Each name *root*'s package root exports -> the dotted module it comes from.
+
+    Read from its ``DEFAULT_INCLUDE`` (``{"sub.module": "Name" | [names] | "*"
+    | (alias, [names])}``); a name an explicit entry exports wins over one a
+    wildcard does. So an import through the root (``from pkg import Tool``,
+    ``pkg.Tool``) is counted as the module it names, and cannot hide an
+    upward import.
+    """
+    try:
+        tree = ast.parse((repo / root / "__init__.py").read_text(encoding="utf-8", errors="ignore"))
+    except (SyntaxError, OSError):
+        return {}
+    table = next(
+        (
+            node.value
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and any(getattr(target, "id", None) == "DEFAULT_INCLUDE" for target in node.targets)
+        ),
+        None,
+    )
+    if not isinstance(table, ast.Dict):
+        return {}
+    explicit: Dict[str, str] = {}
+    wildcard: Dict[str, str] = {}
+    for key, value in zip(table.keys, table.values):
+        try:
+            module, names = ast.literal_eval(key), ast.literal_eval(value)
+        except (ValueError, SyntaxError):
+            continue
+        if not isinstance(module, str):
+            continue
+        module, _, alias = module.partition("->")  # "sub.module->Alias": one name over its classes
+        dotted = f"{root}.{module}"
+        if alias:
+            explicit[alias] = dotted
+        if isinstance(names, tuple) and len(names) == 2 and isinstance(names[0], str):
+            explicit[names[0]] = dotted  # a namespace alias: (alias, [names])
+            names = names[1]
+        if names is None or names == "*" or (not isinstance(names, str) and "*" in names):
+            source = repo / root / Path(*module.split("."))
+            source = source.with_suffix(".py") if source.with_suffix(".py").is_file() else source / "__init__.py"
+            for name in _public_names(source):
+                wildcard.setdefault(name, dotted)
+            continue
+        for name in [names] if isinstance(names, str) else names:
+            explicit[name] = dotted
+    return {**wildcard, **explicit}
 
 
 # ------------------------------------------------------------ declarations
@@ -887,7 +986,8 @@ def name_forbid(data: dict) -> Set[str]:
 
 def name_data(data: dict) -> Dict[str, Set[str]]:
     """The package's declared data extensions (``[tool.m3trik.names] data``):
-    repo-relative path -> the names that file may hold, lower-cased. A file that
+    repo-relative path -> the names that file may hold, lower-cased. A path with ``*``
+    (``fnmatch``) declares each file it matches, on top of the file's own row. A file that
     states named applications' own values: a data file, or the module declaring a
     contract's reader keys (``RecordSpec.consumers``); each name must stay in it."""
     names = data.get("tool", {}).get("m3trik", {}).get("names", {})
@@ -955,6 +1055,7 @@ def name_violations(repo: Path, package: str, data: dict, forbidden: Set[str]) -
         return found
     copies = name_copies(data)
     declared = name_data(data)
+    families: Dict[str, Set[str]] = {row: set() for row in declared if "*" in row}  # and what their files hold
     for path in iter_named_files(name_roots(repo, package, data)):
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
@@ -965,6 +1066,10 @@ def name_violations(repo: Path, package: str, data: dict, forbidden: Set[str]) -
             continue  # the cheap test first: most files name nothing
         relative = path.relative_to(repo).as_posix()
         allowed = set(declared.get(relative, ()))
+        for row in families:
+            if fnmatch.fnmatchcase(relative, row):
+                allowed |= declared[row]
+                families[row] |= words(text)
         try:
             source = copies.get(path.relative_to(repo / package).as_posix())
         except ValueError:  # a test file, outside the package folder
@@ -977,10 +1082,10 @@ def name_violations(repo: Path, package: str, data: dict, forbidden: Set[str]) -
     # gone) is said, as a frozen pair that left would shrink the baseline.
     for relative, held in declared.items():
         try:
-            text = (repo / relative).read_text(encoding="utf-8", errors="replace")
+            text = "" if relative in families else (repo / relative).read_text(encoding="utf-8", errors="replace")
         except OSError:
             text = ""
-        for word in sorted(held - words(text)):
+        for word in sorted(held - families.get(relative, words(text))):
             found.add(f"{relative} declares {word}, which it no longer names: drop it from data (names)")
     return found
 
@@ -1045,22 +1150,35 @@ def compare(
     return new_total
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def arguments(
+    doc: str,
+    argv: Optional[Sequence[str]] = None,
+    update: str = "freeze the current violations",
+    default: str = "the ecosystem set",
+) -> argparse.Namespace:
+    """The command line of a gate that holds packages against a frozen list:
+    ``--check`` or ``--update``, ``--workspace``, and the packages.
+
+    Parameters:
+        doc: The gate's docstring; its first line is the description.
+        argv: The arguments; the process's own by default.
+        update: What ``--update`` does.
+        default: The packages it reads when none is named.
+    """
+    parser = argparse.ArgumentParser(description=doc.splitlines()[0])
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="the default")
-    mode.add_argument(
-        "--update", action="store_true", help="freeze the current violations"
-    )
-    parser.add_argument(
-        "--workspace", type=Path, default=WORKSPACE, help="the monorepo root"
-    )
-    parser.add_argument(
-        "packages", nargs="*", help="check only these (default: the ecosystem set)"
-    )
+    mode.add_argument("--update", action="store_true", help=update)
+    parser.add_argument("--workspace", type=Path, default=WORKSPACE, help="the monorepo root")
+    parser.add_argument("packages", nargs="*", help=f"check only these (default: {default})")
     args = parser.parse_args(argv)
     if args.update and args.packages:
         parser.error("--update rewrites the whole baseline: name no packages")
+    return args
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = arguments(__doc__, argv)
 
     violations, problems, strict = scan(args.workspace, args.packages)
     for problem in problems:

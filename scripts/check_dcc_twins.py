@@ -51,23 +51,35 @@ safety of this comparison, and ``test_check_dcc_twins.py`` self-tests it.
 Written once (the new layout)
 -----------------------------
 tentacle's new layout (the shared tools' ``slots/tools/``, composed slots) gets
-the reverse check, with no ledger: a function body of 8+ lines, docstring dropped
-and the toolkit aliases folded, may exist only once across the layout and between
-the layout and the four libraries. Copies that call different hosts are a tool's
-two halves, the mirror; two over one host, or over none, are a copy. It reads no
-library while the layout is empty.
+the reverse check, with no ledger: a function body of 8+ lines may exist only once
+across the layout and between the layout and the four libraries. A body is read as
+its tokens (:class:`_Spelling`): a renamed local, a comment, an annotation, a wrapped
+line or the other toolkit's alias makes no second function of it. Copies that call
+different hosts are a tool's two halves, the mirror; two over one host, or over none,
+are a copy. It reads no library while the layout is empty.
 
 Written once between the hosts
 ------------------------------
 Host-free logic both DCC packages carry is written once, in pythontk
-(CODE_STANDARD section 14), so the rule runs between mayatk and blendertk too: a
-body of 8+ lines the two write over no host (or over the same one) is a copy,
-unless the ledger guards it as a twin or another drift guard holds its file
-(:data:`GUARDED_ELSEWHERE`). The copies older than the rule are frozen in
-``check_dcc_twins_baseline.json``, one ``mayatk/<rel>::<name> =
-blendertk/<rel>::<name>`` pair each; ``--check`` fails on a pair it does not list
-and reports a listed one that no longer occurs. The baseline only shrinks:
-``--written-once --update`` drops the paid pairs and never freezes a new one.
+(CODE_STANDARD section 14), so the rule runs between mayatk and blendertk too, and
+there a near copy counts: two bodies over no host (or over the same one) that share
+nine tenths of their tokens (:data:`ALIKE`) are one function, unless the ledger guards
+it as a twin or another drift guard holds its file (:data:`GUARDED_ELSEWHERE`). Two
+bodies that each call their own host are a tool's two halves whatever else they share,
+and one that only hands its arguments on is the way into a shared function, not a copy
+of it. The copies older than the rule are frozen in ``check_dcc_twins_baseline.json``,
+one ``mayatk/<rel>::<name> = blendertk/<rel>::<name>`` pair each with the tokens its two
+bodies share; ``--check`` fails on a pair it does not list and on a listed one that
+shares more than it did, and reports a listed one that no longer occurs. The baseline
+only shrinks: ``--written-once --update`` drops the paid pairs, lowers the shorter ones,
+and never freezes or raises one.
+
+Private methods
+---------------
+A private method that takes the place of a base's (or, of two bases, the first one's
+over the second's) says so: the replaced one is a hook by its docstring, or the other
+goes on to it by ``super()``. In silence it is a clash of names, and the body its class
+calls is not the one it wrote (:func:`silent_overrides`).
 
 Host bindings
 -------------
@@ -95,7 +107,7 @@ Usage
     python m3trik/scripts/check_dcc_twins.py --check   # exit 1 on drift
     python m3trik/scripts/check_dcc_twins.py --list    # print the ledger
     python m3trik/scripts/check_dcc_twins.py --written-once [--check] [pkg ...]
-    python m3trik/scripts/check_dcc_twins.py --written-once --update  # drop paid copies
+    python m3trik/scripts/check_dcc_twins.py --written-once --update  # drop and lower what is paid
 
 Report mode is the default so a bare run is always safe to try. CI runs
 ``--check``: the rule is that a guard must not go RED the day it lands (that is
@@ -109,6 +121,7 @@ from __future__ import annotations
 import argparse
 import ast
 import difflib
+import gc
 import io
 import json
 import os
@@ -117,7 +130,8 @@ import subprocess
 import sys
 import textwrap
 import tokenize
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from collections import Counter, defaultdict
+from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -129,7 +143,7 @@ class TwinSpec:
 
     Parameters:
         rel: Path relative to each package's inner source dir, identical on
-            both sides (``anim_utils/shots/.../graph_sync.py``) unless
+            both sides (``env_utils/usd.py``) unless
             *b_rel* is given.
         symbols: Qualified ``Class.method`` names that must match. ``None``
             means the WHOLE FILE must match.
@@ -210,237 +224,37 @@ LEDGER: List[TwinSpec] = [
     TwinSpec(
         rel="light_utils/lightmap_baker/lightmap_baker.py",
         reason=(
-            "What LightmapBaker.bake returns, one shape in both packages so the "
-            "panels and a script read the same result. A lightmap-only type has "
-            "no home in pythontk -- the shared half of this tool there is the "
-            "generic FileDependencies -- so each baker carries the dataclass, and "
-            "the few host-free baker helpers beside it for the same reason."
+            "The Lightmap Baker's preset store: each package's own folder and name. "
+            "The workflow is ptk.LightmapBakerBase; what lights, renders and packs "
+            "the scene differs throughout (Arnold vs Cycles)."
         ),
-        symbols=(
-            "LightmapBakeResult",
-            "LightmapBaker._atlas_gutter",
-            "LightmapBaker._move_into_place",
-            "LightmapBaker.peak_level",
-            "LightmapBaker.plan_sizes",
-            "LightmapBaker.preset_store",
-            "LightmapBaker._claimed_by",
-            "LightmapBaker._edges_in_atlas",
-            "LightmapBaker._merge_result",
-            "LightmapBaker._probe_folder",
-            "LightmapBaker._to_region_rect",
-            "LightmapBaker.rebake_changed",
-            "LightmapBaker._lit_as",
-            "LightmapBaker._light_rule",
-            "_InPlacePlan.placed",
-        ),
-        note=(
-            "The result class whole, fields included, plus the host-free baker "
-            "helpers identical on both sides (re-measured 2026-10-19): the atlas "
-            "gutter, the safe move into place, the brightest-map level, the "
-            "atlas plan's pixel sizes, the preset store, and the in-place / "
-            "Changed-scope helpers. The two engines differ throughout "
-            "otherwise (Arnold vs Cycles)."
-        ),
-    ),
-    TwinSpec(
-        rel="light_utils/lightmap_baker/lightmap_records.py",
-        reason=(
-            "The lightmap record's bake-state and probe bookkeeping: one rule "
-            "in both packages so a scene baked in either reads the same; the "
-            "markers themselves are host attributes, so the class stays per host."
-        ),
-        symbols=(
-            "LightmapRecords._advance_bake_state",
-            "LightmapRecords._own_probe_file",
-            "LightmapRecords._probe_ref",
-        ),
-        note="Measured identical 2026-10-19; the rest read host markers.",
-    ),
-    TwinSpec(
-        rel="uv_utils/texture_combine/texture_combine.py",
-        reason=(
-            "Texture Combine's record format (fingerprint, array encode, file "
-            "stamp) and its record queries: one text in both packages so a "
-            "combine recorded in either host reads the same. Host-free, but "
-            "a record-only type has no pythontk home yet (FUTURE.md: a ptk "
-            "CombineRecord would end the copy)."
-        ),
-        symbols=(
-            "_TextureCombineInternal._fingerprint",
-            "_TextureCombineInternal._encode",
-            "_TextureCombineInternal._decode",
-            "_TextureCombineInternal._stamp",
-            "TextureCombine.names",
-            "TextureCombine.entry",
-            "TextureCombine.stale",
-            "TextureCombine.plan",
-            "TextureCombine._entry",
-        ),
-        note="Measured identical 2026-10-19; the gather and write-back read host meshes.",
-    ),
-    # Seeded 2026-09-26 after the auto-instancer's DCC-free merge/format moved
-    # to ``ptk.InstanceGrouping``: what is still identical, measured green.
-    TwinSpec(
-        rel="core_utils/auto_instancer/_auto_instancer.py",
-        reason=(
-            "The mirrored AutoInstancer public API a tentacle slot calls "
-            "branch-free. Its signature merge and run summary now delegate to "
-            "ptk.InstanceGrouping; what stays in both packages is the class "
-            "shell around the scene calls: config properties, logging, and "
-            "the delegating wrappers."
-        ),
-        symbols=(
-            "AutoInstancer._log_report",
-            "AutoInstancer._merge_similar_signatures",
-            "AutoInstancer._reset_summary",
-            "AutoInstancer.check_uvs",
-            "AutoInstancer.combine_assemblies",
-            "AutoInstancer.default_summary",
-            "AutoInstancer.format_summary",
-            "AutoInstancer.require_same_material",
-            "AutoInstancer.scale_tolerance",
-            "AutoInstancer.search_radius_mult",
-            "AutoInstancer.tolerance",
-            "AutoInstancer.verbose",
-            "InstanceGroup.__init__",
-        ),
-        note=(
-            "13 of 38 shared symbols. The rest walk the scene (DAG paths + "
-            "UUIDs vs bpy objects + session_uid) and are expected to differ. "
-            "The natural-sort key they both carried is ptk.StrUtils."
-            "natural_sort_key now, and instancing_strategy.py is a per-host "
-            "binding of ptk.InstancingStrategy (only the triangle-count hook "
-            "differs; nothing left to guard)."
-        ),
-    ),
-    TwinSpec(
-        rel="core_utils/auto_instancer/geometry_matcher.py",
-        reason=(
-            "Geometry signature matcher behind both AutoInstancers. The mesh "
-            "reads differ per host (OpenMaya vs bmesh), but the quantizer and "
-            "the cache reset are the same code and must stay so, or equal "
-            "meshes stop matching across the two hosts' signatures."
-        ),
-        symbols=("GeometryMatcher.clear_cache", "GeometryMatcher.quantize"),
-        note="2 of 16 shared methods; the rest read host geometry.",
-    ),
-    # Seeded 2026-09-26 after the DCC-free Qt split: the domain rules went to
-    # pythontk (RangeResolver / ManifestModel / Mapping / StepStatus,
-    # HierarchyBaselineStore; the panels' wording, ShotReport, later to tentacle) and the Suffix By Type editor to uitk
-    # (NamingConventionEditor). What each DCC keeps is thin panel glue over
-    # those -- identical, so it is guarded here, measured green.
-    TwinSpec(
-        rel="anim_utils/shots/shot_sequencer/segment_collector.py",
-        reason=(
-            "Shot Sequencer segment reader: the object-row summary rule is "
-            "host-neutral, the key probe under it (_has_key_at) is each host's "
-            "own curve query."
-        ),
-        symbols=(
-            "SegmentCollector.active_object_set",
-            "SegmentCollector.summary_times",
-        ),
-        note=(
-            "2 of 6 shared methods (2026-10-12): the summary rule and the active "
-            "shot's object set. The rest read Maya animCurves or Blender fcurves "
-            "directly."
-        ),
-    ),
-    TwinSpec(
-        rel="anim_utils/shots/shot_sequencer/graph_sync.py",
-        reason=(
-            "Shot Sequencer graph-editor glue: what the graph shows (the visible "
-            "shots' members, the frame window) and how its key selection reaches "
-            "the key menu are host-neutral; reading and writing curves is each "
-            "host's own."
-        ),
-        symbols=(
-            "GraphSync._bounds",
-            "GraphSync._edit",
-            "GraphSync._ledger",
-            "GraphSync._on_rebuilt",
-            "GraphSync._shot_at",
-            "GraphSync._visible",
-            "GraphSync.key_targets",
-            "GraphSync.on_key_menu",
-            "GraphSync.sync",
-        ),
-        note=(
-            "9 of 29 shared methods (re-measured 2026-10-12). Curve ids, reads, "
-            "writes, infinity, selection following and change detection are per "
-            "host (Maya animCurve nodes and MAnimMessage; Blender fcurves, Cycles "
-            "modifiers and fingerprints)."
-        ),
+        symbols=("LightmapBaker.preset_store",),
+        note="The one host-free member left on each side (2026-12-27).",
     ),
     # Seeded 2026-09-26 after the scene-export engine pass: SceneExporterBase and
     # SceneDataSidecarBase (pythontk) took the exporter's DCC-free shell and the
-    # sidecar; HierarchyAnalyzer the Hierarchy Sync pairing passes; TiledPath the
-    # tile/frame tokens. The exporter's own rows went on 2026-12-07, when
-    # SceneTasksBase took its tasks. What each DCC still carries identically,
+    # sidecar; TiledPath the tile/frame tokens. The exporter's own rows went on
+    # 2026-12-07, when SceneTasksBase took its tasks, Hierarchy Sync's on 2026-12-23,
+    # with ptk.HierarchySyncSessionBase. What each DCC still carries identically,
     # measured green.
-    TwinSpec(
-        rel="env_utils/hierarchy_sync/_hierarchy_sync.py",
-        reason=(
-            "Hierarchy Sync's pairing passes are ptk.HierarchyAnalyzer's "
-            "(detect_fuzzy_renames / detect_suffix_flattening); what stays is each "
-            "host's thin wrapper -- the fuzzy_matching toggle, the debug log and the "
-            "never-raise guard around a diff."
-        ),
-        symbols=(
-            "HierarchySync._detect_fuzzy_renames",
-            "HierarchySync._detect_suffix_flattening",
-        ),
-        note=(
-            "2 of 19 shared methods. _detect_reparented differs by design: mayatk "
-            "vetoes a pairing by shape type (_reparent_pair_compatible); the fix_* "
-            "passes edit each host's scene."
-        ),
-    ),
-    TwinSpec(
-        rel="env_utils/hierarchy_sync/hierarchy_sync_session.py",
-        reason=(
-            "What the shared Hierarchy Sync panel asks of each host's scene: the "
-            "repair pruning, the loaded check and the fuzzy-matching toggle are "
-            "host-free and kept identical; the scene reads and edits differ."
-        ),
-        symbols=(
-            "HierarchySyncSession.is_loaded",
-            "HierarchySyncSession._prune_resolved_by_renames",
-            "HierarchySyncSession.fuzzy_matching",
-        ),
-    ),
     TwinSpec(
         rel="mat_utils/marmoset_bridge/_marmoset_bridge.py",
         reason=(
-            "The Marmoset bake roundtrip's host-free bookkeeping: packed-map "
-            "unpack staging over the material manifest, the re-bake-stable "
-            "material names, the map-filing aliases and the bucketing of baked "
-            "maps to source materials. It rides the bridge's DCC half beside the "
-            "scene I/O that differs, and the vendored engine it would otherwise "
-            "move into is extapps' too, which bakes nothing."
+            "The Marmoset bridge's door for the panel: the engine's template "
+            "render, Toolbag path, registry, modes and defaults read off the "
+            "class. The bake is ptk's MapBakeTool over each host's MapBakeHost."
         ),
         symbols=(
-            "_MarmosetBridgeInternal._stage_manifest_textures",
-            "MarmosetBridge.source_material_name",
-            "MarmosetBridge.baked_material_name",
-            "MarmosetBridge.texture_set_aliases",
-            "MarmosetBridge._group_baked_outputs",
-            "MarmosetBridge._deliver",
             "MarmosetBridge._delivered_paths",
             "MarmosetBridge.render_template",
-            "MarmosetBridge.source_model_path_for",
             "MarmosetBridge.toolbag_path",
             "MarmosetBridge.params_registry",
             "MarmosetBridge.list_template_modes",
             "MarmosetBridge.params_defaults",
         ),
         note=(
-            "13 of 27 shared methods (re-measured 2026-10-28: the panel's "
-            "registry, template modes and defaults joined when the panel moved "
-            "to tentacle; 2026-10-12: delivery, the template render and the "
-            "Toolbag and source-model paths); "
-            "export, cage, assignment and retirement read each host's scene "
-            "(blendertk swaps the baked material per slot)."
+            "What the panel asks of the class; what the bake reads and writes "
+            "in each host's scene is its MapBakeHost's."
         ),
     ),
     TwinSpec(
@@ -470,52 +284,22 @@ LEDGER: List[TwinSpec] = [
         reason=(
             "The RizomUV bridge's host-free reads of the app itself -- its "
             "version (parsed from the install), the preset modes its templates "
-            "offer, and why a clean exit wrote no FBX -- on the bridge class "
-            "beside the scene I/O that differs. RizomUV-specific, so the "
+            "offer, how it is run and how a run of it ends badly -- on the bridge "
+            "class beside the scene I/O that differs. RizomUV-specific, so the "
             "app-agnostic pythontk cannot host them."
         ),
         symbols=(
             "_RizomUVBridgeInternal._parse_rizom_version",
             "RizomUVBridge.rizom_version",
             "RizomUVBridge.list_template_modes",
-            "RizomUVBridge._no_save_diagnosis",
-            "RizomUVBridge._CRASH_CODES",
-            "RizomUVBridge._CRASH_HINT",
-            "RizomUVBridge._TOKEN_RE",
-            "RizomUVBridge._refuse_unresolved_tokens",
+            "RizomUVBridge._RUN",
             "RizomUVBridge._announce_handoff",
         ),
         note=(
-            "4 shared methods (2026-10-29, the written-once rule's first pass; "
-            "_no_save_diagnosis took mayatk's line wrapping), and the crash "
-            "codes and hint, the unresolved-token refusal and the hand-off "
-            "summary (2026-11-14, the release review: written twice, unguarded). "
+            "Running it, judging the result and refusing an unfilled slot are "
+            "ptk.ScriptRunner.run_script_in_place's and ptk.ScriptTemplate's, the "
+            "script's text Parameters.build_script's (2026-12-23). "
             "Export, send and the round trip read each host's scene."
-        ),
-    ),
-    TwinSpec(
-        rel="mat_utils/texture_path_editor.py",
-        reason=(
-            "The Texture Path Editor's lightmap half: delegations to each host's "
-            "LightmapRecords (normalize, revert, repoint) and the row bookkeeping "
-            "around them, on the per-host editor class whose texture half walks "
-            "the host's file nodes. pythontk has no Texture Path Editor base to "
-            "hold them without that class shell."
-        ),
-        symbols=(
-            "TexturePathEditor._find_copy_answers",
-            "TexturePathEditor._lightmap_entries",
-            "TexturePathEditor._lightmap_maps",
-            "TexturePathEditor._lightmap_objects",
-            "TexturePathEditor._progress",
-            "TexturePathEditor._repoint_lightmaps",
-            "TexturePathEditor.normalize_lightmaps",
-            "TexturePathEditor.revert_lightmaps",
-        ),
-        note=(
-            "8 of 62 shared methods (measured 2026-11-01, normalize_lightmaps "
-            "out of the written-once baseline); the scans and relinks read "
-            "each host's nodes."
         ),
     ),
     TwinSpec(
@@ -695,6 +479,9 @@ def _read(path: str) -> List[str]:
 
 #: The decorators that make a def another half of one property (``@v.setter``).
 _ACCESSORS = ("getter", "setter", "deleter")
+#: What a syntax tree's blocks are lists of (``match_case``: Python 3.10 on).
+_BLOCK_PARTS = (ast.stmt, ast.excepthandler, getattr(ast, "match_case", ast.excepthandler))
+_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
 def _def_name(fn: ast.AST) -> str:
@@ -718,6 +505,15 @@ def _unique(name: str, seen: Dict[str, int]) -> str:
     return name if seen[name] == 1 else f"{name}#{seen[name]}"
 
 
+def _statements(node: ast.AST):
+    """The statements of *node*'s blocks (its body, branches and handlers), in source
+    order: a definition sits in no expression, so none is walked."""
+    for field in node._fields:
+        block = getattr(node, field, None)
+        if isinstance(block, list) and block and isinstance(block[0], _BLOCK_PARTS):
+            yield from block
+
+
 def _named_defs(
     node: ast.AST,
     prefix: str = "",
@@ -732,7 +528,7 @@ def _named_defs(
     its top-level classes define, through their if/try blocks: no function
     inside a function, no class inside a class."""
     seen = {} if seen is None else seen
-    for child in ast.iter_child_nodes(node):
+    for child in _statements(node):
         if isinstance(child, ast.ClassDef):
             if in_class and not nested:
                 continue
@@ -888,10 +684,21 @@ def compare(spec: TwinSpec) -> Tuple[str, List[str]]:
 
 # ------------------------------------------------------------- written once
 #: CODE_STANDARD section 3, guardrail 3: on the new layout a function body of
-#: this many lines exists once -- across the layout, and between the layout and
-#: the four libraries. Copies that call different hosts (a tool's two halves, the
-#: mirror) are not copies; two over one host, or over none, are.
+#: this many lines, or of :data:`ALIKE_MIN_TOKENS`, exists once -- across the layout,
+#: and between the layout and the four libraries. Copies that call different hosts (a
+#: tool's two halves, the mirror) are not copies; two over one host, or over none, are.
 WRITTEN_ONCE_MIN_LINES = 8
+#: Between the hosts, two bodies that share this much of their tokens are one function.
+#: Read from the tree's own pairs, 2026-12-23: from 0.90 up they differ in a message, a
+#: guard or an accessor's name, and one function would serve both; from 0.76 to 0.90 half
+#: are a tool's two halves, their steps in one order, and below that most are.
+ALIKE = 0.9
+#: The fewest tokens that are judged by likeness (some ten lines): shorter bodies are
+#: alike by chance, and are copies only when nothing differs.
+ALIKE_MIN_TOKENS = 60
+#: How many tokens a frozen pair may grow by: a fix of a line or two made in both halves.
+#: The size it is held to never rises, so the room is given once.
+GROWTH_ROOM = 20
 NEW_LAYOUT = ("tentacle/tentacle/slots/tools", "extapps/extapps")
 #: Composed Slots classes: the public modules at this folder's top level. The
 #: ``_<panel>.py`` mixins and the per-host folders are unmoved code.
@@ -903,8 +710,10 @@ _HOST_NAMES = {
 }
 #: Each toolkit's alias folds to one name, so a body that differs only by which
 #: toolkit it calls compares equal -- and is then judged by the hosts it names.
-_ALIAS_FOLD = ((re.compile(r"\b(?:mtk|btk)\b"), "_tk"), (re.compile(r"\b(?:mayatk|blendertk)\b"), "_tkpkg"))
+_ALIASES = {"mtk": "_tk", "btk": "_tk", "mayatk": "_tkpkg", "blendertk": "_tkpkg"}
 _SKIP_DIRS = {"templates", "plugin_src", "__pycache__"}
+#: What a method is bound to, whatever it is called on: no local of its body.
+_BOUND = {"self", "cls"}
 
 
 def _released_files(workspace: str, top: str) -> List[str]:
@@ -938,30 +747,164 @@ def _released_files(workspace: str, top: str) -> List[str]:
     ]
 
 
-def _layout_files(workspace: str) -> List[str]:
-    files = [f for top in NEW_LAYOUT for f in _released_files(workspace, top)]
-    slots = os.path.join(workspace, *COMPOSED_SLOTS.split("/"))
+def _layout_files(source: "_Source") -> List[str]:
+    files = [f for top in NEW_LAYOUT for f in source.files(top)]
+    slots = os.path.join(source.workspace, *COMPOSED_SLOTS.split("/"))
     files += [
-        path for path in _released_files(workspace, COMPOSED_SLOTS)
+        path for path in source.files(COMPOSED_SLOTS)
         if os.path.dirname(path) == slots
         and not os.path.basename(path).startswith("_")
     ]
     return sorted(files)
 
 
-def _library_files(workspace: str) -> List[str]:
-    return sorted(f for top in LIBRARIES for f in _released_files(workspace, top))
+def _library_files(source: "_Source") -> List[str]:
+    return sorted(f for top in LIBRARIES for f in source.files(top))
 
 
-def _host_of(body: List[ast.stmt]) -> Optional[str]:
-    """The one host a body's code names, or None (none, or both)."""
-    names = set()
-    for stmt in body:
-        for node in ast.walk(stmt):
-            if isinstance(node, ast.Name):
-                names.add(node.id)
-            elif isinstance(node, ast.alias):
-                names.add((node.asname or node.name).split(".")[0])
+class Body(NamedTuple):
+    """A function's body as the written-once rules compare it."""
+
+    line: int
+    name: str
+    tokens: Tuple[str, ...]
+    lines: int
+    host: Optional[str]
+    #: Its arguments' names, in order.
+    takes: Tuple[str, ...]
+    #: Which local each ``$`` of the tokens is, by its place there.
+    locals: Dict[int, str]
+
+    @property
+    def spelt(self) -> Tuple[Any, ...]:
+        """What an exact copy shares: the tokens, and which local each ``$`` is, whatever
+        its name (an argument its place, any other the order it is met in)."""
+        met: Dict[str, int] = {name: at for at, name in enumerate(self.takes)}
+        return self.tokens, tuple(met.setdefault(name, len(met)) for name in self.locals.values())
+
+
+class _Spelling:
+    """A function's body in ``tokens``: its syntax, names and values, with what two copies
+    may differ in left out. A local reads ``$``, each toolkit's alias one name, a host
+    named in a text neither; layout, comments, docstrings, annotations and an import's
+    path are not read. ``lines`` counts what the body reformats to, one a statement or a
+    clause, so neither a wrapped call nor a comment makes it longer. ``used`` holds the
+    names that tell its host, but for one it only asks after (``if cmds is None``)."""
+
+    #: Fields that say nothing two copies must share.
+    _UNREAD = frozenset({"annotation", "ctx", "level", "module", "returns", "type_comment"})
+    #: All a body that only hands on is made of: names, values and calls, kept by a name.
+    _HANDS_ON = (
+        ast.Assign, ast.Attribute, ast.Call, ast.Constant, ast.Expr, ast.Import, ast.ImportFrom, ast.Name,
+        ast.Return, ast.Starred, ast.Subscript, ast.Tuple, ast.alias, ast.expr_context, ast.keyword,
+    )
+
+    def __init__(self, fn: ast.AST):
+        self.tokens: List[str] = []
+        self.lines = 0
+        self.used: Set[str] = set()
+        self._last: Optional[ast.AST] = None
+        self.takes = tuple(arg.arg for arg in ast.walk(fn.args) if isinstance(arg, ast.arg) and arg.arg not in _BOUND)
+        self.locals: Dict[int, str] = {}
+        self._local = set(self.takes)
+        self._named: List[int] = []  # the tokens that may be a local's name
+        self._body = fn.body[self._documented(fn) :]
+        self._block(self._body)
+        self._local -= _BOUND
+        for at in self._named:
+            name = self.tokens[at]
+            if name in self._local:
+                self.locals[at] = name
+            self.tokens[at] = "$" if name in self._local else _ALIASES.get(name, name)
+
+    @property
+    def hands_on(self) -> bool:
+        """Whether the body is three statements at most, the last a call, and decides
+        nothing (no operator, condition, loop or table): each host's way into one shared
+        function reads so, which is what a copy becomes once it is moved."""
+        return (
+            self.lines <= 3
+            and isinstance(getattr(self._last, "value", None), ast.Call)
+            and all(isinstance(node, self._HANDS_ON) for part in self._body for node in ast.walk(part))
+        )
+
+    @staticmethod
+    def _documented(node: ast.AST) -> bool:
+        first = node.body[0].value if isinstance(node.body[0], ast.Expr) else None
+        return isinstance(first, ast.Constant) and isinstance(first.value, str)
+
+    def _block(self, statements: Iterable[ast.AST]) -> None:
+        for statement in statements:
+            self.lines += 1
+            self._last = statement
+            self._read(statement)
+
+    def _name(self, name: str, local: bool = False) -> None:
+        if local:
+            self._local.add(name)
+        self._named.append(len(self.tokens))
+        self.tokens.append(name)
+
+    def _read(self, node: ast.AST) -> None:
+        if isinstance(node, ast.Name):
+            self.used.add(node.id)
+            self._name(node.id, isinstance(node.ctx, ast.Store))
+        elif isinstance(node, ast.Constant):
+            text = repr(node.value)
+            self.tokens.append(fold_hosts(text) if isinstance(node.value, str) else text)
+        elif isinstance(node, ast.arg):
+            self._name(node.arg, True)
+        elif isinstance(node, ast.alias):
+            self.used.add((node.asname or node.name).split(".")[0])
+            self.tokens.append(_ALIASES.get(node.name, node.name))
+        elif isinstance(node, ast.AnnAssign):
+            if node.value is not None:  # else a declaration, which runs nothing
+                self.tokens.append("Assign")
+                self._read(node.target)
+                self._read(node.value)
+        else:
+            self.tokens.append(type(node).__name__)
+            self._fields(node)
+
+    def _fields(self, node: ast.AST) -> None:
+        for field in node._fields:
+            value = getattr(node, field, None)
+            if not value or field in self._UNREAD:
+                continue
+            if field == "name" or (field == "left" and self._asked(node)):
+                # What it defines, or a name it only asks after: in neither is a host used.
+                self._name(getattr(value, "id", value), field == "name")
+            elif isinstance(value, list) and isinstance(value[0], _BLOCK_PARTS):
+                self._clause(node, field, value)
+            else:
+                for part in value if isinstance(value, list) else [value]:
+                    if isinstance(part, ast.AST):
+                        self._read(part)
+                    else:
+                        self.tokens.append(str(part))
+
+    def _clause(self, node: ast.AST, field: str, block: List[ast.AST]) -> None:
+        if field == "body" and isinstance(node, _DEFINITIONS):
+            block = block[self._documented(node) :]
+        elif field in ("orelse", "finalbody"):
+            chained = isinstance(node, ast.If) and len(block) == 1 and isinstance(block[0], ast.If)
+            self.lines += not chained  # its own "else:", where an "elif" is a statement's line
+        self._block(block)
+
+    @staticmethod
+    def _asked(node: ast.AST) -> bool:
+        """Whether *node* asks if a name is there at all (``cmds is None``)."""
+        return (
+            isinstance(node, ast.Compare)
+            and isinstance(node.left, ast.Name)
+            and isinstance(node.ops[0], (ast.Is, ast.IsNot))
+            and isinstance(node.comparators[0], ast.Constant)
+            and node.comparators[0].value is None
+        )
+
+
+def _host_of(names: Set[str]) -> Optional[str]:
+    """The one host a body's *names* tell, or None (none, or both)."""
     hosts = [host for host, known in _HOST_NAMES.items() if names & known]
     return hosts[0] if len(hosts) == 1 else None
 
@@ -974,35 +917,21 @@ def _functions(node: ast.AST):
             yield name, child
 
 
-def function_bodies(path: str) -> List[Tuple[int, str, str, Optional[str]]]:
-    """``(line, qualified name, normalized body, host)`` for each function in
-    *path* whose body, docstring dropped and reformatted, runs to the minimum
-    length."""
-    try:
-        with open(path, encoding="utf-8", errors="ignore") as fh:
-            tree = ast.parse(fh.read())
-    except (OSError, SyntaxError, ValueError):
-        return []
+def function_bodies(tree: Optional[ast.Module]) -> List[Body]:
+    """Each function of *tree* whose body is long enough for a written-once rule, and
+    does more than hand on (:attr:`_Spelling.hands_on`)."""
     found = []
-    for qualname, node in _functions(tree):
-        if node.end_lineno - node.lineno < WRITTEN_ONCE_MIN_LINES:
-            continue  # cheap: a body shorter in source is shorter unparsed too
-        body = node.body
-        if (
-            body
-            and isinstance(body[0], ast.Expr)
-            and isinstance(body[0].value, ast.Constant)
-            and isinstance(body[0].value.value, str)
-        ):
-            body = body[1:]
-        if not body:
+    for name, node in _functions(tree or _NO_MODULE):
+        spelt = _Spelling(node)
+        if spelt.lines < WRITTEN_ONCE_MIN_LINES and len(spelt.tokens) < ALIKE_MIN_TOKENS:
             continue
-        text = ast.unparse(ast.Module(body=body, type_ignores=[]))
-        if text.count("\n") + 1 < WRITTEN_ONCE_MIN_LINES:
+        if spelt.hands_on:
             continue
-        for pattern, neutral in _ALIAS_FOLD:
-            text = pattern.sub(neutral, text)
-        found.append((node.lineno, qualname, text, _host_of(body)))
+        found.append(
+            Body(
+                node.lineno, name, tuple(spelt.tokens), spelt.lines, _host_of(spelt.used), spelt.takes, spelt.locals
+            )
+        )
     return found
 
 
@@ -1077,43 +1006,46 @@ def _guarded_place(rel: str, vendored: Set[str]) -> bool:
 
 
 def written_once_violations(
-    workspace: Optional[str] = None, packages: Optional[Sequence[str]] = None
+    workspace: Optional[str] = None,
+    packages: Optional[Sequence[str]] = None,
+    source: Optional["_Source"] = None,
 ) -> List[str]:
     """Each body of the new layout that exists twice over one host (or over
     none), with every place it is written; empty while the layout is empty.
     Naming *packages* keeps the copies one of them writes a place of, so
     another package's uncommitted work never stops their release."""
     workspace = workspace or REPO
+    source = source or _Source(workspace)
     run = None if not packages else set(packages)
-    groups: Dict[str, List[Tuple[str, Optional[str]]]] = {}
+    groups: Dict[Tuple[Any, ...], List[Tuple[str, Body]]] = {}
 
     def record(path: str, keep_new: bool) -> None:
         rel = os.path.relpath(path, workspace).replace(os.sep, "/")
-        for line, name, text, host in function_bodies(path):
-            if keep_new or text in groups:
-                groups.setdefault(text, []).append((f"{rel}:{line} {name}", host))
+        for body in source.bodies(path):
+            spelt = body.spelt
+            if keep_new or spelt in groups:
+                groups.setdefault(spelt, []).append((f"{rel}:{body.line} {body.name}", body))
 
-    for path in _layout_files(workspace):
+    for path in _layout_files(source):
         record(path, keep_new=True)
     if not groups:
         return []  # nothing on the new layout: no library needs reading
-    for path in _library_files(workspace):
+    for path in _library_files(source):
         record(path, keep_new=False)
 
     vendored = _vendored_layout_files(workspace)
     found = []
-    for text, places in groups.items():
+    for places in groups.values():
         by_host: Dict[Optional[str], List[str]] = {}
-        for where, host in places:
-            by_host.setdefault(host, []).append(where)
-        for host, wheres in by_host.items():
+        for where, body in places:
+            by_host.setdefault(body.host, []).append(where)
+        for wheres in by_host.values():
             if all(_guarded_place(w.split(":", 1)[0], vendored) for w in wheres):
                 continue  # one vendored copy, held byte-equal by its guard (section 6)
             if len(wheres) > 1 and (
                 run is None or {w.split("/", 1)[0] for w in wheres} & run
             ):
-                lines = text.count("\n") + 1
-                found.append(f"{' = '.join(sorted(wheres))}  ({lines} lines)")
+                found.append(f"{' = '.join(sorted(wheres))}  ({places[0][1].lines} lines)")
     return sorted(found)
 
 
@@ -1167,42 +1099,106 @@ def _guarded_twin(a: Tuple[str, str], b: Tuple[str, str]) -> bool:
     return False
 
 
-def host_copies(workspace: Optional[str] = None) -> Dict[str, str]:
-    """``{pair: detail}`` for each body mayatk and blendertk both write over no
-    host (or over the same one), but for a guarded twin itself
-    (:func:`_guarded_twin`). A pair reads ``mayatk/<rel>::<name> =
+class HostCopy(NamedTuple):
+    """One function both host packages write: the tokens its two bodies ``share``, and
+    where it is and how much alike, for a person."""
+
+    shared: int
+    detail: str
+
+
+def _runs(tokens: Tuple[str, ...], length: int = 8) -> Set[Tuple[str, ...]]:
+    return {tokens[at : at + length] for at in range(max(1, len(tokens) - length + 1))}
+
+
+def _exchanged(ours: Body, theirs: Body, blocks: Iterable[Any]) -> int:
+    """How many locals of the matched *blocks* stand where another does in the other body:
+    ``there.x = here.x`` against ``here.x = there.x``. An argument is the one of its place,
+    or of its name where that fits better; any other local, the one it meets most."""
+    met = Counter(
+        (ours.locals[block.a + at], theirs.locals[block.b + at])
+        for block in blocks
+        for at in range(block.size)
+        if ours.tokens[block.a + at] == "$"
+    )
+    counts = []
+    for taken in (dict(zip(ours.takes, theirs.takes)), {name: name for name in ours.takes if name in theirs.takes}):
+        for (mine, other), _times in met.most_common():
+            taken.setdefault(mine, other)
+        counts.append(sum(times for (mine, other), times in met.items() if taken[mine] != other))
+    return min(counts)
+
+
+def _alike(ours: Sequence[Body], theirs: Sequence[Body]) -> Iterator[Tuple[int, int, int]]:
+    """``(i, j, shared tokens)`` for each two bodies that are one function written twice:
+    over one host or over none, and either the same or, from :data:`ALIKE_MIN_TOKENS` up,
+    alike by :data:`ALIKE`. Only bodies with runs of tokens in common are compared."""
+    runs = [_runs(body.tokens) for body in theirs]
+    holders: Dict[Tuple[str, ...], List[int]] = defaultdict(list)
+    for j, held in enumerate(runs):
+        for run in held:
+            holders[run].append(j)
+    for i, body in enumerate(ours):
+        mine = _runs(body.tokens)
+        for j, common in Counter(j for run in mine for j in holders.get(run, ())).items():
+            other = theirs[j]
+            if body.host != other.host:
+                continue
+            if body.spelt == other.spelt:
+                yield i, j, len(body.tokens)
+                continue
+            least = min(len(body.tokens), len(other.tokens))
+            needed = ALIKE * (len(body.tokens) + len(other.tokens)) / 2
+            if least < max(ALIKE_MIN_TOKENS, needed) or 4 * common < max(len(mine), len(runs[j])):
+                continue
+            blocks = difflib.SequenceMatcher(None, body.tokens, other.tokens, autojunk=False).get_matching_blocks()
+            shared = sum(block.size for block in blocks) - _exchanged(body, other, blocks)
+            if shared >= needed:
+                yield i, j, shared
+
+
+def host_copies(
+    workspace: Optional[str] = None, source: Optional["_Source"] = None
+) -> Dict[str, HostCopy]:
+    """``{pair: copy}`` for each function mayatk and blendertk both write over no
+    host (or over the same one), the same or alike (:func:`_alike`), but for a guarded
+    twin itself (:func:`_guarded_twin`). A pair reads ``mayatk/<rel>::<name> =
     blendertk/<rel>::<name>``: qualified names unique in each file
     (:func:`_named_defs`), never line numbers, so it survives an edit above
     it; three places make two pairs. Empty unless both packages are checked
     out."""
     workspace = workspace or REPO
-    groups: Dict[Tuple[str, Optional[str]], Dict[str, list]] = {}
+    source = source or _Source(workspace)
+    sides: List[Tuple[List[str], List[Body]]] = []
     for package in HOST_PACKAGES:
         base = os.path.join(workspace, package, package)
         if not os.path.isdir(base):
             return {}
-        for path in _released_files(workspace, f"{package}/{package}"):
-            rel = os.path.relpath(path, base).replace(os.sep, "/")
-            for line, name, text, host in function_bodies(path):
-                place = (rel, name, line)
-                groups.setdefault((text, host), {}).setdefault(package, []).append(place)
-    found: Dict[str, str] = {}
-    a_pkg, b_pkg = HOST_PACKAGES
-    for (text, _), places in groups.items():
-        lines = text.count("\n") + 1
-        for a_rel, a_name, a_line in places.get(a_pkg, ()):
-            for b_rel, b_name, b_line in places.get(b_pkg, ()):
-                if _guarded_twin((a_rel, a_name), (b_rel, b_name)):
-                    continue
-                key = f"{a_pkg}/{a_rel}::{a_name} = {b_pkg}/{b_rel}::{b_name}"
-                found[key] = f"{lines} lines, at lines {a_line} / {b_line}"
+        rels, bodies = [], []
+        for path in source.files(f"{package}/{package}"):
+            held = source.bodies(path)
+            bodies += held
+            rels += [os.path.relpath(path, base).replace(os.sep, "/")] * len(held)
+        sides.append((rels, bodies))
+    found: Dict[str, HostCopy] = {}
+    (a_pkg, b_pkg), ((a_rels, a_bodies), (b_rels, b_bodies)) = HOST_PACKAGES, sides
+    for i, j, shared in _alike(a_bodies, b_bodies):
+        a, b = a_bodies[i], b_bodies[j]
+        if _guarded_twin((a_rels[i], a.name), (b_rels[j], b.name)):
+            continue
+        likeness = 200 * shared // (len(a.tokens) + len(b.tokens))
+        found[f"{a_pkg}/{a_rels[i]}::{a.name} = {b_pkg}/{b_rels[j]}::{b.name}"] = HostCopy(
+            shared,
+            f"{likeness}% alike, {shared} tokens in both, {min(a.lines, b.lines)} lines; "
+            f"at lines {a.line} / {b.line}",
+        )
     return found
 
 
 def compared_elsewhere(workspace: Optional[str] = None) -> Dict[str, Set[str]]:
     """``{guard: the package paths it compares}`` for the guards
     :data:`GUARDED_ELSEWHERE` leaves files to, read from the guards themselves:
-    ``sync_shared_bat.PAIRS``' mirrors, and each ``_DccPairSyncMixin`` case of
+    ``sync_shared_bat.FILES``' mirrors, and each ``_DccPairSyncMixin`` case of
     extapps' vendor-sync test -- its ``subpath`` with each of its
     ``top_files``, and each of its ``subdirs`` as a folder (a trailing ``/``).
     A file a guard only lists (a host half it never compares) is in none; a
@@ -1217,7 +1213,7 @@ def compared_elsewhere(workspace: Optional[str] = None) -> Dict[str, Set[str]]:
         module = importlib.util.module_from_spec(loader)
         loader.loader.exec_module(module)
         held = out.setdefault("m3trik/scripts/sync_shared_bat.py", set())
-        for _source, mirrors in module.PAIRS:
+        for _source, mirrors in module.FILES:
             for mirror in mirrors:
                 for package in HOST_PACKAGES:
                     root = module.REPO_ROOT / package / package
@@ -1265,65 +1261,94 @@ def _host_copy_baseline_path(workspace: str) -> str:
     return os.path.join(workspace, *HOST_COPY_BASELINE.split("/"))
 
 
-def load_host_copy_baseline(workspace: Optional[str] = None) -> List[str]:
-    """The frozen pairs of *workspace*'s own baseline; none when it has none."""
+def load_host_copy_baseline(workspace: Optional[str] = None) -> Dict[str, int]:
+    """The frozen pairs of *workspace*'s own baseline, each with the tokens its two
+    bodies may share; none when it has none."""
     path = _host_copy_baseline_path(workspace or REPO)
     if not os.path.isfile(path):
-        return []
+        return {}
     with open(path, encoding="utf-8") as fh:
-        return list(json.load(fh).get("copies", []))
+        return dict(json.load(fh).get("copies", {}))
 
 
-def write_host_copy_baseline(copies: Sequence[str], workspace: Optional[str] = None) -> str:
-    """Write *copies* as *workspace*'s baseline; returns its path."""
+def write_host_copy_baseline(copies: Dict[str, int], workspace: Optional[str] = None) -> str:
+    """Write *copies* (each pair with its shared tokens) as *workspace*'s baseline;
+    returns its path."""
     path = _host_copy_baseline_path(workspace or REPO)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     data = {
         "_doc": (
-            "Bodies mayatk and blendertk both write over no host, frozen when "
-            "check_dcc_twins.py --written-once started holding them to the rule "
-            "(CODE_STANDARD section 14: host-free logic is written once, in "
-            "pythontk). Shrink it: move a copy to pythontk, or ledger it as a "
-            "twin with its reason. --written-once --update drops the paid pairs; "
-            "nothing adds one."
+            "Functions mayatk and blendertk both write over no host, each pair with the "
+            "tokens its two bodies share, frozen when check_dcc_twins.py --written-once "
+            "started holding them to the rule (CODE_STANDARD section 14: host-free logic "
+            "is written once, in pythontk). Shrink it: move the shared half to pythontk "
+            "(uitk when it is Qt), or ledger it as a twin with its reason. --written-once "
+            "--update drops the paid pairs and lowers the shorter ones; nothing adds or "
+            "raises one."
         ),
-        "copies": sorted(set(copies)),
+        "copies": dict(sorted(copies.items())),
     }
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(data, indent=1) + "\n")
     return path
 
 
+class _HostCopies(NamedTuple):
+    """The copies the tree holds beside the ones its baseline froze."""
+
+    found: Dict[str, HostCopy]
+    frozen: Dict[str, int]
+
+    def grown(self) -> List[str]:
+        """The frozen pairs whose bodies share more than they did."""
+        return sorted(
+            pair
+            for pair, copy in self.found.items()
+            if pair in self.frozen and copy.shared > self.frozen[pair] + GROWTH_ROOM
+        )
+
+    def new(self) -> List[str]:
+        return sorted(set(self.found) - set(self.frozen))
+
+    def paid(self) -> List[str]:
+        return sorted(set(self.frozen) - set(self.found))
+
+    def lowered(self) -> Dict[str, int]:
+        """The baseline without what is paid, each other pair at the size it is down to."""
+        return {
+            pair: min(size, self.found[pair].shared)
+            for pair, size in self.frozen.items()
+            if pair in self.found
+        }
+
+
 def _host_copy_state(
-    workspace: Optional[str], packages: Optional[Sequence[str]]
-) -> Optional[Tuple[Dict[str, str], List[str]]]:
-    """``(copies, frozen pairs)``, or ``None`` when the rule does not apply: the
+    workspace: Optional[str],
+    packages: Optional[Sequence[str]],
+    source: Optional["_Source"] = None,
+) -> Optional[_HostCopies]:
+    """The copies and the frozen pairs, or ``None`` when the rule does not apply: the
     run names neither host package, or one is not checked out."""
     workspace = workspace or REPO
     if packages and not set(HOST_PACKAGES) & set(packages):
         return None
     if not all(os.path.isdir(os.path.join(workspace, p, p)) for p in HOST_PACKAGES):
         return None
-    return host_copies(workspace), load_host_copy_baseline(workspace)
+    return _HostCopies(host_copies(workspace, source), load_host_copy_baseline(workspace))
 
 
 def host_copy_findings(
     workspace: Optional[str] = None, packages: Optional[Sequence[str]] = None
 ) -> Tuple[List[str], List[str], List[str]]:
-    """``(new, frozen, paid)`` pairs: a copy the baseline does not list, one it
-    lists, and a listed one that no longer occurs. A run naming *packages* judges
-    them only when one is mayatk or blendertk; nothing is judged unless both are
-    checked out."""
+    """``(outside, frozen, paid)`` pairs: a copy the baseline does not hold (one it does
+    not list, or one that grew past the size it lists), one it holds, and a listed one
+    that no longer occurs. A run naming *packages* judges them only when one is mayatk or
+    blendertk; nothing is judged unless both are checked out."""
     state = _host_copy_state(workspace, packages)
     if state is None:
         return [], [], []
-    found, baseline = state
-    frozen = set(baseline)
-    return (
-        sorted(k for k in found if k not in frozen),
-        sorted(k for k in found if k in frozen),
-        sorted(frozen - set(found)),
-    )
+    outside = sorted(state.new() + state.grown())
+    return outside, sorted(set(state.found) - set(outside)), state.paid()
 
 
 # ------------------------------------------------------------- host bindings
@@ -1344,11 +1369,107 @@ HOST_BINDINGS: Tuple[Tuple[str, str, Tuple[Tuple[str, str, str], ...]], ...] = (
         ),
     ),
     (
+        "core_utils/handoff/scene_census.py",
+        "SceneCensus",
+        (
+            ("mayatk", "env_utils/scene_census.py", "SceneCensus"),
+            ("blendertk", "env_utils/scene_census.py", "SceneCensus"),
+        ),
+    ),
+    (
         "core_utils/engines/scene_export/hierarchy_baseline.py",
         "HierarchyBaselineStore",
         (
             ("mayatk", "env_utils/hierarchy_sync/hierarchy_baseline.py", "HierarchyBaseline"),
             ("blendertk", "env_utils/hierarchy_sync/hierarchy_baseline.py", "HierarchyBaseline"),
+        ),
+    ),
+    (
+        "uitk:managers/macro_manager.py",
+        "MacroManagerBase",
+        (
+            ("mayatk", "edit_utils/macros/_macros.py", "MacroManager"),
+            ("blendertk", "edit_utils/macros/_macros.py", "MacroManager"),
+        ),
+    ),
+    (
+        "core_utils/hierarchy_utils/hierarchy_sync_session.py",
+        "HierarchySyncSessionBase",
+        (
+            ("mayatk", "env_utils/hierarchy_sync/hierarchy_sync_session.py", "HierarchySyncSession"),
+            ("blendertk", "env_utils/hierarchy_sync/hierarchy_sync_session.py", "HierarchySyncSession"),
+        ),
+    ),
+    (
+        "core_utils/engines/textures/map_bake.py",
+        "MapBakeTool",
+        (
+            ("mayatk", "mat_utils/marmoset_bridge/marmoset_bake.py", "MarmosetBake"),
+            ("blendertk", "mat_utils/marmoset_bridge/marmoset_bake.py", "MarmosetBake"),
+        ),
+    ),
+    (
+        "core_utils/engines/instancing/auto_instancer.py",
+        "AutoInstancerBase",
+        (
+            ("mayatk", "core_utils/auto_instancer/_auto_instancer.py", "AutoInstancer"),
+            ("blendertk", "core_utils/auto_instancer/_auto_instancer.py", "AutoInstancer"),
+        ),
+    ),
+    (
+        "core_utils/engines/instancing/geometry_matcher.py",
+        "GeometryMatcherBase",
+        (
+            ("mayatk", "core_utils/auto_instancer/geometry_matcher.py", "GeometryMatcher"),
+            ("blendertk", "core_utils/auto_instancer/geometry_matcher.py", "GeometryMatcher"),
+        ),
+    ),
+    (
+        "math_utils/blendshape_animator.py",
+        "BlendshapeAnimatorBase",
+        (
+            ("mayatk", "anim_utils/blendshape_animator/_blendshape_animator.py", "BlendshapeAnimator"),
+            ("blendertk", "anim_utils/blendshape_animator/_blendshape_animator.py", "BlendshapeAnimator"),
+        ),
+    ),
+    (
+        "core_utils/engines/lighting/shadow_rig.py",
+        "ShadowRigBase",
+        (
+            ("mayatk", "rig_utils/shadow_rig/_shadow_rig.py", "ShadowRig"),
+            ("blendertk", "rig_utils/shadow_rig/_shadow_rig.py", "ShadowRig"),
+        ),
+    ),
+    (
+        "core_utils/engines/lighting/lightmap_baker.py",
+        "LightmapBakerBase",
+        (
+            ("mayatk", "light_utils/lightmap_baker/lightmap_baker.py", "LightmapBaker"),
+            ("blendertk", "light_utils/lightmap_baker/lightmap_baker.py", "LightmapBaker"),
+        ),
+    ),
+    (
+        "core_utils/engines/lighting/lightmap_records.py",
+        "LightmapRecordsBase",
+        (
+            ("mayatk", "light_utils/lightmap_baker/lightmap_records.py", "LightmapRecords"),
+            ("blendertk", "light_utils/lightmap_baker/lightmap_records.py", "LightmapRecords"),
+        ),
+    ),
+    (
+        "geo_utils/uv/texture_combine.py",
+        "TextureCombineBase",
+        (
+            ("mayatk", "uv_utils/texture_combine/texture_combine.py", "TextureCombine"),
+            ("blendertk", "uv_utils/texture_combine/texture_combine.py", "TextureCombine"),
+        ),
+    ),
+    (
+        "geo_utils/uv/mesh_pairing.py",
+        "MeshPairing",
+        (
+            ("mayatk", "uv_utils/texture_transfer.py", "TextureTransfer"),
+            ("blendertk", "uv_utils/texture_transfer.py", "TextureTransfer"),
         ),
     ),
     (
@@ -1555,7 +1676,7 @@ BINDING_EXEMPT: Dict[str, str] = {
         "is its declared contract; DataNodes is each host's"
     ),
     "ShotManifest": (
-        "unconverted: the manifest engine's per-host hooks (_apply_one, "
+        "unconverted: the manifest engine's per-host hooks (_behaviors, "
         "_key_samples, ...) on mayatk's ShotManifest / blendertk's BlenderShotManifest"
     ),
     "ShotSequencer": "unconverted: _ShotSequencerHooks, each host's ShotSequencer",
@@ -1590,11 +1711,16 @@ class _Source:
     module's own classes -- and each class's MRO over the classes it can
     resolve. Only the shared packages and the one a class lives in are followed;
     every other base (the standard library, Qt) is outside the rule. Parses
-    each module once."""
+    each module once, so a run hands every rule the same one."""
 
     def __init__(self, workspace: str):
         self.workspace = workspace
         self._trees: Dict[Tuple[str, str], Optional[ast.Module]] = {}
+        self._read: Dict[str, Optional[ast.Module]] = {}
+        self._bodies: Dict[str, List[Body]] = {}
+        #: The files read for their bodies that do not parse: what they hold is not known.
+        self.broken: Set[str] = set()
+        self._files: Dict[str, List[str]] = {}
         self._names: Dict[str, Dict[str, str]] = {}
         self._mro: Dict[_Key, List[_Key]] = {}
         self._classes: Dict[_Key, ast.ClassDef] = {}
@@ -1614,7 +1740,25 @@ class _Source:
         if (package, dotted) not in self._trees:
             path = self.path(package, dotted)
             self._trees[package, dotted] = _parse(path) if path else None
+            if path:
+                self._read[path] = self._trees[package, dotted]
         return self._trees[package, dotted]
+
+    def files(self, top: str) -> List[str]:
+        """:func:`_released_files` under *top*, listed once."""
+        if top not in self._files:
+            self._files[top] = _released_files(self.workspace, top)
+        return self._files[top]
+
+    def bodies(self, path: str) -> List[Body]:
+        """The file *path*'s :func:`function_bodies`, spelled once. A tree read for them
+        alone is not kept: only the bindings need whole trees."""
+        if path not in self._bodies:
+            tree = self._read[path] if path in self._read else _parse(path)
+            if tree is None and os.path.isfile(path):
+                self.broken.add(path)
+            self._bodies[path] = function_bodies(tree)
+        return self._bodies[path]
 
     def names(self, package: str) -> Dict[str, str]:
         """``{root name: module}`` from *package*'s root ``DEFAULT_INCLUDE`` (a
@@ -1781,7 +1925,7 @@ def _label(key: _Key, workspace_rel: Dict[_Key, str]) -> str:
 
 
 def derived_bindings(
-    workspace: Optional[str] = None,
+    workspace: Optional[str] = None, source: Optional[_Source] = None
 ) -> Tuple[Dict[str, dict], List[str], List[str]]:
     """``({label: binding}, failures, exempt)``: every class of
     :data:`BINDING_LIBRARIES` whose MRO reaches a shared class (of
@@ -1800,7 +1944,7 @@ def derived_bindings(
     the rule. *exempt* lists ``label <- base (reason)`` for each class's own
     exempt bases, for the report."""
     workspace = workspace or REPO
-    src = _Source(workspace)
+    src = source or _Source(workspace)
     bindings: Dict[str, dict] = {}
     failures: List[str] = []
     exempt: List[str] = []
@@ -1811,7 +1955,7 @@ def derived_bindings(
     classes: List[_Key] = []
     for package in BINDING_LIBRARIES:
         inner = src.root(package)
-        for path in sorted(_released_files(workspace, f"{package}/{package}")):
+        for path in sorted(src.files(f"{package}/{package}")):
             module_rel = os.path.relpath(path, inner).replace(os.sep, "/")
             dotted = module_rel[:-3].replace("/", ".")
             if dotted.endswith("__init__"):
@@ -1898,7 +2042,9 @@ def derived_bindings(
 
 
 def host_binding_overrides(
-    workspace: Optional[str] = None, shadowed: Optional[List[str]] = None
+    workspace: Optional[str] = None,
+    shadowed: Optional[List[str]] = None,
+    source: Optional[_Source] = None,
 ) -> Tuple[List[str], int, List[str]]:
     """``(failures, bindings checked, bindings absent)``: each method of its
     shared classes (pythontk's, uitk's) a binding replaces in its MRO, by
@@ -1913,7 +2059,7 @@ def host_binding_overrides(
     a shared class gone from a checked-out shared package, is a failure -- the
     binding can no longer be held to the rule."""
     workspace = workspace or REPO
-    bindings, failures, _ = derived_bindings(workspace)
+    bindings, failures, _ = derived_bindings(workspace, source)
     absent: List[str] = []
     seen = set(bindings)
     for module, shared, rows in HOST_BINDINGS:
@@ -1955,37 +2101,135 @@ def host_binding_overrides(
 
 
 _HOST_COPY_HINT = (
-    "\nmayatk and blendertk both write a body that names no host. Move it to "
-    "pythontk and call it\nfrom both (host-free logic is written once there, "
-    "CODE_STANDARD.md §14), or ledger it\nas a twin with the reason it cannot "
-    "move (§6)."
+    "\nmayatk and blendertk both write a function that calls no host, or more of one "
+    "they did.\nMove the shared half to pythontk (uitk when it is Qt) and call it from "
+    "both, what differs\nhanded in as an argument or a host adapter (CODE_STANDARD.md "
+    "§14), or ledger it as a twin\nwith the reason it cannot move (§6)."
 )
 
 
-def _print_host_copies(state: Optional[Tuple[Dict[str, str], List[str]]]) -> List[str]:
-    """Print the host copies outside the baseline and the paid pairs; returns the new ones."""
+#: What a docstring says of a method that is a subclass's to write.
+_HOOK_SAID = re.compile(r"\bhooks?\b|\boverrid|\bby default\b|\bsubclass", re.I)
+
+_SILENT_HINT = (
+    "\nA private method takes another's place and neither says so: what calls it by "
+    "name reaches\nthe wrong body. Rename one, go on to it by super(), or call the "
+    "replaced one a hook in its\ndocstring (CODE_STANDARD.md §4)."
+)
+
+
+def _is_hook(owner: str, fn: ast.FunctionDef) -> bool:
+    """Whether the method *fn* of the class *owner* is there to be replaced: its docstring
+    says so (:data:`_HOOK_SAID`), its class is one of ``...Hooks``, or it does nothing: it
+    passes, raises, or returns a plain value or its argument."""
+    if owner.endswith("Hooks") or _HOOK_SAID.search(ast.get_docstring(fn) or ""):
+        return True
+    body = [n for n in fn.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
+    if len(body) > 1:
+        return False
+    if not body or isinstance(body[0], (ast.Pass, ast.Raise)):
+        return True
+    worked = (ast.Attribute, ast.Lambda, ast.comprehension, ast.BinOp, ast.Subscript)
+    return isinstance(body[0], ast.Return) and not any(
+        isinstance(n, worked) for n in ast.walk(body[0])
+    )
+
+
+def _goes_on(fn: ast.FunctionDef) -> bool:
+    """Whether *fn* calls the method it replaces, by ``super()``."""
+    return any(
+        isinstance(n, ast.Attribute)
+        and n.attr == fn.name
+        and isinstance(n.value, ast.Call)
+        and getattr(n.value.func, "id", None) == "super"
+        for n in ast.walk(fn)
+    )
+
+
+def silent_overrides(
+    workspace: Optional[str] = None, source: Optional[_Source] = None
+) -> List[str]:
+    """Each private method (``_name``) that takes another's place in silence: a class's own
+    over that of a base, or one base's over that of a base it does not know. The replaced one
+    is no hook (:func:`_is_hook`) and the other does not go on to it (:func:`_goes_on`)."""
+    workspace = workspace or REPO
+    source, methods, found = source or _Source(workspace), {}, []
+
+    def own(key: _Key) -> Dict[str, ast.FunctionDef]:
+        if key not in methods:
+            methods[key] = {
+                n.name: n
+                for n in source.node(key).body
+                if isinstance(n, ast.FunctionDef)
+                and n.name.startswith("_")
+                and not n.name.startswith("__")
+            }
+        return methods[key]
+
+    def silent(first: _Key, other: _Key, name: str) -> bool:
+        return not _goes_on(own(first)[name]) and not _is_hook(other[2], own(other)[name])
+
+    paths = {*_library_files(source), *source.files("tentacle/tentacle")}
+    for path in sorted(paths):
+        rel = os.path.relpath(path, workspace).replace(os.sep, "/")
+        package, _, inner = rel.split("/", 2)
+        dotted = re.sub(r"(^|\.)__init__$", "", inner[: -len(".py")].replace("/", "."))
+        for name in source.scope(package, dotted)[2]:
+            key = source.find(package, dotted, name)
+            above = source.mro(key)[1:]
+            for method in own(key):
+                base = next((held for held in above if method in own(held)), None)
+                if base is not None and silent(key, base, method):
+                    found.append(f"{rel}::{name}.{method}  (over {base[0]} {base[2]}'s)")
+            if len(source.bases(key)) < 2:
+                continue
+            for at, first in enumerate(above):
+                for method in own(first):
+                    if method in own(key) or any(method in own(held) for held in above[:at]):
+                        continue
+                    other = next((held for held in above[at + 1 :] if method in own(held)), None)
+                    # Two bases one of them (or a class below both) brings together are
+                    # that class's own finding.
+                    if other is None or any(
+                        first in source.mro(held) and other in source.mro(held) for held in above
+                    ):
+                        continue
+                    if silent(first, other, method):
+                        found.append(f"{rel}::{name}  ({method}: {first[2]}'s over {other[2]}'s)")
+    return found
+
+
+def _print_broken(source: "_Source", packages: Optional[Sequence[str]] = None) -> bool:
+    """Print each file that does not parse, of *packages* where named; whether there is one.
+    Its pairs would read as paid, and an update would drop them for good."""
+    rels = sorted(os.path.relpath(path, source.workspace).replace(os.sep, "/") for path in source.broken)
+    rels = [rel for rel in rels if not packages or rel.split("/")[0] in packages]
+    for rel in rels:
+        print(f"  BROKEN  {rel} does not parse, so its copies are not known: mend it, then run this again")
+    return bool(rels)
+
+
+def _print_host_copies(state: Optional[_HostCopies]) -> List[str]:
+    """Print the host copies outside the baseline and the paid pairs; returns the first."""
     if state is None:
         return []
-    found, baseline = state
-    frozen = set(baseline)
-    new = sorted(k for k in found if k not in frozen)
-    for key in new:
-        print(f"  HOST    {key}  ({found[key]})")
-    for key in sorted(frozen - set(found)):
-        print(f"  PAID    {key}  no longer written twice (--written-once --update drops it)")
-    return new
+    new, grown = state.new(), state.grown()
+    for pair in new:
+        print(f"  HOST    {pair}  ({state.found[pair].detail})")
+    for pair in grown:
+        print(f"  GREW    {pair}  (from {state.frozen[pair]} tokens: {state.found[pair].detail})")
+    for pair in state.paid():
+        print(f"  PAID    {pair}  no longer written twice (--written-once --update drops it)")
+    return new + grown
 
 
-def _host_copy_summary(state: Optional[Tuple[Dict[str, str], List[str]]]) -> str:
+def _host_copy_summary(state: Optional[_HostCopies]) -> str:
     if state is None:
         return "host copies not compared (a host package is not in the run)"
-    found, baseline = state
-    frozen = set(baseline)
-    new = sum(1 for k in found if k not in frozen)
-    paid = len(frozen - set(found))
+    new, grown, paid = len(state.new()), len(state.grown()), len(state.paid())
     return (
-        f"{new} host copy(ies) outside the baseline "
-        f"({len(found) - new} frozen, {paid} paid)"
+        f"{new + grown} host copy(ies) outside the baseline "
+        f"({len(state.frozen) - paid - grown} frozen, {paid} paid)"
     )
 
 
@@ -2005,7 +2249,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--update",
         action="store_true",
-        help="with --written-once: drop the baseline's paid host copies (adds none)",
+        help="with --written-once: drop the baseline's paid host copies and lower the "
+        "shorter ones (adds and raises none)",
     )
     parser.add_argument("--workspace", default=None, help="the monorepo root")
     parser.add_argument(
@@ -2024,25 +2269,27 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.packages and not involved & set(args.packages):
             print("Written once: none of these packages is on the layout or a library.")
             return 0
-        copies = written_once_violations(args.workspace, args.packages)
+        source = _Source(args.workspace or REPO)
+        copies = written_once_violations(args.workspace, args.packages, source)
         for line in copies:
             print(f"  COPY    {line}")
-        state = _host_copy_state(args.workspace, args.packages)
-        new = _print_host_copies(state)
+        state = _host_copy_state(args.workspace, args.packages, source)
+        if _print_broken(source, args.packages):
+            return 1 if args.check or args.update else 0
+        outside = _print_host_copies(state)
         if args.update:
             if state is not None:
-                found, baseline = state
-                kept = sorted(set(baseline) & set(found))
+                kept = state.lowered()
                 path = write_host_copy_baseline(kept, args.workspace)
                 print(f"[WROTE] {path}: {len(kept)} frozen host copy(ies)")
-            return 1 if new else 0
+            return 1 if outside else 0
         print(
             f"{len(copies)} body(ies) written twice on the new layout; "
             f"{_host_copy_summary(state)}."
         )
-        if new and args.check:
+        if outside and args.check:
             print(_HOST_COPY_HINT)
-        return 1 if (copies or new) and args.check else 0
+        return 1 if (copies or outside) and args.check else 0
 
     if args.list:
         for spec in LEDGER:
@@ -2075,20 +2322,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     for label in absent:
         print(f"  skipped {label}  (sibling not checked out)")
 
-    copies = written_once_violations()
-    for line in copies:
-        print(f"  COPY    {line}")
-    host_state = _host_copy_state(None, None)
-    host_new = _print_host_copies(host_state)
-
+    # The bindings first: the trees they read are the ones the copies are found in.
+    source = _Source(REPO)
     shadowed: List[str] = []
-    overrides, bound, unbound = host_binding_overrides(shadowed=shadowed)
+    overrides, bound, unbound = host_binding_overrides(shadowed=shadowed, source=source)
     for line in overrides:
         print(f"  OVERRIDE {line}")
     for line in shadowed:  # dead code the MRO never reaches: reported, not failed
         print(f"  SHADOWED {line}")
     for label in unbound:
         print(f"  skipped {label}  (sibling not checked out)")
+    silent = silent_overrides(source=source)
+    for line in silent:
+        print(f"  SILENT  {line}")
+
+    copies = written_once_violations(source=source)
+    for line in copies:
+        print(f"  COPY    {line}")
+    host_state = _host_copy_state(None, None, source)
+    if _print_broken(source):
+        return 1 if args.check else 0
+    host_outside = _print_host_copies(host_state)
 
     if not checked:
         # Same rule the sibling workflows apply to test counts: a run that
@@ -2101,8 +2355,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         f"\n{checked} twin(s) compared, {len(bad)} with drift; "
         f"{len(copies)} body(ies) written twice on the new layout; "
         f"{_host_copy_summary(host_state)}; "
-        f"{bound} host binding(s), {len(overrides)} override(s)."
+        f"{bound} host binding(s), {len(overrides)} override(s); "
+        f"{len(silent)} private method(s) replaced in silence."
     )
+    if silent and args.check:
+        print(_SILENT_HINT)
     if overrides and args.check:
         print(
             "\nA host binding overrides its shared class. Move the host's half "
@@ -2115,7 +2372,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "model, core/ or the\nlibrary that owns it -- and call it from the "
             "other place (CODE_STANDARD.md §3)."
         )
-    if host_new and args.check:
+    if host_outside and args.check:
         print(_HOST_COPY_HINT)
     if bad and args.check:
         print(
@@ -2124,7 +2381,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "differ.\nCODE_STANDARD.md §6: a vendored copy is sanctioned only "
             "while it is guarded."
         )
-    if (bad or copies or host_new or overrides) and args.check:
+    if (bad or copies or host_outside or overrides or silent) and args.check:
         return 1
     if bad:
         print("(report mode: exit 0. Wire --check once the ledger is clear.)")
@@ -2132,4 +2389,5 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    gc.disable()  # syntax trees hold no cycles, and each collection walks them all
     sys.exit(main())

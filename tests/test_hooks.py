@@ -66,7 +66,7 @@ class _HookCase(unittest.TestCase):
 class TestHooksJson(unittest.TestCase):
     def test_every_event_runs_the_script_with_no_shell(self):
         config = json.loads((HOOKS / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-        self.assertEqual(set(config), {"SessionStart", "PreToolUse", "PostToolUse", "Stop"})
+        self.assertEqual(set(config), {"SessionStart", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop"})
         for event, groups in config.items():
             for hook in (h for g in groups for h in g["hooks"]):
                 with self.subTest(event=event):
@@ -1334,7 +1334,8 @@ class TestLint(unittest.TestCase):
 
 class TestGuard(_HookCase):
     """PreToolUse: a command that would reach an application session a person may have
-    open is put to that person (session safety), and nothing else is slowed or asked."""
+    open is refused, the agent told the safe way, and only one that would type or click
+    over it is put to that person; nothing else is slowed or asked."""
 
     def setUp(self):
         super().setUp()
@@ -1493,9 +1494,17 @@ class TestGuard(_HookCase):
             # a process the call itself started is its own to end
             "$p = Start-Process mayapy -ArgumentList 'x.py' -PassThru\nStart-Sleep 5\nStop-Process -Id $p.Id",
             "mayapy x.py &\nsleep 5\nkill $!",
+            # a query about the machine lists no process
+            'sleep 60 & T=$!\npowershell -c "(Get-CimInstance Win32_Processor).LoadPercentage"\nkill $T',
+            'sleep 60 & T=$!\npowershell -c "Get-WmiObject -ClassName Win32_LogicalDisk"\nkill $T',
         ):
             with self.subTest(command=command):
                 self.assertIsNone(self.verdict(command))
+
+    def test_a_query_that_can_list_processes_is_still_a_lookup(self):
+        for query in ("Get-CimInstance Win32_Process", "Get-CimInstance -ClassName Win32_Process", "Get-WmiObject $class"):
+            with self.subTest(query=query):
+                self.assertAsks(f"{query} | ForEach-Object {{ Stop-Process -Id $_.ProcessId }}", [(4321, "maya.exe")])
 
     def test_ending_a_process_by_its_id_asks_only_when_it_is_an_application(self):
         processes = [(4321, "maya.exe"), (99, "python.exe"), (7, "Adobe Substance 3D Painter.exe")]
@@ -1505,6 +1514,9 @@ class TestGuard(_HookCase):
         self.assertAsks("python -c \"import os, signal; os.kill(4321, signal.SIGTERM)\"", processes, about="maya.exe")
         self.assertIsNone(self.verdict("taskkill /T /F /PID 99", processes), "the runner's own tree")
         self.assertIsNone(self.verdict("kill 12345", processes), "no longer running")
+        batch = [(11, "mayapy.exe"), (12, "mayabatch.exe")]
+        self.assertIsNone(self.verdict("taskkill /PID 11 /F; kill 12", batch), "neither ever has a window")
+        self.assertAsks("taskkill /IM mayapy.exe /F", batch)  # by name it ends every other run's too
 
     def test_an_id_that_cannot_be_looked_up_is_put_to_the_person(self):
         reason = self.hooks._guard("taskkill /PID 4321 /F", lambda: None)
@@ -1560,32 +1572,49 @@ class TestGuard(_HookCase):
             with self.subTest(command=command):
                 self.assertIsNone(self.hooks._guard(command, never))
 
-    def test_the_hook_asks_in_the_shape_claude_code_reads(self):
+    def test_the_hook_refuses_in_the_shape_claude_code_reads_and_names_the_safe_way(self):
         out = self.hook("guard", {"tool_name": "Bash", "tool_input": {"command": "taskkill /F /IM maya.exe"}, "session_id": "s1"})
         decision = out["hookSpecificOutput"]
-        self.assertEqual((decision["hookEventName"], decision["permissionDecision"]), ("PreToolUse", "ask"))
+        self.assertEqual((decision["hookEventName"], decision["permissionDecision"]), ("PreToolUse", "deny"))
         self.assertIn("maya", decision["permissionDecisionReason"].lower())
+        self.assertIn("stop_runs.py --pid", decision["permissionDecisionReason"])
         self.assertEqual(self.hook("guard", {"tool_name": "Bash", "tool_input": {"command": "git status"}}), {})
         code = "import os\nos.system('taskkill /IM maya.exe')"
         out = self.hook("guard", {"tool_name": "mcp__x__python_exec", "tool_input": {"code": code}})
-        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask", "code handed to an exec tool is read the same way")
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny", "code handed to an exec tool is read the same way")
+        code = "from mayatk import MayaConnection\nMayaConnection.get_instance().connect(force_new_instance=False)"
+        reason = self.hook("guard", {"tool_name": "mcp__x__python_exec", "tool_input": {"code": code}})["hookSpecificOutput"]
+        self.assertEqual(reason["permissionDecision"], "deny")
+        self.assertNotIn("stop_runs", reason["permissionDecisionReason"], "nothing here is to be ended")
         log = (self.data / "critique" / "log.jsonl").read_text(encoding="utf-8").splitlines()
-        self.assertEqual([json.loads(line)["event"] for line in log], ["guard", "guard"])
+        self.assertEqual([json.loads(line)["event"] for line in log], ["guard"] * 3)
 
-    def test_where_nobody_is_asked_the_call_is_refused(self):
-        # Claude Code's docs do not say a hook's "ask" is still put to anyone once prompts are
-        # switched off, and the rule is a hard one: there the guard refuses, with the reason
-        # going to the agent (a run nobody can answer already denies an "ask" by itself).
-        payload = {"tool_name": "Bash", "tool_input": {"command": "taskkill /F /IM maya.exe"}, "permission_mode": "bypassPermissions"}
-        decision = self.hook("guard", payload)["hookSpecificOutput"]
-        self.assertEqual(decision["permissionDecision"], "deny")
-        self.assertIn("maya", decision["permissionDecisionReason"].lower())
-        self.assertIn("nobody is asked", decision["permissionDecisionReason"].lower())
-        for mode in ("default", "acceptEdits", "plan", "auto", ""):
-            with self.subTest(mode=mode):
-                asked = self.hook("guard", dict(payload, permission_mode=mode))["hookSpecificOutput"]
-                self.assertEqual(asked["permissionDecision"], "ask")
+    def test_only_real_input_over_an_open_application_is_put_to_the_person(self):
+        """97 asks in three weeks, 90 of them about a leftover process, were answered yes unread:
+        a prompt is kept for what takes the person's own mouse and keys."""
+        hooks = self.hooks
+        for command, table, want in (
+            ("taskkill /F /IM maya.exe", {}, "deny"),
+            ("taskkill /PID 5 /F", {5: "blender.exe"}, "deny"),
+            ('python -c "import pyautogui; pyautogui.click(1, 1)"', {5: "maya.exe"}, "ask"),
+        ):
+            for mode in ("default", "acceptEdits", "auto", ""):
+                with self.subTest(command=command, mode=mode):
+                    self.assertEqual(hooks._answer(hooks._guard(command, lambda: table), mode)[0], want)
+        answer, reason = hooks._answer(hooks._guard(command, lambda: table), "bypassPermissions")
+        self.assertEqual(answer, "deny", "no prompt is shown there, so an ask would reach nobody")
+        self.assertIn("nobody is asked", reason.lower())
         self.assertEqual(self.hook("guard", {"tool_name": "Bash", "tool_input": {"command": "git status"}, "permission_mode": "bypassPermissions"}), {})
+
+    def test_every_prompt_is_noted_and_none_is_answered(self):
+        long = "python - <<'E'\n" + "x = 1\n" * 400 + "E"
+        out = self.hook("prompted", {"tool_name": "Bash", "tool_input": {"command": long}, "session_id": "s1", "permission_mode": "auto"})
+        self.assertEqual(out, {}, "the person answers, not the hook")
+        self.hook("prompted", {"tool_name": "Write", "tool_input": {"file_path": "a.txt", "content": "secret"}})
+        first, second = self.log()
+        self.assertEqual((first["event"], first["tool"], first["mode"], first["length"]), ("prompted", "Bash", "auto", len(long)))
+        self.assertTrue(long.startswith(first["what"]) and len(first["what"]) < 500)
+        self.assertEqual(second["what"], "a.txt")
 
     def test_the_process_list_names_this_process(self):
         table = self.hooks._processes()

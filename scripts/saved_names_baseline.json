@@ -566,7 +566,6 @@
    "chk002",
    "chk003",
    "chk004",
-   "chk006",
    "chk007",
    "chk008",
    "cmb000",
@@ -968,6 +967,8 @@
    "chk000",
    "chk001",
    "chk002",
+   "cmb000",
+   "cmb001",
    "footer",
    "header",
    "page_create",
@@ -1097,7 +1098,6 @@
   ],
   "materials": [
    "QtUi",
-   "b006",
    "central_widget",
    "footer",
    "header",
@@ -1164,6 +1164,7 @@
    "header",
    "page_cad",
    "page_fbx",
+   "page_preset",
    "txt_cad_angle",
    "txt_cad_deviation"
   ],
@@ -1352,6 +1353,17 @@
    "lblR",
    "txtSuffix"
   ],
+  "param_panel": [
+   "QtUi",
+   "b000",
+   "central_widget",
+   "cmb000",
+   "footer",
+   "grp_process",
+   "header",
+   "output_grp",
+   "txt000"
+  ],
   "pivot": [
    "Pivot",
    "QtUi",
@@ -1413,6 +1425,7 @@
    "tb007",
    "tb008",
    "tb009",
+   "tb010",
    "vertex"
   ],
   "polygons#component#submenu": [
@@ -2379,7 +2392,8 @@
    "tentacle"
   ],
   "dcc_bridge": [
-   "tentacle"
+   "tentacle",
+   "uitk"
   ],
   "deform#submenu": [
    "tentacle"
@@ -2457,7 +2471,8 @@
    "tentacle"
   ],
   "gaussian_splat_workflow": [
-   "extapps"
+   "extapps",
+   "uitk"
   ],
   "generate#submenu": [
    "tentacle"
@@ -2517,10 +2532,12 @@
    "tentacle"
   ],
   "marmoset_bridge": [
-   "tentacle"
+   "tentacle",
+   "uitk"
   ],
   "marmoset_scripts": [
-   "extapps"
+   "extapps",
+   "uitk"
   ],
   "mash#submenu": [
    "tentacle"
@@ -2556,7 +2573,8 @@
    "tentacle"
   ],
   "metashape_workflow": [
-   "extapps"
+   "extapps",
+   "uitk"
   ],
   "mirror": [
    "tentacle"
@@ -2603,6 +2621,9 @@
   "packer": [
    "extapps"
   ],
+  "param_panel": [
+   "uitk"
+  ],
   "pivot": [
    "tentacle"
   ],
@@ -2646,7 +2667,8 @@
    "tentacle"
   ],
   "realityscan_workflow": [
-   "extapps"
+   "extapps",
+   "uitk"
   ],
   "reference_manager": [
    "tentacle"
@@ -2673,7 +2695,8 @@
    "tentacle"
   ],
   "rizom_bridge": [
-   "tentacle"
+   "tentacle",
+   "uitk"
   ],
   "scene": [
    "tentacle"
@@ -2742,10 +2765,12 @@
    "tentacle"
   ],
   "substance_bridge": [
-   "tentacle"
+   "tentacle",
+   "uitk"
   ],
   "substance_scripts": [
-   "extapps"
+   "extapps",
+   "uitk"
   ],
   "surface#submenu": [
    "tentacle"
@@ -2781,7 +2806,8 @@
    "tentacle"
   ],
   "unity_scripts": [
-   "extapps"
+   "extapps",
+   "uitk"
   ],
   "utilities": [
    "tentacle"
@@ -2805,7 +2831,8 @@
    "tentacle"
   ],
   "webxr_preview": [
-   "extapps"
+   "extapps",
+   "uitk"
   ],
   "wheel_rig": [
    "tentacle"
@@ -2832,6 +2859,7 @@
   "emissive_registry",
   "fbx_takes",
   "handoff",
+  "held_records",
   "hierarchy_baseline",
   "key_stash",
   "light_rigs",

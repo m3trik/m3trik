@@ -2013,6 +2013,11 @@ def _shared(slots_dir: Path) -> _Shared:
         for n in ast.walk(tree):
             if isinstance(n, ast.Attribute) and not (isinstance(n.value, ast.Name) and n.value.id == "self"):
                 shared.external.add(n.attr)
+    grown = True
+    while grown:  # a base method that has a helper tag its widgets is a helper too
+        grown = {name for name, fn in shared.base_methods.items()
+                 if any(_self_call(n) in shared.host_helpers for n in ast.walk(fn))} - shared.host_helpers
+        shared.host_helpers |= grown
     return shared
 
 

@@ -1,7 +1,7 @@
 """The Materials sample exported from a Maya assembly: stray carriers before and after the scene's own.
 
-The Maya recipe's scene (``unity_samples/materials.py``) as an assembly ships
-it (``_assembly.py``), each stray holding the ``materials`` record with every
+The Maya recipe's scene (``unity_samples/materials.py``) as an older export of
+an assembly holds it (``_assembly.py``), each stray holding the ``materials`` record with every
 color, emission and factor stale. The Materials importer reads the record
 off the file itself before Unity builds the materials (``CarrierFile``, in
 ``OnPreprocessModel``), a reader of its own beside the user-property one the

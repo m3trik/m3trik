@@ -96,6 +96,10 @@ namespace M3trik.Unitytk.ImporterChecks
                     mirrored |= Math.Abs(t[0]) > 1e-3;
                 }
             Assert.That(mirrored, Is.True, "no joint held states an X off its parent, so the mirror went unmeasured: " + string.Join("; ", lines));
+            var ctx = new OpContext();
+            PlacedRecords.Attach(model, ctx);
+            Found(ctx);
+            Assert.That(model.GetComponentsInChildren<MonoBehaviour>(true).Any(c => c.GetType().Name == "ArticulatedRig"), Is.True, "the rig plays");
             Pass($"{importer}: " + string.Join("; ", lines));
         }
 
@@ -117,7 +121,7 @@ namespace M3trik.Unitytk.ImporterChecks
             var want = new Vector3((float)(p[0] * landed.x / q[0]), (float)(p[1] * landed.y / q[1]), (float)(p[2] * landed.z / q[2]));
             var ctx = new OpContext();
             PlacedRecords.Attach(model, ctx);
-            string issues = string.Join("; ", ctx.Issues.Select(i => $"{i.code}: {i.message}"));
+            string issues = Found(ctx);
             ReflectionProbe[] probes = model.GetComponentsInChildren<ReflectionProbe>(true);
             Assert.That(probes.Length, Is.EqualTo(1), $"the reader placed {probes.Length} probes under {importer}'s model, not one; its issues: {issues}");
             Vector3 at = model.transform.InverseTransformPoint(probes[0].transform.position);
@@ -125,6 +129,14 @@ namespace M3trik.Unitytk.ImporterChecks
                              $"{V(want)}; the reader placed it at {V(at)}, off {N(Max(at - want))} m";
             Assert.That(Max(at - want), Is.LessThanOrEqualTo(Tolerance), "the reader placed the probe off the record's place: " + numbers + "; its issues: " + issues);
             Pass(numbers);
+        }
+
+        // What the reader said, none of it that an object the record points at is not in the model.
+        static string Found(OpContext ctx)
+        {
+            string issues = string.Join("; ", ctx.Issues.Select(i => $"{i.code}: {i.message}"));
+            Assert.That(issues, Does.Not.Contain("carries its id"));
+            return issues;
         }
 
         // The model the importer named by by made of path, placed in the scene; importer: its type's full name.

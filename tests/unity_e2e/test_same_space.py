@@ -2,7 +2,7 @@
 # coding=utf-8
 """The same space: each record's lengths land on the geometry they describe, in every unit.
 
-``lightmaps`` and ``shadows`` (version 4) and ``articulation`` state their
+``lightmaps`` and ``shadows`` and ``articulation`` state their
 lengths in meters, +Y up, whatever unit the scene was made in
 (``.claude/scene_data_design.md``, section C), and every reader reads them so
 (Python, C#, JavaScript). The unitytk samples that carry them are delivered

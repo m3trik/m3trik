@@ -6,9 +6,11 @@ the real table is then held to the scripts and the files it names.
 """
 import io
 import json
+import shutil
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -24,8 +26,7 @@ class _Workspace(unittest.TestCase):
     """A workspace of two ecosystem packages, one other repo and a loose folder."""
 
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.workspace = Path(self._tmp.name)
+        self.workspace = Path(tempfile.mkdtemp())
         units = [
             {"path": "alpha", "release": "cascade"},
             {"path": "beta", "release": "standalone"},
@@ -41,7 +42,11 @@ class _Workspace(unittest.TestCase):
         self.scripts.mkdir()
 
     def tearDown(self):
-        self._tmp.cleanup()
+        # A stopped gate's processes hold the folder they ran in for a moment after their end.
+        deadline = time.monotonic() + 20
+        while self.workspace.exists():
+            shutil.rmtree(self.workspace, ignore_errors=time.monotonic() < deadline)
+            time.sleep(0.05)
 
     def gate(self, name: str, body: str = "") -> str:
         """A stand-in gate script that prints its arguments, then runs *body*."""
@@ -122,7 +127,7 @@ class TestSelect(_Workspace):
         for path in (absolute, windows, "./alpha/alpha/a.py"):
             with self.subTest(path=path):
                 self.assertEqual(self.rows([path], gates), {"layers": ["alpha"]})
-        outside = str(Path(self._tmp.name).parent / "elsewhere" / "a.py")
+        outside = str(self.workspace.parent / "elsewhere" / "a.py")
         self.assertEqual(self.rows([outside], gates), {})
 
 
@@ -220,6 +225,22 @@ class TestRun(_Workspace):
         self.assertEqual(code, 1)
         self.assertIn("--- slow: FAILED (no answer in 1s)", out.getvalue())
 
+    def test_a_stopped_gate_takes_what_it_started_with_it(self):
+        """Bug: a gate stopped at its time was ended alone, and the run then waited for its
+        output to close, which a process it had started still held: for good when the gate
+        was stopped as it started one (Windows leaves that one suspended).
+        Fixed: 2026-12-24"""
+        held = "import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', 'import time; time.sleep(90)'])\ntime.sleep(90)\n"
+        self.gates = (ag.Gate("slow", self.gate("slow", held), ("*.py",), scope="package"),)
+        began = time.monotonic()
+        with redirect_stdout(io.StringIO()):
+            code = ag.main(
+                ["alpha/alpha/a.py", "--run", "--timeout", "5"],
+                workspace=self.workspace, gates=self.gates, scripts=self.scripts,
+            )
+        self.assertEqual(code, 1)
+        self.assertLess(time.monotonic() - began, 45, "it waited for what the gate had started")
+
     def test_a_missing_gate_script_fails_by_name(self):
         self.gates = (ag.Gate("gone", "gone.py", ("*.py",), scope="package"),)
         code, out = self.run_main("alpha/alpha/a.py", "--run")
@@ -247,6 +268,8 @@ class TestTheRealTable(unittest.TestCase):
         import fnmatch
         import subprocess
 
+        if not ag.sync.repos(ag.WORKSPACE):
+            self.skipTest("a copy with no history (affected_tests.py --on): git names no file in it")
         listed = []
         for repo in (ag.WORKSPACE / name for name in ag.sync.repos(ag.WORKSPACE)):
             # Tracked files and new ones not yet committed (never an ignored file): the tree as it stands.
@@ -290,6 +313,7 @@ class TestTheRealTable(unittest.TestCase):
             "m3trik/scripts/check_layers_baseline.json": ("layers", ["--check"]),
             "m3trik/scripts/check_layers.py": ("layers", ["--check"]),
             "m3trik/scripts/saved_names_baseline.json": ("saved names", []),
+            "m3trik/scripts/check_idioms_baseline.json": ("idioms", ["--check"]),
             "m3trik/scripts/check_csharp_baseline.json": ("csharp", ["--check"]),
             "m3trik/scripts/check_english_only.py": ("english", []),
             "m3trik/scripts/american_spelling.py": ("english", []),

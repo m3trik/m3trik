@@ -839,30 +839,21 @@ class TestTheFormatReferenceAnswersAnOutsider(unittest.TestCase):
         self.assertNotIn("The imported pose is the rest pose", self.text)
         self.assertIn("the file's own pose is the starting state", self.text)
 
-    def test_the_name_rule_is_stated_once_per_reader(self):
-        """How every reader binds a record's name to a node, a `|` in it
-        included: stated once, from ``NodeNames``."""
-        s._records()
-        from pythontk import NodeNames
-
-        self.assertIn(f"- **One name rule.** {NodeNames.TEXT}.", self.text)
-        self.assertIn("read no `|`", NodeNames.TEXT)
-
-    def test_the_name_rule_settles_one_list_as_one_assignment(self):
-        """The readers settle a list's entries together, so two never take
-        one node (the viewer's ``resolve.js``, ``_Media.resolve_entries``,
-        the engine reader): the rule says so, and which names bind alone.
-        Added: 2026-12-08"""
-        s._records()
-        from pythontk import NodeNames
-
-        for phrase in (
-            "bind as one assignment",
-            "each is the other's unique best match",
-            "binds alone",
+    def test_the_pointing_rule_is_stated_once_for_every_reader(self):
+        """How a reader finds the object an entry points at, where each container
+        holds its id and which of several is meant: stated once, from ``RecordIds``,
+        the property named as the writers name it."""
+        text = s._record_ids().TEXT
+        self.assertIn(f"- **One pointing rule.** {text}.", self.text)
+        for part in (
+            f"`{s._record_ids().KEY}`",
+            f"`userProperties:{s._record_ids().JOINTS}`",
+            "no reader searches for it",
+            "the one nearest it",
+            "Only a material is found by its name",
         ):
-            with self.subTest(phrase=phrase):
-                self.assertIn(phrase, NodeNames.TEXT)
+            with self.subTest(part=part):
+                self.assertIn(part, text)
 
     def test_a_hosts_own_glb_write_states_its_lights(self):
         """A host's own GLB write sets each light from its statement

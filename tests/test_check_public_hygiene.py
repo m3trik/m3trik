@@ -125,6 +125,17 @@ class TestScan(_RepoCase):
             ],
         )
 
+    def test_a_match_inside_a_random_id_names_no_one(self):
+        """A Maya node's uuid holds a short identifier by chance."""
+        self.write_denylist("AB-?12\n")
+        uuid = "01C87B8F-43AB-129C-830C-C0888F1C17DA"
+        self.write("scene.ma", f'rename -uid "{uuid}";\nrename "AB-12_{uuid}";\n')
+        self.write("near.txt", f"x{uuid}\n{uuid[:-1]}\n")
+        self.assertEqual(
+            [("near.txt", 1), ("near.txt", 2), ("scene.ma", 2)],
+            [(f.path, f.line) for f in self.scan()],
+        )
+
     def test_boundaries_are_the_denylist_s_own(self):
         self.write("a.txt", "quuxly\n")
         self.write("b.txt", "a quux b\n")

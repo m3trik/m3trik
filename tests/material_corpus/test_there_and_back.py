@@ -516,7 +516,7 @@ class TestThereAndBack(unittest.TestCase):
         # The apps' own scratch goes beside the run's, and the fixture's images are
         # then no scratch of theirs: an importer moves an image it finds in its temp
         # root into the scene's project, which here is a person's.
-        env[ptk.TempArtifacts.ROOT_ENV_VAR] = str(cls.work / "temp")
+        env[ptk.TempArtifacts.ROOT_ENV_VAR] = env[ptk.TestSandbox.ROOT_ENV_VAR] = str(cls.work / "temp")
         proc = subprocess.run(
             command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=TIMEOUT
         )
@@ -592,7 +592,7 @@ class TestThereAndBack(unittest.TestCase):
         os.makedirs(os.path.dirname(scene), exist_ok=True)
         self.step("blender", EXPORT_GLB, [self.pulled(), glb])
         ptk.MeshConvert.gltf_to_ma(glb, scene, texture_dir=self.path("gltf/tex"), overwrite=True)
-        manifest = ptk.HandoffManifest.read(scene)
+        manifest = ptk.MaReading(scene).manifest()  # the file stands alone: its own nodes say what it holds
         self.assertEqual(manifest.version, ptk.HandoffManifest.VERSION)
         self.assertEqual(ptk.TransferSections.problems(manifest), [])
         stated = by_material(

@@ -13,9 +13,8 @@ Four checks per file, each error led by its name:
            note (FBX: the header's SceneInfo 'handoff'; GLB: asset.extras.handoff), whose
            'records' list every record by key and the size of its JSON text.
     PARSE  each record's JSON, its version (the guide's for its container) and required keys.
-    JOIN   every node, material and take a record names, bound by the guide's one name rule
-           (a list of objects as one assignment, a grabbed part under its joint's node, every
-           other name alone).
+    JOIN   every object a record points at, found by the id it carries (what stands beside an
+           entry's own object the nearest to it), and every material and take by its name.
     HASH   every file a record names, embedded where the guide says (one copy per name), its
            bytes the type stated, a sound's SHA-256 the audio record's 'media' digest.
 
@@ -32,10 +31,10 @@ import sys
 
 #: The version a reader reads, per container; a key a container carries no copy of is absent.
 VERSIONS = {
-    "fbx": {"materials": 2, "animation": 3, "audio": 3, "lightmaps": 4, "shadows": 4, "lods": 1,
-            "articulation": 2, "render_effects": 3, "rendering": 1, "handoff": 4},
-    "glb": {"animation": 3, "audio": 3, "lightmaps": 4, "shadows": 4, "articulation": 2,
-            "render_effects": 3, "rendering": 1, "handoff": 4},
+    "fbx": {"materials": 2, "animation": 3, "audio": 3, "lightmaps": 5, "shadows": 5, "lods": 2,
+            "articulation": 3, "render_effects": 4, "rendering": 1, "handoff": 4},
+    "glb": {"animation": 3, "audio": 3, "lightmaps": 5, "shadows": 5, "articulation": 3,
+            "render_effects": 4, "rendering": 1, "handoff": 4},
 }
 
 #: The keys the guide marks required, by path ('' the record; a list reaches each item).
@@ -66,25 +65,26 @@ REQUIRED = {
     "handoff": {"": "version instructions assembly records left_out", "assembly": "part data spec"},
 }
 
-#: What each record names: (path, field, kind, list); a curve's 'target' is a node or a material
-#: by its channel. *list*, where it is no None, is the path whose each item holds one list of
-#: objects, whose entries bind as one assignment (the guide's name rule: a record's or a
-#: highlight copy's 'objects', the 'planes', the lods record's 'groups', every rig's joints
-#: together); every other name binds alone. A rig's grabbed parts bind under their joints'
-#: nodes (:func:`join_grabs`), so they are not listed.
+#: The property that holds an object's id.
+ID = "data_export_id"
+
+#: What each record points at by id: (the path of its entries, the field naming the entry's own
+#: object, the fields naming what stands beside that one). A rig is its first joint's, and the
+#: other joints and the grabbed parts stand beside (:func:`pointed`).
+OBJECTS = {
+    "lightmaps": [("objects", "name", ()), ("probe.highlights.objects", "name", ())],
+    "shadows": [("planes", "name", ("source", "contact"))],
+    "lods": [("groups", "name", ("levels",))],
+    "render_effects": [("tracks", "node", ()), ("curves", "target", ())],
+}
+#: What each record names and holds no id for: (path, field, kind); a curve's 'target' is a
+#: material on every channel but a node's.
 NAMES = {
-    "materials": [("materials", "name", "material", None)],
-    "animation": [("shots", "clip", "take", None)],
-    "audio": [("cues", "clip", "take", None)],
-    "lightmaps": [("objects", "name", "node", ""),
-                  ("probe.highlights.objects", "name", "node", "probe.highlights")],
-    "shadows": [("planes", "name", "node", "")] + [("planes", f, "node", None)
-                                                   for f in ("source", "contact")],
-    "lods": [("groups", "name", "node", ""), ("groups", "levels", "node", None)],
-    "articulation": [("rigs.joints", "name", "node", "")],
-    "render_effects": [("tracks", "node", "node", None),
-                       ("materials", "material", "material", None),
-                       ("curves", "clip", "take", None), ("curves", "target", "target", None)],
+    "materials": [("materials", "name", "material")],
+    "animation": [("shots", "clip", "take")],
+    "audio": [("cues", "clip", "take")],
+    "render_effects": [("materials", "material", "material"), ("curves", "clip", "take"),
+                       ("curves", "target", "material")],
 }
 NODE_CHANNELS = ("visibility", "opacity", "highlight")
 
@@ -147,7 +147,7 @@ class Delivery:
         self.kind = kind
         self.records = {}  # key -> JSON text (bytes or str) or an object, the note's included
         self.carried = set()  # every key the scene's own carrier holds, known or not
-        self.nodes = []  # (name, path from the scene root, its own name last)
+        self.nodes = []  # (name, the index of the node above or None, the id it carries or None)
         self.materials = []
         self.takes = []
         self.media = {}  # lower-cased file name -> [{"bytes", "where", ...}]
@@ -254,18 +254,13 @@ def read_fbx(data):
                 d.media.setdefault(re.split(r"[\\/]", ref)[-1].lower(), []).append(
                     {"bytes": child_value(node, "Content"), "where": "%s %s" % (kind, name)})
 
-    def path(mid):
-        names = []
-        while mid in models and len(names) <= len(models):
-            names.insert(0, models[mid][0])
-            mid = parent.get(mid, 0)
-        return tuple(names)
-
     def user_strings(node):  # a record is a JSON string user property ('U' flagged)
         return {k: v for k, (flags, v) in p70(node).items()
                 if "U" in flags and isinstance(v, bytes)}
 
-    d.nodes = [(name, path(mid)) for mid, (name, _) in models.items()]
+    order = {mid: i for i, mid in enumerate(models)}
+    d.nodes = [(name, order.get(parent.get(mid)), text(p70(node).get(ID, ("", None))[1]))
+               for mid, (name, node) in models.items()]
     own = [mid for mid, (name, _) in models.items()
            if node_name(name) == "data_export" and parent.get(mid) == 0]
     modules = [mid for mid, (name, _) in models.items()
@@ -296,19 +291,10 @@ def read_glb(data):
     nodes = gltf.get("nodes", [])
     # The root of the hierarchy: the nodes no node parents (glTF: a scene lists root nodes, and
     # a file may state no scene), whatever scene, if any, is the default.
-    children = {c for n in nodes for c in n.get("children", [])}
-    roots = [i for i in range(len(nodes)) if i not in children]
-    paths = {}
-
-    def visit(i, above):
-        if i not in paths:
-            paths[i] = above + (nodes[i].get("name", ""),)
-            for c in nodes[i].get("children", []):
-                visit(c, paths[i])
-
-    for r in roots:
-        visit(r, ())
-    d.nodes = [(n.get("name", ""), paths.get(i, (n.get("name", ""),))) for i, n in enumerate(nodes)]
+    above = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
+    roots = [i for i in range(len(nodes)) if i not in above]
+    d.nodes = [(n.get("name", ""), above.get(i), (n.get("extras") or {}).get(ID))
+               for i, n in enumerate(nodes)]
     # A converter's 'RootNode' stands for its children at the root of the hierarchy.
     tops = roots + [c for r in roots if nodes[r].get("name") == "RootNode"
                     for c in nodes[r].get("children", [])]
@@ -417,145 +403,93 @@ def find(d, parsed, r):
                         % (len(raw), size))
 
 
-def shared(path, hierarchy):
-    """How many trailing names *path* and *hierarchy* share, from the node up, namespace-blind;
-    0 for an entry that states no hierarchy."""
-    k = 0
-    for a, b in zip(reversed(path), reversed(hierarchy or ())):
-        if leaf(a) != leaf(b):
-            break
-        k += 1
-    return k
-
-
-def unique_best(ranks):
-    """The key of *ranks* ({key: rank}) whose rank alone is the highest, or None."""
-    top = max(ranks.values(), default=None)
-    best = [k for k, rank in ranks.items() if rank == top]
-    return best[0] if len(best) == 1 else None
-
-
-def assign(names, entries):
-    """Each of *entries* ((name, hierarchy) pairs, one list) bound by the guide's one name rule,
-    as one assignment: [(the (name, path) of *names* it binds, or None; why it binds none)].
-
-    Its candidates are the nodes of its exact name, else each whose name has its leaf (a
-    namespace an import drops or adds still joins); a pair ranks by the trailing names the
-    entry's hierarchy and the node's path share, then an exact name over a leaf; an entry and
-    a node bind only where each is the other's unique best match, so two entries never take
-    one node, and an entry whose best nodes all bind better matches binds none.
-    """
-    pools = []
-    for name, hierarchy in entries:
-        exact = [k for k, n in enumerate(names) if n[0] == name]
-        pool = exact or [k for k, n in enumerate(names) if leaf(n[0]) == leaf(name)]
-        pools.append({k: (shared(names[k][1], hierarchy), bool(exact)) for k in pool})
-    best = [unique_best(pool) for pool in pools]
-    owner = {}
-    for k in {k for pool in pools for k in pool}:
-        taker = unique_best({i: pool[k] for i, pool in enumerate(pools) if k in pool})
-        if taker is not None and best[taker] == k:
-            owner[k] = taker
+def line(d, node):
+    """*node* and each above it, nearest first."""
     found = []
-    for i, pool in enumerate(pools):
-        if best[i] is not None and owner.get(best[i]) == i:
-            found.append((names[best[i]], ""))
-        elif not pool:
-            found.append((None, "none"))
-        elif all(k in owner for k, rank in pool.items() if rank == max(pool.values())):
-            found.append((None, "its node binds a better match"))
-        else:
-            found.append((None, "a tie of %d" % len(pool) if len(pool) > 1
-                          else "a tie with another entry"))
+    while node is not None and node not in found:
+        found.append(node)
+        node = d.nodes[node][1]
     return found
 
 
-def join(d, parsed, r):
-    materials = [(m, (m,)) for m in d.materials]
-    bound = {}  # id(entry) -> the node its 'name' binds: a joint's, for its grabbed parts
-    for key, rec in parsed.items():
-        for path, field, kind, together in NAMES.get(key, ()):
-            if together is None:
-                lists = [walk(rec, path)]
-            else:
-                rest = path[len(together):].lstrip(".")
-                lists = [walk(item, rest) for item in walk(rec, together)]
-            for entries in lists:
-                named = []  # (where, name, what, hierarchy, the entry stating it)
-                for entry in entries:
-                    value = entry.get(field)
-                    for name in value if isinstance(value, list) else [value]:
-                        if name is None or (name == "" and kind == "node"):
-                            continue  # '' names no node ("an empty string when it has none")
-                        where = "%s.%s %r" % (path, field, name)
-                        if not isinstance(name, str):
-                            r.error("JOIN", key, "%s is no name" % where)
-                            continue
-                        what = kind
-                        if kind == "target":
-                            what = "node" if entry.get("channel") in NODE_CHANNELS else "material"
-                        hierarchy = entry.get("hierarchy") if field == "name" else None
-                        named.append((where, name, what, hierarchy, entry))
-                # A list of objects binds as one assignment, every other name alone.
-                for batch in [named] if together is not None else [[n] for n in named]:
-                    found = bind(d, materials, [n[:4] for n in batch])
-                    for (where, _, what, _, entry), (node, why) in zip(batch, found):
-                        if node is None:
-                            r.error("JOIN", key, "%s binds no %s (%s)" % (where, what, why))
-                        else:
-                            r.joins += 1
-                            if field == "name":
-                                bound[id(entry)] = node
-    if "articulation" in parsed:
-        join_grabs(d, parsed["articulation"], bound, r)
-
-
-def join_grabs(d, rec, bound, r):
-    """Each rig's grabbed parts, each bound by the one name rule among its joint's node and the
-    nodes below it (the guide: "a runtime resolves it under its joint's node"), so a part name
-    a production assembly repeats under two joints binds each grab its own. *bound* holds each
-    joint entry's node (by ``id``), as :func:`join` bound the joints."""
-    for rig in walk(rec, "rigs"):
-        joints = walk(rig, "joints")  # as join walked them, so each is the entry it bound
-        for entry in walk(rig, "grab"):
-            name, at = entry.get("node"), entry.get("joint")
-            if name is None or name == "":
-                continue  # '' names no node
-            where = "rigs.grab.node %r" % (name,)
-            if not isinstance(name, str):
-                r.error("JOIN", "articulation", "%s is no name" % where)
-                continue
-            if isinstance(at, bool) or not isinstance(at, int) or not 0 <= at < len(joints):
-                r.error("JOIN", "articulation", "%s rides no joint of its rig (%r)" % (where, at))
-                continue
-            joint = bound.get(id(joints[at]))
-            if joint is None:
-                r.error("JOIN", "articulation", "%s binds no node: its joint %r binds none"
-                        % (where, joints[at].get("name")))
-                continue
-            top = joint[1]
-            under = [n for n in d.nodes if n[1][:len(top)] == top]
-            ((node, why),) = assign(under, [(name, None)])
-            if node is None:
-                r.error("JOIN", "articulation", "%s binds no node under joint %r (%s)"
-                        % (where, joint[0], why))
-            else:
-                r.joins += 1
-
-
-def bind(d, materials, batch):
-    """What each of *batch* ((where, name, what, hierarchy), one assignment) binds: a take by
-    its name ignoring case ('' the file's one take, a tie none), a node or a material by the one
-    name rule (:func:`assign`)."""
-    if batch and batch[0][2] == "take":
-        found = []
-        for _, name, _, _ in batch:
-            hits = [t for t in d.takes if t.lower() == name.lower() or not name]
-            found.append((hits[0], "") if len(hits) == 1 else
-                         (None, "a tie of %d" % len(hits) if hits else "none"))
+def carriers(d, id, beside=None):
+    """The nodes *id* is, by index: each that carries it; *beside* an entry's own node, the one
+    nearest it: the one it shares the lowest node of the tree with, none where that leaves
+    several."""
+    found = [i for i, node in enumerate(d.nodes) if id and node[2] == id]
+    if beside is None or len(found) < 2:
         return found
-    pool = d.nodes if batch and batch[0][2] == "node" else materials
-    return assign(pool, [(name, hierarchy) for _, name, _, hierarchy in batch])
+    own = line(d, beside)
+    steps = [min((own.index(i) for i in line(d, node) if i in own), default=len(own))
+             for node in found]
+    near = [node for node, far in zip(found, steps) if far == min(steps)]
+    return near if len(near) == 1 else []
+
+
+def pointed(key, rec, r):
+    """What the record *key* points at by id, each (where, the entry, the field, what stands
+    beside the node that one is: more such rows)."""
+    if key == "articulation":
+        for rig in walk(rec, "rigs"):
+            joints = [("rigs.joints", joint, "name", []) for joint in walk(rig, "joints")]
+            for entry in walk(rig, "grab"):
+                at = entry.get("joint")
+                if isinstance(at, bool) or not isinstance(at, int) or not 0 <= at < len(joints):
+                    r.error("JOIN", key, "rigs.grab.node %r rides no joint of its rig (%r)"
+                            % (entry.get("node"), at))
+                else:
+                    joints[at][3].append(("rigs.grab", entry, "node", []))
+            if joints:
+                joints[0][3].extend(joints[1:])
+                yield joints[0]
+    for path, own, beside in OBJECTS.get(key, ()):
+        for entry in walk(rec, path):
+            if own != "target" or entry.get("channel") in NODE_CHANNELS:
+                yield path, entry, own, [(path, entry, field, []) for field in beside]
+
+
+def join_nodes(d, key, rows, r, beside=None):
+    """Find what each of *rows* (:func:`pointed`) points at, then what stands beside that."""
+    for path, entry, field, inner in rows:
+        names, ids = entry.get(field), entry.get(field + "_id")
+        for at, name in enumerate(names if isinstance(names, list) else [names]):
+            if not name:
+                continue  # an empty name is no node's ("an empty string when it has none")
+            held = ids[at] if isinstance(ids, list) and at < len(ids) else ids
+            found = carriers(d, held if isinstance(held, str) else None, beside)
+            if not found:
+                r.error("JOIN", key, "%s.%s %r: %s" % (
+                    path, field, name, "no one node carries its id %r" % held if held else "it has no id"))
+            for node in found:
+                r.joins += 1
+                join_nodes(d, key, inner, r, node)
+
+
+def join(d, parsed, r):
+    for key, rec in parsed.items():
+        join_nodes(d, key, pointed(key, rec, r), r)
+        for path, field, kind in NAMES.get(key, ()):
+            for entry in walk(rec, path):
+                name = entry.get(field)
+                if name is None or (field == "target" and entry.get("channel") in NODE_CHANNELS):
+                    continue
+                why = "it is no name" if not isinstance(name, str) else bind(d, kind, name)
+                if why:
+                    r.error("JOIN", key, "%s.%s %r binds no %s (%s)" % (path, field, name, kind, why))
+                else:
+                    r.joins += 1
+
+
+def bind(d, kind, name):
+    """Why *name* binds none, or '': a take by its name ignoring case ('' the file's one take), a
+    material by its exact name, else the one of its leaf; a tie none."""
+    if kind == "take":
+        hits = [t for t in d.takes if t.lower() == name.lower() or not name]
+    elif name in d.materials:
+        hits = [name]
+    else:
+        hits = {m for m in d.materials if leaf(m) == leaf(name)}
+    return "" if len(hits) == 1 else "a tie of %d" % len(hits) if hits else "none"
 
 
 def looks_like(mime, data):

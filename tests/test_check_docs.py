@@ -337,6 +337,15 @@ class TestKinds(unittest.TestCase):
         )
         self.assertIn("docs/reference/formats/<format>.md", named["Format spec"].patterns)
 
+    def test_findings_are_a_kind_whose_entries_name_themselves(self):
+        named = {k.name: k for k in self.table}
+        self.assertEqual(named["Findings"].patterns, ("docs/findings/<topic>.md",))
+        self._repo("pkg", {
+            "README.md": "# pkg\n\n[m](docs/findings/meshes.md)\n",
+            "docs/findings/meshes.md": "# Meshes: findings\n\n## Reduce: quadric | use\n\n## Quads: grid | avoid\n\n## Links\n",
+        })
+        self.assertFalse([f for f in self._run().fails if "meshes.md" in f])
+
     def test_a_heading_the_skeleton_names_stands_only_in_its_place(self):
         skeleton = ("The rule", "Keys", "<a record>", "Example", "Versions", "Links")
         self.assertIsNone(check_docs.off_skeleton(["The rule", "materials", "audio", "Example", "Links"], skeleton))

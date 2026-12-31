@@ -14,6 +14,7 @@ demos up to date::
     python m3trik/scripts/record_demos.py shot_sequencer --compose-only   # encode again, no recording
     python m3trik/scripts/record_demos.py unity_manifest --packages ../_wt_where   # a worktree's change, unmerged
     python m3trik/scripts/record_demos.py shot_sequencer --steps tracks,graph      # those segments' frames, to look at
+    python m3trik/scripts/record_demos.py unity_manifest --on desktop   # recorded on another machine, encoded here
     python m3trik/scripts/record_demos.py panels app_panels     # each panel's picture, for a guide with no clip
     MAYATK_TEST_ASSETS=<the tests' assets> python m3trik/scripts/record_demos.py front_page   # tentacle's ``docs/demo.gif``
 """
@@ -36,23 +37,28 @@ if HERE not in sys.path:
 
 import demos  # noqa: E402  (the one home of where a run's packages load from)
 
-#: Run first in the Maya instance: the packages ahead of any copy it holds, then the scenario. Where each package
-#: loaded from is logged first, so a recording says which code made it.
+#: Run in the Maya instance: the packages ahead of any copy it holds, then the scenario, its records printed as they
+#: come, until it is done. Where each package loaded from is logged first, so a recording says which code made it. A
+#: dialog is the scenario's to answer, at the film's pace, so the runner's own watch over them stands down.
 BOOTSTRAP = """
 import sys
 for p in reversed({paths!r}):
     if p in sys.path:
         sys.path.remove(p)
     sys.path.insert(0, p)
-import importlib, json, os
+import json, os
+import demos
 import demos.{demo} as D
-importlib.reload(D)
 import pythontk, mayatk, extapps
+mayatk.MayaWindowSceneFiles.ASKED_FOR = float("inf")
 with open(os.path.join({work!r}, "log.jsonl"), "a", encoding="utf-8") as _log:
     _log.write(json.dumps({{"event": "packages", "pythontk": pythontk.__file__, "mayatk": mayatk.__file__,
                             "extapps": extapps.__file__}}) + "\\n")
 D.start({work!r})
+demos.hold({work!r}, lambda record: print(json.dumps(record), flush=True))
 """
+#: Seconds a host may take to come up, beside the seconds its scenario may.
+STARTUP = 300
 
 
 def use_packages(root="", names=PACKAGES):
@@ -76,36 +82,34 @@ def wait_for(log_path, timeout, process=None, host_log=None):
     seen, failed, deadline = 0, False, time.time() + timeout
     while time.time() < deadline:
         time.sleep(2.0)
-        if process is not None and process.poll() is not None and not _logged(log_path, "done"):
+        if process is not None and process.poll() is not None and not any(
+                record.get("event") == "done" for record in demos.logged(log_path)):
             print("!! the host ended (exit %s) before the scenario finished" % process.poll(), flush=True)
-            if host_log and os.path.exists(host_log):
-                with open(host_log, encoding="utf-8", errors="replace") as handle:
-                    print("".join(handle.readlines()[-20:]), flush=True)
+            _print_tail(host_log)
             return False
-        if not os.path.exists(log_path):
-            continue
-        with open(log_path, encoding="utf-8") as handle:
-            lines = [line for line in handle.read().splitlines() if line.strip()]
-        for line in lines[seen:]:
-            record = json.loads(line)
-            if record.get("event") == "step_error":
-                print("  step_error %s\n%s" % (record.get("step"), record.get("error")), flush=True)
-                failed = True
-            else:
-                print("  " + json.dumps(record)[:400], flush=True)
+        for record in demos.logged(log_path, seen):
+            seen += 1
+            failed = _print_record(record) or failed
             if record.get("event") == "done":
                 return not failed
-        seen = len(lines)
     print("!! the scenario did not finish in %ss" % timeout, flush=True)
     return False
 
 
-def _logged(log_path, event):
-    """Whether *log_path* records *event*."""
-    if not os.path.exists(log_path):
-        return False
-    with open(log_path, encoding="utf-8") as handle:
-        return any(json.loads(line).get("event") == event for line in handle if line.strip())
+def _print_record(record):
+    """Print one record of a run's log; whether it is a failed step's."""
+    if record.get("event") == "step_error":
+        print("  step_error %s\n%s" % (record.get("step"), record.get("error")), flush=True)
+        return True
+    print("  " + json.dumps(record)[:400], flush=True)
+    return False
+
+
+def _print_tail(host_log):
+    """Print the last lines a host said, where it kept a log."""
+    if host_log and os.path.exists(host_log):
+        with open(host_log, encoding="utf-8", errors="replace") as handle:
+            print("".join(handle.readlines()[-20:]), flush=True)
 
 
 #: The narration's options, as a manifest's Options name them (the template's ``audio``).
@@ -147,31 +151,40 @@ def prepare_example(work):
 
 
 def record_in_maya(demo, work, timeout):
-    """Run *demo* in a fresh hidden GUI Maya this run launches and ends."""
-    from mayatk.env_utils.fbx_utils import FbxUtils
-    from mayatk.env_utils.maya_connection import MayaConnection
+    """Run *demo* in a fresh hidden whole Maya of its own, through mayatk's runner, which ends it by force: a clean
+    exit would save the window and layout preferences this run changed."""
+    import mayatk as mtk
+    import pythontk as ptk
 
     prepare_example(work)
-    os.environ["MAYA_SKIP_USERSETUP_PY"] = "1"
     # The run's own FBX presets: a picture lists no person's, and the default preset an export writes when
     # absent lands in the run's folder, never in theirs.
-    os.environ[FbxUtils.PRESET_ROOT_ENV] = os.path.join(work, "fbx_presets")
-    os.makedirs(os.environ[FbxUtils.PRESET_ROOT_ENV], exist_ok=True)
-    paths = [HERE] + demos.package_paths(*PACKAGES)
-    connection = MayaConnection()
-    print("launching a fresh hidden Maya ...", flush=True)
-    if not connection.connect(mode="port", launch=True, force_new_instance=True, hidden=True):
-        print("ERROR: could not launch Maya")
-        return False
-    try:
-        connection.execute(BOOTSTRAP.format(paths=paths, demo=demo, work=work), timeout=180, wait_for_response=True)
-        return wait_for(os.path.join(work, "log.jsonl"), timeout)
-    finally:
-        # Ended by force: a clean exit would save the window and layout preferences this run changed.
+    presets = os.path.join(work, "fbx_presets")
+    os.makedirs(presets, exist_ok=True)
+    env = dict(os.environ, MAYA_SKIP_USERSETUP_PY="1", **{mtk.FbxUtils.PRESET_ROOT_ENV: presets})
+    host_log, events = os.path.join(work, "host.log"), set()
+
+    def heard(text):
+        """What Maya prints goes to the run's log; a record of the scenario's is shown too."""
+        with open(host_log, "a", encoding="utf-8") as handle:
+            handle.write(text)
         try:
-            connection.shutdown(force=True)
-        except Exception:  # noqa: BLE001
-            pass
+            record = json.loads(text) if text.startswith("{") else None
+        except ValueError:
+            record = None
+        if isinstance(record, dict) and "event" in record:
+            events.add(record["event"])
+            _print_record(record)
+
+    paths = [HERE] + demos.package_paths(*PACKAGES)
+    print("starting a fresh hidden Maya ...", flush=True)
+    host = mtk.MayaWindowSceneFiles.operation_host(timeout=timeout + STARTUP, env=env, on_output=heard)
+    outcome = ptk.PythonConsole.run_in(host, BOOTSTRAP.format(paths=paths, demo=demo, work=work), host="maya")
+    if "done" in events:
+        return "step_error" not in events
+    print("!! the scenario did not finish: %s" % (outcome.error or outcome.status), flush=True)
+    _print_tail(host_log)
+    return False
 
 
 def record_in_unity(demo, work, timeout):
@@ -185,34 +198,45 @@ def record_in_unity(demo, work, timeout):
     return UnityDemoHost.record(importlib.import_module("demos." + demo), work, timeout, WORKSPACE, record_in_maya)
 
 
-#: Run in a host-free Qt process: the packages ahead of any copy, an application, the scenario, then its event loop
-#: until the scenario logs ``done``. Where the packages loaded from is logged first, as a Maya run's is.
+def record_on(machine, demo, work, timeout, steps=""):
+    """Record *demo* on *machine* (one the person named in ``ptk.RemoteWorkspace.hosts``), as this launcher does there,
+    in the session of whoever is signed in: a hidden window is drawn only where there is a screen. This checkout goes
+    there, the delivery ``M3TRIK_DEMO_DELIVERY`` names too, and the run's files come back into *work*."""
+    from remote_tree import RemoteTree
+
+    # A Maya demo may hold a beat in Blender (``demos/blender_host.py``), so its library goes too.
+    with RemoteTree(machine, dict.fromkeys(PACKAGES + ("blendertk", "unitytk", "m3trik"))) as tree:
+        print("%s: %s changed file(s) sent" % (machine, tree.send()), flush=True)
+        env = {name: os.environ[name] for name in ("UNITYTK_PRESERVE",) if name in os.environ}
+        kept = os.environ.get("M3TRIK_DEMO_DELIVERY")
+        if kept:
+            # One of its own: a delivery sent for another recording leaves this one's as it is.
+            env["M3TRIK_DEMO_DELIVERY"] = tree.remote.send_version(kept, "demos/deliveries").path
+        argv = [sys.executable, "-u", os.path.abspath(__file__), demo, "--work", "{root}/demos/work", "--no-compose",
+                "--timeout", str(timeout)] + (["--steps", steps] if steps else [])
+        code = tree.run(argv, env, screen=True)
+        if tree.remote.exists("demos/work/" + demo):
+            tree.remote.fetch("demos/work/" + demo, work, exclude=("delivery",))
+    return code == 0
+
+
+#: Run in a host-free Qt process: the packages ahead of any copy, an application, the scenario, its events kept
+#: going until it logs ``done``. Where the packages loaded from is logged first, as a Maya run's is.
 QT_BOOTSTRAP = """
 import json, os, sys
 for p in reversed({paths!r}):
     if p in sys.path:
         sys.path.remove(p)
     sys.path.insert(0, p)
-from qtpy import QtCore, QtWidgets
+from qtpy import QtWidgets
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 import pythontk, uitk
-log = os.path.join({work!r}, "log.jsonl")
-with open(log, "a", encoding="utf-8") as _log:
+with open(os.path.join({work!r}, "log.jsonl"), "a", encoding="utf-8") as _log:
     _log.write(json.dumps({{"event": "packages", "pythontk": pythontk.__file__, "uitk": uitk.__file__}}) + "\\n")
+import demos
 import demos.{demo} as D
 D.start({work!r})
-
-
-def _finished():
-    with open(log, encoding="utf-8") as handle:
-        if any(json.loads(line).get("event") == "done" for line in handle if line.strip()):
-            app.quit()
-
-
-watch = QtCore.QTimer()
-watch.timeout.connect(_finished)
-watch.start(1000)
-sys.exit(app.exec())
+demos.hold({work!r})
 """
 
 
@@ -285,25 +309,40 @@ def claim(root):
     return release
 
 
-def host_of(demo):
-    """The ``HOST`` a scenario declares, read from its source: it imports its host, so it is not imported here."""
+def _declared(demo, pattern, default):
+    """What a scenario declares, read from its source: it imports its host, so it is not imported here."""
     with open(os.path.join(HERE, "demos", demo + ".py"), encoding="utf-8") as handle:
-        found = re.search(r'^HOST\s*=\s*"(\w+)"', handle.read(), re.M)
-    return found.group(1) if found else "maya"
+        found = re.search(pattern, handle.read(), re.M)
+    return found.group(1) if found else default
+
+
+def host_of(demo):
+    """The ``HOST`` a scenario declares."""
+    return _declared(demo, r'^HOST\s*=\s*"(\w+)"', "maya")
+
+
+def timeout_of(demo):
+    """The seconds a scenario may take: the ``TIMEOUT`` it declares, else 900."""
+    return int(_declared(demo, r"^TIMEOUT\s*=\s*(\d+)", 900))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("demos", nargs="+", help="scenario modules under demos/ (shot_sequencer ...)")
     parser.add_argument("--work", default="", help="where a run's files are kept (default: a folder whose path names no person)")
-    parser.add_argument("--timeout", type=int, default=900)
+    parser.add_argument("--timeout", type=int, default=0, help="seconds a run may take (default: what the scenario "
+                        "declares as TIMEOUT, else 900)")
     parser.add_argument("--compose-only", action="store_true", help="encode the frames a run already made")
     parser.add_argument("--no-compose", action="store_true", help="record only")
     parser.add_argument("--packages", default="", help="the workspace the packages load from (default: this one): a "
                         "worktree beside it records its change before it merges; the clips still land in this one")
     parser.add_argument("--steps", default="", help="record only these steps (comma-separated step names, the s_ "
                         "optional; s_setup always runs): frames to look at, never encoded over the clips")
+    parser.add_argument("--on", default="", metavar="MACHINE", help="record there (ptk.RemoteWorkspace.hosts); the "
+                        "clips are encoded and written here")
     args = parser.parse_args()
+    if args.on and args.packages:
+        parser.error("--on sends this checkout: run the worktree's own record_demos.py there")
     use_packages(args.packages)
     os.environ[demos.PYTHON_ENV] = sys.executable  # each host instance inherits it: what its own Python cannot run
     if args.steps:
@@ -320,16 +359,27 @@ def main():
         import atexit
 
         atexit.register(claim(RUNS_ROOT))
+        if args.on:  # its one folder there too, until the run's files are here
+            atexit.register(claim(os.path.join(work_root(ptk), "on_" + args.on)))
     for demo in args.demos:
         os.environ[demos.DEMO_ENV] = demo  # the demo --steps narrows (a scenario it runs first runs whole)
         work = os.path.join(RUNS_ROOT, demo)
         if not args.compose_only:
             shutil.rmtree(work, ignore_errors=True)
             os.makedirs(work)
-            if not HOSTS[host_of(demo)](demo, work, args.timeout):
+            timeout = args.timeout or timeout_of(demo)
+            if args.on:
+                done = record_on(args.on, demo, work, timeout, args.steps)
+            else:
+                done = HOSTS[host_of(demo)](demo, work, timeout)
+            if not done:
                 status = 1
                 continue
-        print("frames:", os.path.join(work, "frames"), flush=True)
+        frames = os.path.join(work, "frames")
+        if not args.compose_only and not os.path.isdir(frames):  # it films nothing (the example's delivery)
+            print("made:", work, flush=True)
+            continue
+        print("frames:", frames, flush=True)
         if args.no_compose:
             continue
         from demos import compose, stills
@@ -338,7 +388,7 @@ def main():
             for path in stills.publish(demo, work, WORKSPACE):
                 print("wrote", path, flush=True)
             continue
-        for path in compose.encode(os.path.join(work, "frames"), demo, WORKSPACE):
+        for path in compose.encode(frames, demo, WORKSPACE):
             print("wrote", path, flush=True)
     return status
 

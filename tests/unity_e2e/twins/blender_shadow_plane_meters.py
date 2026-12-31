@@ -2,7 +2,7 @@
 
 The Blender twin's scene (``blender_shadow_plane.py``) at ``scale_length`` 1,
 every recipe length divided by 100. The record states the same scene in
-meters whatever the scene's unit (shadows version 4), and the sample's tests
+meters whatever the scene's unit, and the sample's tests
 read every length in meters, so passing on this delivery holds the record's
 meters to the geometry Unity imports, at the import's defaults and with
 Convert Units off.

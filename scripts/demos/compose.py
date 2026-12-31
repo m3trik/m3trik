@@ -65,15 +65,15 @@ STRIP = 48  # the caption strip under the stage, in pixels
 CAPTION, CAPTION_FLOOR = 20, 13
 GIF_WIDTH = 1280
 #: How a segment's GIF is drawn: at :data:`GIF_WIDTH`, half the beat rate, on one palette of up to 256 colors counted
-#: over every whole frame. Counted over what changes between frames (``diff``) it starved what holds still, the scene in
-#: a viewport: an orange door went red-brown in bands; whole frames cost a few per cent (210 to 214 KB on the same clip).
+#: over whole frames (:func:`clip_colors`). Counted over what changes between frames it starved what holds still, the
+#: scene in a viewport: an orange door went red-brown in bands.
 #: ``hold``: a pixel within that many levels of the value shown keeps it (:func:`held`). A viewport redraws a still scene a
 #: level or two off, and over half the pixels that change between two frames change by 3 levels or less; each breaks the
 #: GIF's run of unchanged pixels. Held at 2, the front page's clip at 1280 went from 1,420,908 to 1,162,264 bytes and
 #: the workflow's grid beat from 43 to 32 KB a second, text and shading as before (measured 12-13: the dither off cut
 #: 15 per cent but banded a cabinet's shading; 128 colors blotched the canisters; 64 posterized them; ``diff_mode``
 #: weighed nothing; a held clip held at 3 or 6 gained under 2 per cent more).
-GIF = {"width": GIF_WIDTH, "fps": FPS // 2, "stats": "full", "colors": 256, "dither": "bayer:bayer_scale=5", "hold": 2}
+GIF = {"width": GIF_WIDTH, "fps": FPS // 2, "colors": 256, "dither": "bayer:bayer_scale=5", "hold": 2}
 #: A clip whose frames are a camera's render (shaded, lit, the whole view moving as the eyes turn) packs into a GIF
 #: many times worse than a window's: the walked task is drawn from 800 wide at 10 frames a second, ordered-dithered on
 #: the full 256 colors (832 wide at 8 with error diffusion, the look before the room wore photographed surfaces, came
@@ -95,6 +95,13 @@ GIF_LIMIT = 4800000
 GIF_SQUEEZE = ({"fps": 8}, {"fps": 8, "colors": 128})
 GIF_STEP = 32
 GIF_FLOOR = 480
+#: How :func:`clip_colors` counts a clip: over ``frames`` of it, a color by its area to the power ``area``, and then
+#: ``kept`` of the entries for the colors those draw worst, hue counted ``hue`` times lightness, of what covers ``least``
+#: pixels in all. Counted by area alone (ffmpeg's ``palettegen``), the walked task's red lamp, some 40 pixels, was drawn in
+#: the orange of the door beside it, (209, 97, 56) for (247, 90, 74), and the green one a dull yellow, where red turning
+#: green is what the clip tells. Measured 12-26 on its frames: the red (247, 92, 76), and the mean error of a whole
+#: frame from 1.17 levels to 1.28.
+PALETTE = {"frames": 24, "area": 0.75, "kept": 3 / 16, "hue": 2.0, "least": 8}
 INK, PAPER, ACCENT, MUTED = (236, 238, 240), (24, 26, 29), (255, 196, 46), (140, 146, 152)
 #: The pointer: an arrow, tip at the origin.
 ARROW = ((0, 0), (0, 17), (4, 13), (7, 20), (10, 19), (7, 12), (12, 12))
@@ -231,10 +238,24 @@ def _ffmpeg():
     return ptk.VidUtils.resolve_ffmpeg()
 
 
-def _write(path, size, images, arguments):
-    """Pipe *images* ``(image, beats)`` to ffmpeg as raw video at ``FPS``."""
+def _write(path, size, images, arguments, colors=()):
+    """Pipe *images* ``(image, beats)`` to ffmpeg as raw video at ``FPS``; *colors*, a GIF's palette, is its second
+    input."""
     command = [_ffmpeg(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
-               "-s", "%dx%d" % size, "-r", str(FPS), "-i", "-"] + arguments + [path]
+               "-s", "%dx%d" % size, "-r", str(FPS), "-i", "-"]
+    temporary = None
+    if colors:
+        import pythontk as ptk
+
+        # A pixel a color, 16 by 16, as ffmpeg reads one; the last clear: a pixel that does not change is written so.
+        palette = Image.new("RGBA", (16, 16), tuple(colors[0]) + (255,))
+        palette.putdata([tuple(each) + (255,) for each in colors])
+        palette.putpixel((15, 15), (0, 0, 0, 0))
+        temporary = ptk.TempArtifacts("demo_palette")
+        chart = temporary.path(extension=".png")
+        palette.save(chart)
+        command += ["-i", chart]
+    command += arguments + [path]
     process = subprocess.Popen(command, stdin=subprocess.PIPE)
     try:
         for image, beats in images:
@@ -244,6 +265,8 @@ def _write(path, size, images, arguments):
     finally:
         process.stdin.close()
         process.wait()
+        if temporary:
+            temporary.cleanup()
     if process.returncode:
         raise RuntimeError("ffmpeg failed writing %s" % path)
     return path
@@ -273,8 +296,47 @@ def gif_filter(demo, segment, width=GIF_WIDTH, narrower=0, squeeze=None):
     look = gif_look(demo, segment, width)
     look.update(squeeze or {})
     look["width"] -= narrower
-    return ("fps=%(fps)d,scale=%(width)d:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=%(stats)s:max_colors=%(colors)d[p];"
-            "[b][p]paletteuse=dither=%(dither)s:diff_mode=rectangle" % look)
+    return ("fps=%(fps)d,scale=%(width)d:-1:flags=lanczos[shown];"
+            "[shown][1:v]paletteuse=dither=%(dither)s:diff_mode=rectangle" % look)
+
+
+def clip_colors(images, colors):
+    """The colors a GIF of *images* is drawn in, up to *colors* less the one GIF keeps for a pixel that does not change:
+    most shared out by area, the rest given to what those draw worst (:data:`PALETTE`)."""
+    import numpy as np
+    import pythontk as ptk
+
+    pixels = np.concatenate([np.asarray(image.convert("RGB")).reshape(-1, 3) for image in images]).astype(np.int64)
+
+    def census(bits):
+        """The mean color and the pixels of each cell of a *bits*-a-channel grid the clip has any in."""
+        cell = (pixels >> 8 - bits) @ (1 << 2 * bits, 1 << bits, 1)
+        count = np.bincount(cell)
+        held = np.nonzero(count)[0]
+        return np.stack([np.bincount(cell, pixels[:, c])[held] / count[held] for c in range(3)], axis=1), count[held]
+
+    def seen(each):
+        lab = ptk.ImgUtils.linear_to_oklab(ptk.ImgUtils.srgb_to_linear(np.asarray(each, np.float32) / 255))
+        return lab * (1.0, PALETTE["hue"], PALETTE["hue"])
+
+    kept = int(colors * PALETTE["kept"])
+    each, count = census(6)
+    share = count ** PALETTE["area"]
+    share = np.maximum(1, share / share.sum() * 400000).astype(int)
+    chart = np.resize(np.repeat(each.round().astype(np.uint8), share, axis=0), (-(-share.sum() // 512), 512, 3))
+    drawn = Image.fromarray(chart).quantize(colors - 1 - kept, method=Image.Quantize.MEDIANCUT)
+    drawn = np.array(drawn.getpalette()[:3 * (drawn.getextrema()[1] + 1)]).reshape(-1, 3)
+    each, count = census(5)
+    each = each[count >= PALETTE["least"]]
+    if len(each):
+        at, had = seen(each), seen(drawn)
+        off = np.min([((at - one) ** 2).sum(axis=1) for one in had], axis=0)
+        worst = []
+        while len(worst) < kept and off.max() > 1e-6:
+            worst.append(off.argmax())
+            off = np.minimum(off, ((at - at[worst[-1]]) ** 2).sum(axis=1))
+        drawn = np.concatenate([drawn, each[worst]])
+    return [tuple(int(v) for v in one) for one in drawn.round()]
 
 
 def encode(frames_dir, demo, workspace, gif_width=GIF_WIDTH):
@@ -325,12 +387,21 @@ def encode(frames_dir, demo, workspace, gif_width=GIF_WIDTH):
         own = sizes[segment["name"]]
         look = gif_look(demo, segment["name"], gif_width)
         first = max(0, look["width"] - own[0])  # never drawn wider than its frames: a panel alone keeps its pixels
+        records = segment["frames"]
+        keys = any(record.get("mods") for record in records)
+        chosen = {round(k * (len(records) - 1) / max(1, PALETTE["frames"] - 1)) for k in range(PALETTE["frames"])}
+        sample = [draw(frames_dir, records[k], fonts, keys) for k in sorted(chosen) if k < len(records)]
+        wide = look["width"] - first
+        sample = [image.resize((wide, round(image.height * wide / image.width)), Image.LANCZOS) for image in sample]
+        palettes = {}
         # At its width as it is drawn, then squeezed, then narrower on the last squeeze (GIF_LIMIT).
         tries = [(first, None)] + [(first, squeeze) for squeeze in GIF_SQUEEZE]
         tries += [(narrower, GIF_SQUEEZE[-1]) for narrower in range(first + GIF_STEP, look["width"] - GIF_FLOOR + 1, GIF_STEP)]
         for narrower, squeeze in tries:
-            arguments = ["-vf", gif_filter(demo, segment["name"], gif_width, narrower, squeeze), "-loop", "0"]
-            _write(path, own, gif_shown(segment, look.get("hold", 0)), arguments)
+            arguments = ["-lavfi", gif_filter(demo, segment["name"], gif_width, narrower, squeeze), "-loop", "0"]
+            count = dict(look, **(squeeze or {}))["colors"]
+            palettes[count] = palettes.get(count) or clip_colors(sample, count)
+            _write(path, own, gif_shown(segment, look.get("hold", 0)), arguments, palettes[count])
             if os.path.getsize(path) <= GIF_LIMIT:
                 break
         final = dict(look, **(squeeze or {}))

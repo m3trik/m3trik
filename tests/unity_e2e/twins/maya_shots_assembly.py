@@ -1,7 +1,7 @@
 """The Shots sample exported from a Maya assembly: stray carriers before and after the scene's own.
 
-The Maya recipe's scene (``unity_samples/shots.py``) as an assembly ships it
-(``_assembly.py``): a referenced module's ``MOD:data_export`` ahead of the
+The Maya recipe's scene (``unity_samples/shots.py``) as an older export of an
+assembly holds it (``_assembly.py``): a referenced module's ``MOD:data_export`` ahead of the
 scene's own carrier in the file, an imported module's ``data_export1`` and a
 grouped module's ``Module|data_export`` after it, each holding the
 ``animation`` record with every shot's description and section stale. The

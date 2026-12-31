@@ -151,6 +151,47 @@ class TestRules(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("pythontk: pyproject.toml does not parse", problems[0])
 
+    def test_an_import_through_the_root_counts_as_the_module_it_names(self):
+        """The root's export table (``DEFAULT_INCLUDE``) names each name's
+        module, so ``from pkg import Tool`` and ``pkg.Tool`` after ``import
+        pkg as p`` reach that module's part: an upward import cannot hide
+        behind the root. A wildcard entry exports its module's public classes,
+        functions and class methods. Added: 2026-12-18"""
+        files = {
+            "pkg/__init__.py": (
+                "DEFAULT_INCLUDE = {\n"
+                "    'top.tool': ['Tool'],\n"
+                "    'top.wide': '*',\n"
+                "    'core.base': 'Base',\n"
+                "    'top.fused->Fused': '*',\n"
+                "}\n"
+            ),
+            "pkg/top/__init__.py": "",
+            "pkg/top/tool.py": "class Tool: pass\n",
+            "pkg/top/wide.py": "class Wide:\n    def reach(self): pass\n",
+            "pkg/top/fused.py": "class Part: pass\n",
+            "pkg/core/__init__.py": "",
+            "pkg/core/base.py": "from pkg import Tool, Base\n",  # upward + own
+            "pkg/core/other.py": (
+                "import pkg as p\n"
+                "def f():\n    return p.Wide, p.reach, p.Base, p.unknown\n"
+            ),
+            "pkg/core/third.py": "from pkg import Fused\n",  # a namespace alias
+            "pkg/core/fourth.py": "from pkg import Part\n",  # a class it fuses
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _package(Path(tmp), files)
+            found = cl.layer_violations(repo, "pkg", [["top"], ["core"]])
+        self.assertEqual(
+            found,
+            {
+                "core/base.py -> pkg.top.tool",
+                "core/other.py -> pkg.top.wide",
+                "core/third.py -> pkg.top.fused",
+                "core/fourth.py -> pkg.top.fused",
+            },
+        )
+
     def test_the_longest_prefix_wins(self):
         self.assertEqual(
             cl.part_of("core/engines/x", ["core", "core/engines"]), "core/engines"
@@ -873,6 +914,31 @@ class TestNames(unittest.TestCase):
         self.assertEqual(len(stale), 2, violations["unitytk"])
         self.assertIn("unitytk/factors.json declares blender", stale[0])
         self.assertIn("unitytk/gone.json declares maya", stale[1])
+
+    def test_one_row_may_declare_a_family_of_files(self):
+        """A path with ``*`` declares each file it matches, so a new module of the family needs
+        no row; a file's own row adds to it. Stale is a name none of them holds.
+        Added: 2026-12-24"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._workspace(root)
+            repo = root / "unitytk"
+            (repo / "pyproject.toml").write_text(textwrap.dedent("""\
+                [project]
+                name = "unitytk"
+                dependencies = ["pythontk"]
+                [tool.m3trik.names]
+                forbid = ["Maya", "Blender"]
+                data = {"unitytk/ma_*.json" = ["Maya"], "unitytk/ma_b.json" = ["Blender"], "unitytk/bl_*.json" = ["Blender"]}
+                """))
+            for name, text in (("ma_a", '{"maya": 1, "blender": 2}'), ("ma_b", '{"maya": 1, "blender": 2}'), ("bl_a", "{}")):
+                (repo / "unitytk" / f"{name}.json").write_text(text + "\n")
+            violations, _problems, _strict = cl.scan(root, ["pythontk", "uitk", "mayatk", "unitytk"])
+        names = sorted(v for v in violations["unitytk"] if "json" in v)
+        self.assertEqual(names, [
+            "unitytk/bl_*.json declares blender, which it no longer names: drop it from data (names)",
+            "unitytk/ma_a.json names blender (names)",
+        ])
 
     def test_a_names_violation_names_its_fix(self):
         self.assertIn("CODE_STANDARD section 0", cl.layers_fix("a.py names uitk (names)"))

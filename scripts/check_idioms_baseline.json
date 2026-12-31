@@ -1,0 +1,57 @@
+{
+ "_doc": "Places that wrote an idiom by hand before its row was added (check_idioms.py), by idiom. Shrink it: call the owner. --update drops the paid ones; a count never grows.",
+ "busy-cursor": [
+  "extapps/extapps/texture_maps/color_swap/slots.py::ColorSwapSlots.save"
+ ],
+ "cross": [],
+ "file-digest": [
+  "uitk/uitk/compile.py::UiCompiler.hash_ui_source"
+ ],
+ "is-under": [],
+ "json-read": [],
+ "json-write": [],
+ "matrix-product": [],
+ "natural-sort": [],
+ "open-folder": [],
+ "replace": [],
+ "same-file": [],
+ "srgb": [],
+ "undo-chunk": [
+  "mayatk/mayatk/anim_utils/shots/_shots.py::MayaShotsHost.undo_step",
+  "mayatk/mayatk/edit_utils/dynamic_pipe.py::DynamicPipe.from_selection",
+  "mayatk/mayatk/mat_utils/texture_path_editor.py::TexturePathEditor.make_paths_absolute",
+  "mayatk/mayatk/mat_utils/texture_path_editor.py::TexturePathEditor.resolve_missing_textures",
+  "mayatk/mayatk/node_utils/attributes/_attributes.py::Attributes.add_enum_field",
+  "mayatk/mayatk/node_utils/attributes/_attributes.py::Attributes.delete_enum_field",
+  "mayatk/mayatk/node_utils/attributes/_attributes.py::Attributes.rename_enum_field",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.break_connections",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.create_attribute",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.delete_attributes",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.freeze_transforms",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.hide_attrs",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.lock_and_hide_attrs",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.mute_attrs",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.paste_attr_values",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.rename_attribute",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.rename_node",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.reset_to_default",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.set_attribute_value",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.set_breakdown_key",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.set_key_at_current_time",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.set_lock",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.show_attrs",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.toggle_keyable",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.unfreeze_transforms",
+  "mayatk/mayatk/node_utils/attributes/channels/_channels.py::Channels.unmute_attrs",
+  "mayatk/mayatk/rig_utils/shadow_rig/_shadow_rig.py::ShadowRig.recalculate_stale"
+ ],
+ "union-find": [
+  "pythontk/pythontk/geo_utils/quad_flow/mesh.py::QuadMesh._paired.root",
+  "pythontk/pythontk/geo_utils/uv/combine.py::UvCombine.clusters.find"
+ ],
+ "world-matrix": [],
+ "frame-rate": [
+  "blendertk/blendertk/rig_utils/rig_graph_extract.py::_RigGraphExtractorInternal._rate",
+  "blendertk/blendertk/rig_utils/rig_graph_extract.py::_RigGraphExtractorInternal._tangents"
+ ]
+}

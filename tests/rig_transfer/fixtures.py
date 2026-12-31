@@ -505,7 +505,7 @@ def fx_keys():
 def fx_hik():
     for plugin in ("mayaHIK", "mayaCharacterization", "OneClick"):
         cmds.loadPlugin(plugin, quiet=True)
-    for script in ("hikGlobalUtils", "hikCharacterControlsUI", "hikDefinitionOperations"):
+    for script in ("hikGlobalUtils", "hikCharacterControlsUI", "hikDefinitionOperations", "hikInputSourceUtils"):
         mel.eval('source "%s.mel";' % script)
     from maya.app.quickRig import quickRigUI
 
@@ -515,7 +515,10 @@ def fx_hik():
         "WantMiddleFinger": 1, "WantRingFinger": 1, "WantPinkyFinger": 1,
         "WantThumb": 1, "WantHipsTranslation": 1})
     quickRigUI.hikCreateControlRig(char)
-    mel.eval('hikSetCurrentCharacter("c"); hikUpdateCharacterList(); hikSetCharacterInput("c","c");')
+    # Its source is its control rig (the character panel's "Control Rig"): the solver
+    # reads the controls and poses the skeleton. A character set as its own source
+    # retargets onto itself, and its controls move nothing.
+    mel.eval('hikSetCurrentCharacter("c"); hikUpdateCharacterList(); hikSetRigInput("c");')
     joints = cmds.ls(type="joint")
     skeleton = [j for j in joints if cmds.listConnections(j, type="HIKState2SK")
                 or cmds.listConnections(j, type="HIKCharacterNode")]
@@ -538,7 +541,17 @@ def fx_hik():
         base = cmds.getAttr(node + ".translate")[0]
         for axis, b, d in zip("XYZ", base, delta):
             key(node, "translate" + axis, (b, b + d, b - d / 2.0))
-    return {"note": f"{len(skeleton)} joints, {len(controls)} keyed effectors"}
+
+    def stood(frame):
+        cmds.currentTime(frame)
+        return [cmds.xform(j, query=True, worldSpace=True, translation=True) for j in skeleton]
+
+    rest, posed = stood(1), stood(12)
+    moved = sum(1 for one, two in zip(rest, posed) if max(abs(a - b) for a, b in zip(one, two)) > 1e-3)
+    cmds.currentTime(1)
+    if not moved:  # the fixture's own proof: a rig whose controls move nothing tests nothing
+        raise RuntimeError("the HumanIK control rig does not drive its skeleton")
+    return {"controls": controls, "note": f"{len(skeleton)} joints ({moved} moved by the rig), {len(controls)} keyed effectors"}
 
 
 # ---------------------------------------------------------------- rigs
@@ -752,6 +765,35 @@ def fx_constraints():
     return {"controls": [hand, pole, main, a, b]}
 
 
+def fx_frozen():
+    """Controls as a rigger leaves them: moved into place, then frozen, so each one's
+    translate reads zero and its place stands in its pivots. One at the scene's root and
+    one under a turned group; each one's own translate drives a turn, by a wire through a
+    multiply and by a driven key."""
+    slide = cmds.circle(name="slide_CTRL", normal=(0, 0, 1), radius=1)[0]
+    cmds.xform(slide, worldSpace=True, translation=(6, 12, -3))
+    panel = cmds.group(empty=True, name="panel_GRP")
+    cmds.xform(panel, worldSpace=True, translation=(-4, 5, 2), rotation=(0, 30, 0))
+    knob = cmds.parent(cmds.circle(name="knob_CTRL", normal=(0, 0, 1), radius=1)[0], panel, relative=True)[0]
+    cmds.xform(knob, objectSpace=True, translation=(3, 2, 1))
+    for control in (slide, knob):
+        cmds.delete(control, constructionHistory=True)
+        cmds.makeIdentity(control, apply=True, translate=True, rotate=True, scale=True)
+    dial = cmds.polyCylinder(name="dial")[0]
+    cmds.xform(dial, worldSpace=True, translation=(0, 0, 6))
+    turn = cmds.createNode("multiplyDivide", name="dial_MD")
+    cmds.setAttr(turn + ".input2X", 9)
+    cmds.connectAttr(slide + ".translateY", turn + ".input1X")
+    cmds.connectAttr(turn + ".outputX", dial + ".rotateY")
+    lid = cmds.polyCube(name="lid")[0]
+    cmds.xform(lid, worldSpace=True, translation=(4, 0, 6))
+    cmds.setDrivenKeyframe(lid + ".rotateX", currentDriver=knob + ".translateX", driverValue=0, value=0)
+    cmds.setDrivenKeyframe(lid + ".rotateX", currentDriver=knob + ".translateX", driverValue=4, value=60)
+    key(slide, "translateY", (0, 4, -2))
+    key(knob, "translateX", (0, 4, 1))
+    return {"controls": [slide, knob]}
+
+
 def fx_aimed_light():
     """A spot light an aim constraint keeps on a keyed target: a rig whose
     driven node arrives as a light."""
@@ -781,6 +823,76 @@ def fx_shadow():
     return {"controls": [cart]}
 
 
+def fx_switch():
+    """Limbs an IK takes by a share, their joints keyed under it: none of it, all of it,
+    keyed across, and by a control's attribute (that one bends a mesh)."""
+    control = cmds.circle(name="switch_ctl", radius=2, constructionHistory=False)[0]
+    cmds.addAttr(control, longName="ikFk", attributeType="double", min=0, max=1, keyable=True)
+    key(control, "ikFk", (0, 0.3, 1))
+    for i, how in enumerate(("off", "whole", "keyed", "driven")):
+        z = 6 * i
+        points = [(0, 0, z), (4, 0, z + 0.6), (8, 0, z), (10, 0, z)]
+        joints = chain([f"{how}_j{k}" for k in range(4)], points)
+        if how == "driven":
+            box = _box_between("limb", points[0], points[3])
+            bind(joints[:3], box)
+        for joint, turns in zip(joints, ((10, 20, 5), (0, -35, 15), (5, 5, 30))):
+            for axis, turn in zip("XYZ", turns):
+                key(joint, "rotate" + axis, (turn, 0.5 * turn), (1, 24))
+        handle = cmds.ikHandle(name=f"{how}_ik", startJoint=joints[0], endEffector=joints[2], solver="ikRPsolver")[0]
+        pole = cmds.spaceLocator(name=f"{how}_pole")[0]
+        cmds.xform(pole, worldSpace=True, translation=(4, 0, z + 6))
+        cmds.poleVectorConstraint(pole, handle)
+        key(handle, "translateX", (6, 7, 5))
+        key(handle, "translateY", (0, 2, 3))
+        if how == "keyed":
+            key(handle, "ikBlend", (1, 0.4, 0))
+        elif how == "driven":
+            cmds.connectAttr(control + ".ikFk", handle + ".ikBlend")
+        else:
+            cmds.setAttr(handle + ".ikBlend", float(how == "whole"))
+    return {"controls": [control]}
+
+
+def fx_weights():
+    """Constraints whose strength is keyed: two weights one over the other, one weight a key
+    or a control's attribute takes to none, and a node with keys of its own beneath."""
+    lead, other = cmds.spaceLocator(name="lead")[0], cmds.spaceLocator(name="other")[0]
+    key(lead, "translateY", (4, 6, 3))
+    key(lead, "rotateZ", (0, 40, 20))
+    cmds.xform(other, translation=(5, 0, 2), rotation=(0, 0, 60))
+    control = cmds.circle(name="weights_ctl", radius=2, constructionHistory=False)[0]
+    cmds.addAttr(control, longName="follow", attributeType="double", min=0, max=1, defaultValue=1, keyable=True)
+    key(control, "follow", (1, 0, 1))
+    makes = {"point": cmds.pointConstraint, "orient": cmds.orientConstraint, "parent": cmds.parentConstraint, "aim": cmds.aimConstraint}
+
+    def held(name, z, kind, *targets):
+        box = cmds.polyCube(name=name, constructionHistory=False)[0]
+        cmds.xform(box, translation=(-3, 1, z), rotation=(10, 20, 30))
+        made = makes[kind](*targets, box, maintainOffset=kind != "aim")[0]
+        return made, makes[kind](made, query=True, weightAliasList=True)
+
+    for i, kind in enumerate(makes):
+        made, weights = held(f"switched_{kind}", 4 * i, kind, lead, other)
+        key(made, weights[0], (1, 0, 0.25))
+        key(made, weights[1], (0, 1, 0.75))
+        # Made where its lead stands otherwise than at the first frame, and led by one that moves:
+        # let go, it goes back to where it stood then, so a letting go that is lost is seen.
+        cmds.currentTime(24)
+        made, weights = held(f"let_go_{kind}", 4 * i + 20, kind, lead)
+        cmds.connectAttr(f"{control}.follow", f"{made}.{weights[0]}")
+        cmds.currentTime(1)
+    for i, kind in enumerate(("point", "orient")):
+        box = cmds.polyCube(name=f"mixed_{kind}", constructionHistory=False)[0]
+        cmds.xform(box, translation=(-8, 0, 4 * i))
+        # About the one axis its target turns about: Maya mixes other turns angle by angle.
+        channel = {"point": "translateX", "orient": "rotateZ"}[kind]
+        key(box, channel, (-8, -6, -9) if kind == "point" else (0, 30, 60))
+        makes[kind](other, box)
+        key(box, {"point": "blendPoint1", "orient": "blendOrient1"}[kind], (0, 1, 1))
+    return {"controls": [control]}
+
+
 def _box_between(name, a, b, thick=1.2):
     length = math.dist(a, b)
     box = cmds.polyCube(name=name, width=length, height=thick, depth=thick, subdivisionsX=12)[0]
@@ -806,8 +918,9 @@ FIXTURES = {
     "namespace": fx_namespace, "twins": fx_twins, "keys": fx_keys, "hik": fx_hik,
     "tube_spline": fx_tube_spline, "tube_docked": fx_tube_docked, "tube_anchor": fx_tube_anchor, "tube_fk": fx_tube_fk,
     "telescope": fx_telescope, "articulated": fx_articulated, "wheel": fx_wheel,
-    "constraints": fx_constraints, "aimed_light": fx_aimed_light, "shadow": fx_shadow,
+    "constraints": fx_constraints, "frozen": fx_frozen, "aimed_light": fx_aimed_light, "shadow": fx_shadow,
+    "switch": fx_switch, "weights": fx_weights,
 }
 RIGS = {"hik", "tube_spline", "tube_docked", "tube_anchor", "tube_fk", "telescope", "articulated",
-        "wheel", "constraints", "aimed_light", "shadow"}
+        "wheel", "constraints", "frozen", "aimed_light", "shadow", "switch", "weights"}
 

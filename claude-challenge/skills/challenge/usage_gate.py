@@ -74,11 +74,16 @@ def home():
     return Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "claude-challenge"
 
 
-def read_usage(exe=None, cwd=None, timeout=20):
+#: Seconds the hook waits for a reading: under its own limit (``hooks.json``).
+HOOK_WAIT = 20
+
+
+def read_usage(exe=None, cwd=None, timeout=120):
     """The account's usage windows as ``claude -p /usage`` reports them (free: no model is called),
     ``{window: {"pct", "resets"}}``, or None where it reports none or cannot be run. It runs in
     *cwd*, else the gate's own folder (:func:`home`), never a shared one whose project settings
-    another user could plant; *timeout* stays under the hook's own limit (``hooks.json``)."""
+    another user could plant. A reading takes a minute on a busy machine: only the hook waits less
+    than *timeout* (:data:`HOOK_WAIT`). Past it, the answer Claude Code kept is read (:func:`kept_usage`)."""
     exe = exe or shutil.which("claude")
     if not exe:
         return None
@@ -91,8 +96,38 @@ def read_usage(exe=None, cwd=None, timeout=20):
                               capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=str(cwd),
                               timeout=timeout)
         return UsageGate.parse(str(json.loads(done.stdout).get("result") or ""))
-    except (subprocess.TimeoutExpired, ValueError, OSError):
+    except subprocess.TimeoutExpired:
+        return kept_usage()
+    except (ValueError, OSError):
         return None
+
+
+def kept_usage(within=300):
+    """The windows as Claude Code last had them from the service and kept them (its own ``.claude.json``),
+    as :func:`read_usage` gives them, or None where that is over *within* seconds old. ``/usage`` has its
+    answer within seconds, then reads every transcript of the machine before it prints it."""
+    path = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json"
+    found = {}
+    try:
+        kept = json.loads(path.read_text(encoding="utf-8"))["cachedUsageUtilization"]
+        if time.time() - kept["fetchedAtMs"] / 1000 > within:
+            return None
+        for name, use in kept["utilization"].items():
+            named = re.fullmatch(r"(five_hour|seven_day)(?:_(\w+))?", name)
+            use = use if named and isinstance(use, dict) else {}
+            pct = use.get("utilization_precise", use.get("utilization"))
+            if pct is None or named.group(2) == "oauth_apps":  # what else it lists is no window
+                continue
+            window = "session" if named.group(1) == "five_hour" else "week"
+            resets = use.get("resets_at")
+            if resets:
+                at = datetime.fromisoformat(resets).astimezone()
+                resets = f"{at:%b} {at.day}, {at.hour % 12 or 12}:{at:%M}{'am' if at.hour < 12 else 'pm'}"
+            found[window + (":" + named.group(2) if named.group(2) else "")] = {
+                "pct": float(pct), "resets": resets or ""}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return found or None
 
 
 def cached(read, path=None, ttl=90):
@@ -372,7 +407,7 @@ def hook(stdin, gate=None):
     need = need_of(event) if isinstance(event, dict) else None
     if need is None or os.environ.get("CLAUDE_USAGE_GATE", "").lower() in ("off", "0", "false"):
         return 0, ""
-    gate = gate or UsageGate(cached(read_usage))
+    gate = gate or UsageGate(cached(lambda: read_usage(timeout=HOOK_WAIT)))
     why = gate.check(need, models_of(event))
     if not why:
         return 0, ""

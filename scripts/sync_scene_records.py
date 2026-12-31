@@ -146,12 +146,20 @@ def _carrier_name() -> str:
     return store.name(Scope.DELIVERABLE)
 
 
-def _node_names():
-    """``NodeNames`` from the same checkout as :func:`_records`."""
+def _record_ids():
+    """``RecordIds`` from the same checkout as :func:`_records`."""
     _records()  # puts the checkout on sys.path
-    from pythontk import NodeNames
+    from pythontk.core_utils.engines.scene_export.record_ids import RecordIds
 
-    return NodeNames
+    return RecordIds
+
+
+def _standing(records) -> str:
+    """The records whose stored entries stand (``StoredEntries.applies``), in words."""
+    from pythontk.core_utils.engines.scene_export._stored_entries import StoredEntries
+
+    *most, last = [f"`{s.key}`" for s in records.deliverable() if StoredEntries.applies(s)]
+    return f"{', '.join(most)} and {last}"
 
 
 def _handoff():
@@ -572,10 +580,12 @@ def render_records_js(records=None) -> str:
         " * the first in node order (SceneStoreBase.reader_values). `since` is the",
         " * release whose writer first put a GLB's records on these nodes, the",
         " * cure named to a file written before, which no reader reads.",
-        " * @type {Readonly<{name: string, converterRoot: string, number: string, since: string}>} */",
+        " * `id` is the extra an object holds the id in that records point at it by",
+        " * (SceneRecords.OBJECT_ID).",
+        " * @type {Readonly<{name: string, converterRoot: string, number: string, id: string, since: string}>} */",
         f"export const CARRIER = Object.freeze({{ name: '{_carrier_name()}', "
         f"converterRoot: '{records.GLB_CONVERTER_ROOT}', number: '{number}', "
-        f"since: '{_store().CARRIER_SINCE}' }});",
+        f"id: '{records.OBJECT_ID}', since: '{_store().CARRIER_SINCE}' }});",
     ]
     lines += render_media_js(records)
     shapes = [records.shape(spec) for spec in records.glb_records()]
@@ -1061,7 +1071,8 @@ def render_since_cs(records=None) -> str:
         "The release whose writer writes the version unitytk reads of each "
         "record (pythontk RecordSpec.since): what a past version's refusal "
         "names, so a delivery is exported again with a writer that writes "
-        "what this package reads; and how a GLB states a file it embeds."
+        "what this package reads; the property an object's id is; and how a "
+        "GLB states a file it embeds."
     )
     lines += [f"// {line}" for line in _wrap(about, 76)]
     lines += [
@@ -1072,6 +1083,12 @@ def render_since_cs(records=None) -> str:
         "",
         "    /// <summary>The key an 8-bit picture of an HDR map states its range by: its linear texels times it are the map.</summary>",
         f"    internal const string GlbScale = {cs_string(records.GLB_MEDIA.scale)};",
+        "",
+        "    /// <summary>The user property an object of a delivery carries its id in (pythontk SceneRecords.OBJECT_ID).</summary>",
+        f"    public const string ObjectId = {cs_string(records.OBJECT_ID)};",
+        "",
+        "    /// <summary>The property of a USD <c>Skeleton</c> that holds its joints' ids, each with its joint's path (pythontk RecordIds.JOINTS).</summary>",
+        f"    internal const string JointIds = {cs_string(_record_ids().JOINTS)};",
         "",
         "    /// <summary>The release whose writer writes the version unitytk reads of the",
         '    /// <paramref name="key"/> record ("pythontk 0.29.0"), or null where its',
@@ -1544,7 +1561,9 @@ def render_format_md(records=None) -> str:
         "converts at the writer.",
         "- **One version a reader reads.** A record or block of another "
         "version is refused, with a warning, and the file is re-exported; no "
-        "reader keeps a branch for an older shape.",
+        "reader keeps a branch for an older shape. A Maya or Blender scene is no "
+        "such file: records of the version before, its own or those an import "
+        "brought in, stay read there, and what it exports states them in this one.",
         "",
         "## Each fact, by container",
         "",
@@ -1574,13 +1593,25 @@ def render_format_md(records=None) -> str:
         "else under `extras`; a reader ignores an extra it does not know.",
         "- **One key per record, in every file.** The FBX holds a record as "
         "a JSON string user property on a node named `data_export`; the GLB "
-        "holds the record itself -- the same version and shape, its names "
-        "resolved in the GLB's own scene -- as the same JSON string in the "
+        "holds the record itself -- the same version and shape, its ids "
+        "those the GLB's own nodes carry -- as the same JSON string in the "
         "extras of its node `data_export`, under the same key; a USD delivery holds the same JSON "
         "text as the attribute `userProperties:<key>` of the prim "
         "`data_export`, the `animation` record adding each shot's range "
-        f"(a USD holds no takes). {_store().CARRIER_TEXT}.",
-        f"- **One name rule.** {_node_names().TEXT}.",
+        f"(a USD holds no takes). {_store().CARRIER_TEXT}. "
+        "Our exporters write none of these: each states every record on the scene's own, a module's lightmaps, "
+        "shadows and rigs with it, under the names their objects have in the file. A file written before mayatk "
+        "0.42 or blendertk 0.34 still holds them, so a reader keeps the rule.",
+        f"- **One pointing rule.** {_record_ids().TEXT}.",
+        "- **Each write states what the scene says at that moment,** whichever tool writes, "
+        "in the file alone: the scene is read, never changed. "
+        f"Of {_standing(records)}, what the scene has stored stands where nothing "
+        "states otherwise, entry by entry, while its node is still the scene's, on its own "
+        "data node or on that of a module it uses: a delivery opened and exported again, "
+        "imported, referenced or linked keeps its lightmaps and each shadow plane's light. A "
+        "lightmap marker deleted by hand therefore keeps its lightmap until the baker "
+        "reverts it; an entry whose node is gone, or whose name another node took, is in no "
+        "file. The file states all of it on one `data_export`.",
         f"- **One transport.** {records.TRANSPORT.text}.",
         f"- **One media transport.** {records.GLB_MEDIA.text}.",
         "- **Extensions name their readers.** A field only some readers use "
@@ -1658,7 +1689,7 @@ def render_format_md(records=None) -> str:
                 f"### In the GLB: `data_export.{spec.key}`, version {spec.version}",
                 "",
                 "The record itself, as the FBX carries it: the same version and "
-                "shape, its names resolved in the GLB's own scene, its JSON text "
+                "shape, its ids those the GLB's own nodes carry, its JSON text "
                 "in the extras of the node `data_export`.",
             ]
             own = _glb_own(spec.key)

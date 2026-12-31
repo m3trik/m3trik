@@ -14,6 +14,8 @@ import subprocess
 import sys
 
 HOST = "unity"
+#: Seconds a run may take: the delivery is made first (``example_delivery.TIMEOUT``).
+TIMEOUT = 10800
 #: The C# the editor runs, beside this file (with ``UnityStage.cs``).
 DRIVER = "UnityManifestDemo.cs"
 

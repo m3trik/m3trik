@@ -4,7 +4,11 @@
 
 **Nav**: [← parent](../AGENTS.md) · [← root](../../AGENTS.md) · standards: [CODE_STANDARD](../docs/design/CODE_STANDARD.md) · [DOCS_STANDARD](../docs/design/DOCS_STANDARD.md) · [CONTEXT_BUDGET](../docs/design/CONTEXT_BUDGET.md)
 
-**Everyday**: `affected_tests.py <files> [--run]` — the tests a change reaches, run headless one package at a time (CODE_STANDARD §9). `affected_gates.py <files> [--run]` — the fast gates below that a change reaches (the plugin's Stop hook runs both); its run names the docs that describe what a code change touched (`affected_docs.py <files> [--since REF]`), to read against the change; a release's: `affected_docs.py --repo <pkg> --since origin/main --unedited`, the pages that describe what it changed and were left as they were; a sweep's: `affected_docs.py --unreached`, the pages no code change names. `ledger_drift.py check` — ledger entries whose named code moved.
+**Everyday**: `affected_tests.py <files> [--run]` — the tests a change reaches, run headless one package at a time (CODE_STANDARD §9; `--on <machine>`: on one you named, `remote_tree.py`), and the trial over awkward scenes of each listed scene tool it touches (an undoable one given `objects` that has none is named). `affected_gates.py <files> [--run]` — the fast gates below that a change reaches (the plugin's Stop hook runs both); its run names the docs that describe what a code change touched (`affected_docs.py <files> [--since REF]`), to read against the change; a release's: `affected_docs.py --repo <pkg> --since origin/main --unedited`, the pages that describe what it changed and were left as they were; a sweep's: `affected_docs.py --unreached`, the pages no code change names. `ledger_drift.py check` — ledger entries whose named code moved.
+
+**What work cost**: `session_cost.py --since <time>`: minutes and tokens, from the session's log.
+
+**A run's leftovers** (§10): `stop_runs.py <run folder>… [--stop]` ends its headless processes, never a windowed app (use it, not `Stop-Process`); `clean_temp.py [<entry>…] [--delete]` clears its files not in use. Both list first and refuse a wider folder.
 
 ## Generators (fix the generator, never the output)
 
@@ -14,7 +18,7 @@
 | `generate_workspace_inventory.py` (+ `Generate-WorkspaceInventory.ps1`) | `docs/workspace_repo_inventory.{md,json}` | |
 | `sync_unity_samples.py [--check]` | unitytk `Samples~/`, `samples` | Recipes: `unity_samples/`. Maya: local, `push.ps1`; `PRODUCER = "python"`: here. |
 | `generate_readme_diagrams.py [--check] [--prune]` | `docs/diagrams/`, README `diagram:` blocks | |
-| `record_demos.py <demo…>` | each tool's demo: one segment, `<demo>.gif` beside its guide; several, a GIF each and `<demo>.mp4` | Scenarios: `demos/` (`HOST`: maya, unity, qt). A page demo needs Playwright + Edge in the launcher's Python; `--compose-only` rewords captions without recording. `front_page` (tentacle's `docs/demo.gif`) and `workflow` need `MAYATK_TEST_ASSETS`; `workflow`'s last beat records in a Blender its run launches (`demos/blender_host.py`). |
+| `record_demos.py <demo…>` | each tool's demo: one segment, `<demo>.gif` beside its guide; several, a GIF each and `<demo>.mp4` | Scenarios: `demos/` (`HOST`: maya, unity, qt). A page demo needs Playwright + Edge; `--compose-only` rewords captions without recording; `--on <machine>` records there. `front_page` (tentacle's `docs/demo.gif`) and `workflow` need `MAYATK_TEST_ASSETS`. |
 | `build_stingray_ao_presets.py [--check]` | `mayatk/mat_utils/shaderfx/Standard_{Masked,Transparent}_AO.sfx` | |
 | `scaffold_unity_part.py <kind> <name>` | a unitytk part: folders, asmdefs, `.meta`s, a failing test | One-off; refuses to overwrite. |
 | `setup_workspace.py [--apply]` | the workspace around a clone of m3trik: the other repos, the `.venv`, the root's instruction files | Plans by default; leaves what exists as it is. |
@@ -48,7 +52,8 @@
 | `sync_github_about.py [--check]` / `--apply` | a repo's GitHub About (description, topics, PyPI homepage) vs its pyproject | `--apply` needs a `gh` login. |
 | `check_layers.py [--check]` / `--update` | undeclared ecosystem import; import up `[tool.m3trik.layers]`; a product or `roles`-forbidden import; an asmdef reference against its `csharp` order (C# without it fails); a name above it or in `[tool.m3trik.names] forbid` | Baselined. |
 | `check_csharp.py [--check]` / `--update` | editor code bypassing the `kernel` (`Undo`, progress bars, `Debug.Log`); an assembly with no `Prior art:`; a `*.g.cs` its generator did not write | `*.g.cs`: strict. |
-| `check_dcc_twins.py --check [--written-once]` | a ledgered twin drifting; an 8+-line body written twice; a host binding overriding its shared class | Without `--check`, reports and exits 0. |
+| `check_dcc_twins.py --check [--written-once]` | a ledgered twin drifting; a body written twice on the new layout, or nearly so between mayatk and blendertk (90% of its tokens; today's pairs frozen, `--written-once --update` lowers them); a host binding overriding its shared class; a private method replaced in silence (neither a hook nor `super()`) | Without `--check`, reports and exits 0. |
+| `check_idioms.py [--check]` / `--update` | code a library function owns, written by hand (`IDIOMS`: `os.replace(` is `ptk.FileUtils.replace_file`'s) | Baselined; a place that cannot call the owner says why in `EXCEPTIONS`. §6 |
 | `check_saved_names.py` / `--update` | a frozen `.ui` stem, widget or record name gone | §5 |
 | `check_version_bump.py <pkg> --published <v>` | a push to `main` push.ps1 did not make shipping changes unversioned | unitytk's and extapps' `publish.yml` |
 | `check_js_types.py` | `tsc --checkJs` errors in `PROJECTS` | No compiler = exit 2. |

@@ -13,6 +13,7 @@ flange 13.5 in radius with its front face :data:`FLANGE_FRONT` ahead of the cent
 on a circle of radius 11.4 (kept clear, but for the holes they come out of).
 """
 import math
+from typing import List, NamedTuple, Tuple
 
 #: How far a filter's flange face stands ahead of the filter's centre: ``example.FLANGE`` is its seat plus this.
 FLANGE_FRONT = 8.6
@@ -35,12 +36,34 @@ LEGEND_DROP = 2.35
 LED_SPOTS = {"FAULT_LED": (CONTROLLER[0] - 2.6, CONTROLLER[1] - 1.9, CONTROLLER[2] + 4.4),
              "OK_LED": (CONTROLLER[0] + 2.6, CONTROLLER[1] - 1.9, CONTROLLER[2] + 4.4)}
 ROOM_WALL = 4.0  # a room wall's thickness
-FLOOR_TILE, FLOOR_TILES = 65.7, 5  # a floor tile's width, and how many its map holds each way (``example._Tools.SURFACES``)
-WALL_TILE = 179.0  # how much wall its map spans (``example._Tools.SURFACES``): 1.79 m of painted plaster
+#: The room's one atlas (``example._Tools.SURFACES["ROOM"]``): each surface's region, in texels from the atlas's top left
+#: corner, and the centimeters it holds across and down. Every surface is cut into pieces of its region laid over one
+#: another, so all of it wears the region's full resolution however far it runs (the office's modules did the same). A
+#: region's outer :data:`ATLAS_GUTTER` texels repeat its edge, for the mips.
+ATLAS_SIZE, ATLAS_GUTTER = 4096, 8
+MODULE = 196.15  # the square a floor, a wall or a ceiling repeats: a quarter of the room's side, three tiles
+ATLAS = {
+    "FLOOR": ((0, 0, 2048, 2048), (MODULE, MODULE)),
+    "CEILING": ((0, 2048, 2048, 4096), (MODULE, MODULE)),
+    "WALL": ((2048, 0, 4096, 2048), (MODULE, MODULE)),
+    "DOOR": ((2048, 2048, 3072, 4096), (104.0, 200.0)),
+    "BASEBOARD": ((3072, 2048, 3232, 4096), (14.2, MODULE)),  # its face from the floor up, then its top
+    "FRAME": ((3232, 2048, 3392, 4096), (14.8, 210.0)),  # one side, its face, its other side
+    "STEEL": ((3392, 2048, 3552, 4096), (13.9, MODULE)),
+}
 BASEBOARD = (13.0, 1.2)  # a baseboard's height and thickness
 #: The room's door: its leaf's width and height (its map's extent), and its frame's width and how far it stands off
 #: the wall, the leaf half as far.
 ENTRY, ENTRY_FRAME = (104.0, 200.0), (10.0, 2.4)
+ENTRY_LEAF = 1.6  # how far the door's leaf stands off the wall: before the baseboard behind it, behind its frame
+WALL_ANGLE = (2.0, 0.4)  # the ceiling's edge trim: its width along the walls, and how far it hangs under the panels
+#: The air pipe's way through the wall behind the unit (the finished set's ``DUCT``): its height and its radius.
+WALL_HOLE = (141.0, 10.4)
+#: How often each tile of the room stands in it (:func:`room_tiles`): one mesh each, instanced, as the office it is laid out
+#: like was built. The wall behind the unit has the air pipe's way through it: its lower half is a piece of its own.
+TILES = {"FLOOR": 4, "WALL": 14, "BASEBOARD": 4, "CEILING": 4, "TRIM": 4}
+#: Every part of the room, all under the one group ``ROOM``.
+ROOM_PARTS = tuple("%s_%d" % (name, index + 1) for name, count in TILES.items() for index in range(count)) + ("WALL_DUCT", "ENTRY")
 #: The latch's handle, by a locking T-handle as an enclosure wears one (chromed die-cast zinc: 7 to 10 cm across its
 #: grip, its lock's barrel under 3, standing 3 to 4 off its door): the radius of its rosette on the door, of its neck,
 #: of the barrel its lock sits in and of the lock's plug, and its grip's ``(length, width, depth)``.
@@ -319,6 +342,100 @@ class _Mesh:
         return node
 
 
+class _Sheet:
+    """A flat-sided surface laid over the room's atlas (:data:`ATLAS`): rectangles of its regions, each cut where its
+    region repeats, their corners welded into one mesh whose one side faces the room."""
+
+    def __init__(self):
+        self.points, self.found, self.counts, self.connects, self.us, self.vs = [], {}, [], [], [], []
+
+    def _face(self, corners):
+        """One polygon: its ``(point, (across, down) in texels)`` corners, counter-clockwise as the room sees it."""
+        self.counts.append(len(corners))
+        for point, (across, down) in corners:
+            key = tuple(round(v, 3) for v in point)
+            if key not in self.found:
+                self.found[key] = len(self.points)
+                self.points.append(point)
+            self.connects.append(self.found[key])
+            self.us.append(across / ATLAS_SIZE)
+            self.vs.append(1.0 - down / ATLAS_SIZE)
+
+    def lay(self, origin, right, up, size, region, start=(0.0, 0.0), along=False, hole=None, spans=None, miter=(0.0, 0.0)):
+        """The rectangle *size* ``(width, height)`` from its lower left corner *origin* along *right* and *up* (its viewer
+        sees ``right x up``), in *region*, whose pattern begins *start* before it. *along*: a strip, whose length (its
+        width) runs down the region and whose height runs across it. *hole*: ``(across, up, radius)`` of a round opening.
+        *spans*: the centimeters the region holds here, where not its own. *miter*: how far each end is drawn in at its
+        foot and at its head."""
+        (x0, y0, x1, y1), own = ATLAS[region]
+        spans = spans or own
+        repeat = spans[::-1] if along else spans
+        texels = [(high - low - 2.0 * ATLAS_GUTTER) / span for low, high, span in ((x0, x1, spans[0]), (y0, y1, spans[1]))]
+
+        def face(spots):
+            """The polygon through *spots* ``(across, up)``, in the repeat its middle is in."""
+            low, high = ([op(spot[i] for spot in spots) for i in (0, 1)] for op in (min, max))
+            cell = [math.floor(((low[i] + high[i]) / 2.0 + start[i]) / repeat[i]) for i in (0, 1)]
+            corners = []
+            for s, t in spots:
+                drawn = miter[0] + (miter[1] - miter[0]) * t / size[1]
+                s = min(max(s, drawn), size[0] - drawn)
+                a, b = s + start[0] - cell[0] * repeat[0], t + start[1] - cell[1] * repeat[1]
+                across, down = (b, a) if along else (a, spans[1] - b)
+                corners.append(([origin[i] + right[i] * s + up[i] * t for i in range(3)],
+                                (x0 + ATLAS_GUTTER + across * texels[0], y0 + ATLAS_GUTTER + down * texels[1])))
+            self._face(corners)
+
+        cuts = [_spans(0.0, size[i], repeat[i], -start[i]) for i in (0, 1)]
+        ring = []
+        if hole:
+            ring = self._opening(hole)
+            half = hole[2] * self.SQUARE
+            cuts = [_cut(cut, (hole[i] - half, hole[i] + half)) for i, cut in enumerate(cuts)]
+            for (inner, outer), (after, beyond) in zip(ring, ring[1:] + ring[:1]):
+                face([outer, beyond, after, inner])
+        for a, b in cuts[0]:
+            for c, d in cuts[1]:
+                if hole and abs((a + b) / 2.0 - hole[0]) < half and abs((c + d) / 2.0 - hole[1]) < half:
+                    continue
+                spots = []
+                for (s, t), (u, v) in (((a, c), (b, c)), ((b, c), (b, d)), ((b, d), (a, d)), ((a, d), (a, c))):
+                    between = [spot for _inner, spot in ring if abs((spot[0] - s) * (v - t) - (spot[1] - t) * (u - s)) < 1e-6
+                               and 1e-6 < (spot[0] - s) * (u - s) + (spot[1] - t) * (v - t) < (u - s) ** 2 + (v - t) ** 2 - 1e-6]
+                    spots += [(s, t)] + sorted(between, key=lambda spot, s=s, t=t: abs(spot[0] - s) + abs(spot[1] - t))
+                face(spots)
+        return self
+
+    #: The square of quads about an opening, by the opening's own size.
+    SQUARE = 1.5
+
+    @classmethod
+    def _opening(cls, hole, sides=8):
+        """``[(on the opening, on the square about it)]`` round a *hole*, from its lower left corner, *sides* to a side."""
+        s, t, radius = hole
+        ring = []
+        for k in range(4 * sides):
+            angle = math.radians(225.0 + 90.0 * k / sides)
+            x, y = math.cos(angle), math.sin(angle)
+            out = radius * cls.SQUARE / max(abs(x), abs(y))
+            ring.append(((s + radius * x, t + radius * y), (s + out * x, t + out * y)))
+        return ring
+
+    def make(self, name, shade, pivot=(0.0, 0.0, 0.0)):
+        """The mesh *name*, its points about *pivot*, where its transform stands."""
+        import maya.api.OpenMaya as om
+        import maya.cmds as cmds
+
+        points = [om.MPoint(*[point[i] - pivot[i] for i in range(3)]) for point in self.points]
+        fn = om.MFnMesh()
+        node = om.MFnDagNode(fn.create(points, self.counts, self.connects)).fullPathName()
+        fn.setUVs(self.us, self.vs)
+        fn.assignUVs(self.counts, list(range(len(self.us))))
+        node = cmds.rename(node, name)
+        cmds.xform(node, translation=pivot, worldSpace=True)
+        return _Mesh.finish(node, shade, 0.0, soft=30.0)
+
+
 #: How much painted steel its photo spans (``example._Tools.PLATE_SHARE``): 1.1 m of a plate, no copy of it tiling.
 PLATE_TILE = 110.0
 
@@ -342,6 +459,12 @@ def _spans(lo, hi, step, offset=0.0):
         k += 1
     cuts.append(hi)
     return list(zip(cuts, cuts[1:]))
+
+
+def _cut(spans, at):
+    """*spans* cut at each of *at* too."""
+    edges = sorted({spans[0][0]} | {high for _low, high in spans} | {v for v in at if spans[0][0] < v < spans[-1][1]})
+    return [(low, high) for low, high in zip(edges, edges[1:]) if high - low > 1e-6]
 
 
 class _Face:
@@ -787,11 +910,11 @@ def status_led(name, at, material):
 
 
 def _walls(interior):
-    """Each wall of the room *interior*: ``{facing: (its inner face, its length along that face)}``."""
+    """Each wall of the room *interior*: ``{facing: (its inner face at the floor, its length along that face)}``."""
     x0, y0, z0, x1, _y1, z1 = interior
     t = ROOM_WALL
-    return {"z": (_Face(((x0 + x1) / 2, y0, z0 + t / 2), "z"), x1 - x0 + t),
-            "-z": (_Face(((x0 + x1) / 2, y0, z1 - t / 2), "-z"), x1 - x0 + t),
+    return {"z": (_Face(((x0 + x1) / 2, y0, z0 + t / 2), "z"), x1 - x0 - t),
+            "-z": (_Face(((x0 + x1) / 2, y0, z1 - t / 2), "-z"), x1 - x0 - t),
             "x": (_Face((x0 + t / 2, y0, (z0 + z1) / 2), "x"), z1 - z0 - t),
             "-x": (_Face((x1 - t / 2, y0, (z0 + z1) / 2), "-x"), z1 - z0 - t)}
 
@@ -885,105 +1008,114 @@ def services(interior, material, unit_at, unit_size):
     return mesh.join("SERVICES", pieces, (middle, y0, back))
 
 
-def floor(interior, material):
-    """``FLOOR``: one slab under the room *interior* and its walls, its transform at its centre, its top on the ground
-    (0.4 thin, below it). Its tiles are its map's (``example._Tools.SURFACES``), laid from the back left corner and
-    sized so whole ones reach from wall to wall both ways, each near :data:`FLOOR_TILE`."""
-    x0, y0, z0, x1, _y1, z1 = interior
-    t = ROOM_WALL
-    at = ((x0 + x1) / 2, y0 - 0.2, (z0 + z1) / 2)
-    node = _Mesh.join("FLOOR", [_Mesh.box((x1 - x0 + t, 0.4, z1 - z0 + t), at, material("FLOOR"), 0.0, segments=1)], at)
-    spans = [span - t for span in (x1 - x0, z1 - z0)]  # between the walls' faces
-    across, deep = [span / round(span / FLOOR_TILE) * FLOOR_TILES for span in spans]
-    return _Mesh.world_uvs(node, (across, FLOOR_TILE * FLOOR_TILES, deep), origin=(x0 + t / 2, y0, z0 + t / 2))
+class RoomTile(NamedTuple):
+    """One mesh of the room and where it stands."""
+
+    names: Tuple[str, ...]
+    size: Tuple[float, float]  #: its width and its height (a floor's or a ceiling's: its depth)
+    places: List[Tuple[Tuple[float, float, float], float]]  #: each one's ``(place, turn about Y)``
+
+
+def room_tiles(interior):
+    """``{name: RoomTile}``: the room *interior* (:func:`room`) laid out, but for its door.
+
+    A floor's or a ceiling's tile stands about its middle, a quarter of it, every one the same way round: the pattern
+    runs on from each to the next. A wall's stands about its foot's middle and faces the room: two to a wall, in two
+    rows over the baseboard. A baseboard and the ceiling's edge trim run a wall's length, their corners mitered."""
+    x0, y0, z0, x1, y1, z1 = interior
+    walls = [(_walls(interior)[facing][0], turn) for facing, turn in (("z", 0.0), ("x", 90.0), ("-z", 180.0), ("-x", 270.0))]
+    side, foot, row = 4.0 * MODULE, BASEBOARD[0], (y1 - y0 - BASEBOARD[0]) / 2.0
+    middle, quarters = ((x0 + x1) / 2.0, (z0 + z1) / 2.0), [(x, z) for z in (-MODULE, MODULE) for x in (-MODULE, MODULE)]
+
+    def flat(height):
+        return [((middle[0] + x, height, middle[1] + z), 0.0) for x, z in quarters]
+
+    def on_walls(spots):
+        return [(tuple(face.point(u, v, 0.0)), turn) for face, turn in walls for u, v in spots]
+
+    panels = on_walls([(u, foot + v) for v in (0.0, row) for u in (-MODULE, MODULE)])
+    laid = {"FLOOR": ((side / 2.0, side / 2.0), flat(y0)),
+            "WALL": ((side / 2.0, row), panels[2:]),  # the first two are the wall behind the unit's lower half
+            "BASEBOARD": ((side, foot), on_walls([(0.0, 0.0)])),
+            "CEILING": ((side / 2.0, side / 2.0), flat(y1)),
+            "TRIM": ((side, WALL_ANGLE[0]), on_walls([(0.0, y1 - y0 - WALL_ANGLE[1])]))}
+    tiles = {name: RoomTile(tuple("%s_%d" % (name, index + 1) for index in range(TILES[name])), size, places)
+             for name, (size, places) in laid.items()}
+    tiles["WALL_DUCT"] = RoomTile(("WALL_DUCT",), (side, row), on_walls([(0.0, foot)])[:1])
+    return tiles
+
+
+def _room_tile(name, size, material):
+    """The mesh of the room's tile *name* (:func:`room_tiles`), at the origin, facing +Z (a floor's up, a ceiling's down).
+
+    A wall's rows are a little under the pattern's own height, which is pressed into each: the plaster runs on from one
+    to the next."""
+    (width, height), half = size, size[0] / 2.0
+    right, up, out, sheet = (1, 0, 0), (0, 1, 0), (0, 0, 1), _Sheet()
+    if name == "FLOOR":
+        sheet.lay((-half, 0.0, height / 2.0), right, (0, 0, -1), size, name)
+    elif name == "CEILING":
+        start = MODULE * 5.0 / 6.0  # half a panel along each wall
+        sheet.lay((-half, 0.0, -height / 2.0), right, out, size, name, start=(start, start))
+    elif name == "BASEBOARD":
+        thick = BASEBOARD[1]
+        sheet.lay((-half, 0.0, thick), right, up, size, name, along=True, miter=(thick, thick))
+        sheet.lay((-half, height, thick), right, (0, 0, -1), (width, thick), name, start=(0.0, height), along=True, miter=(thick, 0.0))
+    elif name == "TRIM":
+        wide, drop = WALL_ANGLE
+        sheet.lay((-half, 0.0, 0.0), right, out, size, "STEEL", along=True, miter=(0.0, wide))
+        sheet.lay((-half, 0.0, wide), right, up, (width, drop), "STEEL", start=(0.0, wide), along=True, miter=(wide, wide))
+    else:
+        hole = (half, WALL_HOLE[0] - BASEBOARD[0], WALL_HOLE[1]) if name == "WALL_DUCT" else None
+        sheet.lay((-half, 0.0, 0.0), right, up, size, "WALL", hole=hole, spans=(MODULE, height))
+    return sheet.make(name, material("ROOM"))
 
 
 def entry(face, u, material):
     """``ENTRY``: the room's door on the wall *face*, its middle *u* along it: a leaf its photo covers (its lever, its
-    window and its hinges the photo's), no thicker than it stands off the wall."""
-    import maya.api.OpenMaya as om
-
-    (width, height), off = ENTRY, ENTRY_FRAME[1] / 2.0
-    at = face.point(u, height / 2.0, 0.0)
-    node = _Mesh.join("ENTRY", [face.box(u, height / 2.0, off / 2.0, (width, height, off), material("ENTRY"), 0.0)], at)
-    found = om.MSelectionList()
-    found.add(node)
-    mesh = om.MFnMesh(found.getDagPath(0).extendToShape())
-    counts, ids = mesh.getVertices()
-    points = mesh.getPoints(om.MSpace.kWorld)
-    corners = [[points[v][i] - at[i] for i in range(3)] for v in ids]
-    us = [sum(p[i] * face.right[i] for i in range(3)) / width + 0.5 for p in corners]  # as its viewer sees it
-    vs = [p[1] / height + 0.5 for p in corners]
-    mesh.clearUVs()
-    mesh.setUVs(us, vs)
-    mesh.assignUVs(counts, list(range(len(ids))))
-    return node
+    window and its hinges the photo's) in a frame that stands before it. Its transform at the leaf's middle, on the wall."""
+    (width, tall), (frame, off), leaf = ENTRY, ENTRY_FRAME, ENTRY_LEAF
+    right, up, out = face.right, (0, 1, 0), face.normal
+    back = [-c for c in out]
+    half, sheet = width / 2.0, _Sheet()
+    sheet.lay(face.point(u - half, 0.0, leaf), right, up, (width, tall), "DOOR")
+    for low, first, last in ((u - half - frame, 0.0, leaf), (u + half, leaf, 0.0)):  # each jamb: a side, its face, a side
+        high = low + frame
+        sheet.lay(face.point(low, 0.0, first), out, up, (off - first, tall + frame), "FRAME", start=(first, 0.0))
+        sheet.lay(face.point(low, 0.0, off), right, up, (frame, tall + frame), "FRAME", start=(off, 0.0))
+        sheet.lay(face.point(high, 0.0, off), back, up, (off - last, tall + frame), "FRAME", start=(off + frame, 0.0))
+    sheet.lay(face.point(u - half, tall, leaf), right, out, (width, off - leaf), "FRAME", start=(0.0, leaf), along=True)
+    sheet.lay(face.point(u - half, tall, off), right, up, (width, frame), "FRAME", start=(0.0, off), along=True)
+    sheet.lay(face.point(u - half - frame, tall + frame, off), right, back, (width + 2.0 * frame, off), "FRAME",
+              start=(0.0, off + frame), along=True)
+    return sheet.make("ENTRY", material("ROOM"), face.point(u, tall / 2.0, 0.0))
 
 
-def room(interior, material, doorway=("-z", 0.8), cell=60.0):
-    """``FLOOR``, ``WALL``, ``TRIM``, ``ENTRY`` and ``CEILING``: a plain office's room, returned in that order.
+def room(interior, material, doorway=("-z", 0.8)):
+    """``ROOM``: a plain office's room, a group of :data:`ROOM_PARTS`: six meshes and a door in one material and one atlas
+    (:data:`ATLAS`), each mesh instanced wherever it repeats (USER 12-26: "repeated, instanced wall tiles like the office
+    env scene").
 
     *interior*: ``(x0, y0, z0, x1, y1, z1)``. Its four sides are the walls' centre lines (each :data:`ROOM_WALL`
-    thick, so the wall at z0 stands where the old single wall stood), y0 is the floor's top (the floor is 0.4 thin,
-    below it) and y1 the ceiling's underside. Every surface is a closed box, so each face a camera inside sees
-    points into the room.
+    thick), y0 is the floor's top and y1 the ceiling's underside; it is square, four :data:`MODULE` a side. Every part is
+    the one side of it the room sees, so no texel, no triangle and no light is spent where none looks.
 
-    - ``FLOOR``: one tiled slab, under the walls too.
-    - ``WALL``: four plain walls of painted plaster, their map laid by world position. Nothing else hangs on one (USER
-      11-28: "get rid of the extra wall widgets").
-    - ``TRIM``: a baseboard along each wall, and the door's frame.
-    - ``ENTRY``: the room's door, on the wall *doorway* names (``"-x"``, ``"x"``, ``"-z"`` or ``"z"``), its centre
-      that fraction along the wall.
-    - ``CEILING``: a suspended ceiling, *cell* square tiles in a steel T-bar grid on the world's grid (bars at
-      x, z = k * *cell*), its trim along the walls, closed above. Fixtures hang at a cell's centre.
+    - ``FLOOR_1`` on: white tiles, whole from wall to wall.
+    - ``WALL_1`` on, and ``WALL_DUCT`` behind the unit, the air pipe's way through it cut (:data:`WALL_HOLE`). Nothing
+      hangs on a wall (USER 11-28: "get rid of the extra wall widgets"); each stands on its ``BASEBOARD``.
+    - ``ENTRY``: the room's door in its frame, on the wall *doorway* names (``"-x"``, ``"x"``, ``"-z"`` or ``"z"``), its
+      centre that fraction along the wall.
+    - ``CEILING_1`` on: a suspended ceiling's panels in their bars, a ``TRIM`` along the walls. A panel is centered over
+      each quarter of the room, where its fixtures hang (``example.FIXTURES``).
     """
-    mesh = _Mesh
-    x0, y0, z0, x1, y1, z1 = interior
-    t = ROOM_WALL
-    wall_shade, trim, steel = material("WALL"), material("TRIM"), material("STEEL")
-    height = y1 - y0 + 2.0  # into the ceiling's grid
-    floor_node = floor(interior, material)
-    inner = _walls(interior)
-    middle = ((x0 + x1) / 2, y0, (z0 + z1) / 2)
-    pieces = [face.box(0, height / 2.0, -t / 2.0, (length, height, t), wall_shade, 0.0)
-              for face, length in inner.values()]
-    walls = mesh.world_uvs(mesh.join("WALL", pieces, middle), WALL_TILE)
+    import maya.cmds as cmds
 
-    # The door in its frame, and a baseboard along each wall, cut where the frame stands. No bevel: on an edge against
-    # the wall or the floor it opened a groove, a dotted black line in a viewport.
-    entry_face, u = _doorway(interior, doorway)
-    (width, tall), (frame, off) = ENTRY, ENTRY_FRAME
-    half = width / 2.0 + frame
-    pieces = [entry_face.box(u + side * (width + frame) / 2.0, (tall + frame) / 2.0, off / 2.0, (frame, tall + frame, off),
-                             trim) for side in (-1, 1)]
-    pieces.append(entry_face.box(u, tall + frame / 2.0, off / 2.0, (width, frame, off), trim))
-    for face, length in inner.values():
-        runs = [(-length / 2.0, length / 2.0)]
-        if face.at == entry_face.at:
-            runs = [(-length / 2.0, u - half), (u + half, length / 2.0)]
-        for a, b in runs:
-            pieces.append(face.box((a + b) / 2.0, BASEBOARD[0] / 2.0, BASEBOARD[1] / 2.0, (b - a,) + BASEBOARD, trim))
-    trim_node = mesh.join("TRIM", pieces, middle)
-    entry_node = entry(entry_face, u, material)
-
-    # The ceiling: tiles in a T-bar grid, the trim along the walls, a slab closing it above.
-    tiles = []
-    lo_x, hi_x, lo_z, hi_z = x0 + t / 2, x1 - t / 2, z0 + t / 2, z1 - t / 2
-    for a, b in _spans(lo_x, hi_x, cell):
-        for c, e in _spans(lo_z, hi_z, cell):
-            if min(b - a, e - c) < 2.0:  # a sliver at a wall: the trim covers it
-                continue
-            tiles.append(mesh.box((b - a - 1.0, 1.0, e - c - 1.0), ((a + b) / 2, y1 + 0.5, (c + e) / 2),
-                                  material("FILTER_NEW"), 0, segments=1))  # the bars cover its edges
-    for a, _b in _spans(lo_x, hi_x, cell)[1:]:
-        tiles.append(mesh.box((1.2, 1.2, hi_z - lo_z), (a, y1 + 0.2, (lo_z + hi_z) / 2), steel, 0.1, segments=1))
-    for c, _e in _spans(lo_z, hi_z, cell)[1:]:
-        tiles.append(mesh.box((hi_x - lo_x, 1.2, 1.2), ((lo_x + hi_x) / 2, y1 + 0.2, c), steel, 0.1, segments=1))
-    for x in (lo_x + 1.0, hi_x - 1.0):
-        tiles.append(mesh.box((2.0, 1.6, hi_z - lo_z), (x, y1 + 0.4, (lo_z + hi_z) / 2), steel, 0.1, segments=1))
-    for z in (lo_z + 1.0, hi_z - 1.0):
-        tiles.append(mesh.box((hi_x - lo_x, 1.6, 2.0), ((lo_x + hi_x) / 2, y1 + 0.4, z), steel, 0.1, segments=1))
-    tiles.append(mesh.box((x1 - x0 + t, t, z1 - z0 + t), ((x0 + x1) / 2, y1 + 2.0 + t / 2, (z0 + z1) / 2),
-                          wall_shade, 0, segments=1))
-    ceiling = mesh.join("CEILING", tiles, ((x0 + x1) / 2, y1, (z0 + z1) / 2))
-    return floor_node, walls, trim_node, entry_node, ceiling
+    group = cmds.group(empty=True, name="ROOM")
+    for name, tile in room_tiles(interior).items():
+        first = cmds.rename(cmds.parent(_room_tile(name, tile.size, material), group)[0], tile.names[0])
+        for own in tile.names[1:]:
+            cmds.rename(cmds.instance(first)[0], own)
+        for own, (place, turn) in zip(tile.names, tile.places):
+            cmds.xform(own, translation=place, rotation=(0.0, turn, 0.0), worldSpace=True)
+    cmds.parent(entry(*_doorway(interior, doorway), material), group)
+    return group

@@ -285,10 +285,11 @@ class TestReviewEvasions(unittest.TestCase):
         self.assertIn("ctx.Raise", found["bypass: AFix.cs: ctx?.Issue"])
 
     def test_a_null_safe_extension_called_through_a_null_check_is_refused(self):
-        """2026-11-04 review: the kernel's ``Raise``, ``Log``, ``Created``,
-        ``Destroy`` and ``AddComponent`` work on a null context, so ``ctx?.`` skips
-        the edit or the line when there is none; a ternary that calls ``Issue``
-        only on a context drops the problem as ``ctx?.Issue`` does."""
+        """2026-11-04 review: the kernel's edits and reports work on a null
+        context, so ``ctx?.`` skips the edit or the line when there is none; a
+        ternary that calls ``Issue`` only on a context drops the problem as
+        ``ctx?.Issue`` does. 2026-12-24 review: the later edits (``Give``,
+        ``Set``, ``Edited``, ``Create``, ``GetOrAdd``, ``Edit``) went unseen."""
         files = {
             "Pkg/Features/A/Editor/AFix.cs": """\
                 class AFix {
@@ -298,6 +299,12 @@ class TestReviewEvasions(unittest.TestCase):
                         ctx?.Created(go);
                         ctx ?. Destroy(go);
                         ctx?.AddComponent<Collider>(go);
+                        ctx?.Give<Collider>(go, held, fill, "a", ref changed);
+                        ctx?.Set(go, fill, "a", ref changed);
+                        ctx?.Edited(go);
+                        ctx?.Create(at, "a");
+                        ctx?.GetOrAdd<Collider>(go, "a");
+                        ctx?.Edit(go, make, "a");
                         var i = ctx != null ? ctx.Issue("b", "dropped") : null;
                         ctx.Raise("c", "said either way");
                         ctx.AddComponent<Collider>(go);
@@ -317,10 +324,16 @@ class TestReviewEvasions(unittest.TestCase):
             [
                 "bypass: AFix.cs: ctx != null ? ctx.Issue",
                 "bypass: AFix.cs: ctx?.AddComponent",
+                "bypass: AFix.cs: ctx?.Create",
                 "bypass: AFix.cs: ctx?.Created",
                 "bypass: AFix.cs: ctx?.Destroy",
+                "bypass: AFix.cs: ctx?.Edit",
+                "bypass: AFix.cs: ctx?.Edited",
+                "bypass: AFix.cs: ctx?.GetOrAdd",
+                "bypass: AFix.cs: ctx?.Give",
                 "bypass: AFix.cs: ctx?.Log",
                 "bypass: AFix.cs: ctx?.Raise",
+                "bypass: AFix.cs: ctx?.Set",
             ],
         )
         self.assertIn("ctx.Raise", found["bypass: AFix.cs: ctx != null ? ctx.Issue"])

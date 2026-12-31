@@ -21,6 +21,8 @@ an expression) are each built in a mayapy this run starts and
   goes back the same way (``.pull``);
 * sent there again from the scene that return made, and held to Maya's source
   as the first landing was (``.again``);
+* returned again from that second landing, held to Maya's source as the first
+  return was and counted against it (``.twice``);
 * edited in Blender as a person would, and converted: what the edit changed in
   what arrives, each node held to where Blender had it.
 
@@ -31,9 +33,11 @@ and what did not come back; per edit, what it changed. It is the statement of
 where every transfer stands, its known defects included (each in the
 backlog), so a transfer that changes, better or worse, fails this suite until
 the table is written again on purpose (``RIG_TRANSFER_WRITE=1``), and the diff
-is the review. Two things hold whatever the table says: a scene that went
-there and back draws there again what it drew, and an edit made in Blender
-arrives in Maya as it was made.
+is the review. Three things hold whatever the table says: a scene that went
+there and back draws there again what it drew, a scene that went there and
+back twice is the scene that went once, and an edit made in Blender arrives in
+Maya as it was made. What two readings may differ by and be one is
+``nearness.py``'s, and a run with a step that failed writes no table.
 
 Every app is one this run starts and waits on, never one a person opened
 (``RIG_TRANSFER_WORKERS`` lanes at once, each a mayapy and a Blender in
@@ -46,6 +50,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -58,11 +63,13 @@ for _root in reversed(ROOTS):
     if _root not in sys.path:
         sys.path.insert(0, _root)
 
-if str(HERE.parent) not in sys.path:
-    sys.path.insert(0, str(HERE.parent))
+for _here in (HERE.parent, HERE):
+    if str(_here) not in sys.path:
+        sys.path.insert(0, str(_here))
 
 import pythontk as ptk  # noqa: E402
 
+import nearness  # noqa: E402
 import section_watch  # noqa: E402
 
 #: The table of record.
@@ -78,11 +85,7 @@ WORKERS = 4
 #: Seconds one app's step may take.
 TIMEOUT = 3600
 #: How a send carries a fixture: baked, and (a rig) with its rig.
-MODES = ("auto", "rig")
-#: Two readings within this are one (cm): the carriers write 32-bit floats.
-TOLERANCE_CM = 0.005
-#: And within this share of the larger.
-TOLERANCE_SHARE = 0.02
+MODES = ("bake", "rig")
 #: What an edit made in Blender changes in what arrives in Maya: ``(the facet
 #: of ``maya_driver.changed`` that tells it, the node it names)``.
 EDITS = {
@@ -101,8 +104,25 @@ EDITS = {
 #: How far (cm) a node may arrive from where Blender had it.
 REACH_CM = 0.01
 #: How far past the first landing the second may draw from Maya's source: its
-#: worst mesh point (cm) and its worst turn (what a row names one from).
-AGAIN = {"mesh_cm": REACH_CM, "turn": 1e-2}
+#: worst node and its worst mesh point (cm), and its worst axis.
+AGAIN = {"pos_cm": REACH_CM, "mesh_cm": REACH_CM, "turn": 1e-3, "size": 1e-3}
+#: What of a row says a thing is gone, new or otherwise than it was: each empty, or named below.
+TOLD = ("lost", "gained", "hung", "set", "missing", "extra", "ambiguous", "astray", "skins_bad", "parents_bad", "long_bones", "mesh_bad")
+#: What a rig baked leaves by the person's own choice (:data:`MODES`): what moved it stays behind, and
+#: what it moved comes keyed.
+BAKED = {"lost", "missing", "gained keyed", "keys absent", "keys off"}
+#: What else a row of the table may tell of, and why: ``{(what of the row, the fixtures): why}``.
+KNOWN = {
+    ("gained controller", ("constraints", "frozen", "switch", "weights")): "a curve that leads others comes home tagged as the control it is",
+    ("gained dagPose", ("root_free",)): "a skin with no bind pose is given the one it stands bound in",
+    ("gained locator", ("tube_spline.bake", "tube_docked.bake")): "a group baking left empty comes home drawn as a locator",
+    ("set segmentScaleCompensate", ("tube_spline.bake", "tube_docked.bake")): "a stretched chain's bones take all of their parent's size, its solver gone or not",
+    ("lost link", ("shadow",)): "its rig's members hold the ground plane's history and Maya's own note of its material: the plane lands as a mesh",
+    ("lost attribute", ("shadow",)): "the tools' own notes on one file (`data_internal`: what it was saved from, who writes its shadows) stay with that file",
+    ("lost keyed", ("weights",)): "two pair blends nobody named come home numbered in the other order",
+    ("gained keyed", ("weights",)): "the same two",
+    ("keys absent", ("weights",)): "a constraint's own keyed weights are its influence there, on no node; the way home holds them",
+}
 #: A fixture's lane cost, heaviest first: lanes take them in turn.
 HEAVY = ("tube_docked", "tube_spline", "tube_anchor", "tube_fk", "hik", "articulated", "constraints", "shadow", "branch")
 
@@ -132,10 +152,10 @@ def lanes(names, count):
 def find_blender():
     """blendertk's Blender, or ``None``."""
     try:
-        from blendertk import BlenderConnection
+        from blendertk import BlenderSceneFiles
     except ImportError:
         return None
-    return BlenderConnection.find_blender()
+    return BlenderSceneFiles.find_blender()
 
 
 def find_mayapy():
@@ -162,24 +182,12 @@ def child_env(work, lane):
         TMP=str(temp),
     )
     env[ptk.UserConfig.CONFIG_ROOT_ENV_VAR] = str(Path(work) / "config")
-    env[ptk.TempArtifacts.ROOT_ENV_VAR] = str(temp)
+    env[ptk.TempArtifacts.ROOT_ENV_VAR] = env[ptk.TestSandbox.ROOT_ENV_VAR] = str(temp)
     return env
 
 
-def same(a, b):
-    """Whether two readings are one: numbers within the tolerance, the rest
-    equal."""
-    if isinstance(a, bool) or isinstance(b, bool) or not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
-        if isinstance(a, dict) and isinstance(b, dict):
-            return set(a) == set(b) and all(same(a[k], b[k]) for k in a)
-        if isinstance(a, list) and isinstance(b, list):
-            return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
-        return a == b
-    return abs(a - b) <= TOLERANCE_CM + TOLERANCE_SHARE * max(abs(a), abs(b))
-
-
-def differences(today, recorded):
-    """Each row of *today* that is not *recorded*'s, as a line."""
+def differences(today, recorded, near=nearness.NEAR):
+    """Each row of *today* that is not *recorded*'s (:func:`nearness.same`), as a line."""
     lines = []
     for key in sorted(set(today) | set(recorded)):
         if key not in recorded:
@@ -188,12 +196,61 @@ def differences(today, recorded):
             lines.append(f"{key}: gone")
         else:
             for field in sorted(set(today[key]) | set(recorded[key])):
-                now, was = today[key].get(field), recorded[key].get(field)
-                if field == "pos_at" and now and same(today[key].get("pos"), recorded[key].get("pos")):
-                    continue  # as far off as it was: which of several stands furthest is chance
-                if not same(now, was):
-                    lines.append(f"{key}.{field}: {json.dumps(was)[:200]} -> {json.dumps(now)[:200]}")
+                told = [field, *(measure for measure, at in nearness.MEASURED.items() if at == field)]
+                now, was = ({f: row[f] for f in told if f in row} for row in (today[key], recorded[key]))
+                if not nearness.same(now, was, near):
+                    lines.append(f"{key}.{field}: {json.dumps(was.get(field))[:200]} -> {json.dumps(now.get(field))[:200]}")
     return lines
+
+
+def told_of(row):
+    """What *row* says is not as it was (:data:`TOLD`), each as ``field kind``: a count by its
+    kind, a setting by its name, anything else by the field alone; and its keys that are not."""
+    out = {f"keys {how}" for how in ("off", "absent", "refit") if row.get("keys", {}).get(how)}
+    for field in TOLD:
+        held = row.get(field)
+        if field in ("lost", "gained"):
+            out.update(f"{field} {kind}" for kind in held or ())
+        elif field == "set":
+            out.update(f"set {attr}" for line in held or () for attr in line.partition(": ")[2].split(", "))
+        elif held:
+            out.add(field)
+    return out
+
+
+def unnamed(rows):
+    """Each thing *rows* (``{key: row}``) tell of that neither baking nor :data:`KNOWN` names, as a line."""
+    lines = []
+    for key, row in sorted(rows.items()):
+        name = key.split(".", 1)[0]
+        for what in sorted(told_of(row)):
+            if ".bake" in key and name in fixtures()[1] and (what in BAKED or what.split(" ")[0] in BAKED):
+                continue
+            at_row = key.split(" ", 1)[0]  # less which way it went
+            if not any(what == told and any(at_row == at or at_row.startswith(f"{at}.") for at in where) for told, where in KNOWN):
+                lines.append(f"{key}: {what}")
+    return lines
+
+
+def faults(parts):
+    """Each row of *parts* (``{part: {key: row}}``) that tells of no transfer, as a line: a step
+    that failed, a send that was refused, a number nothing measured. No table holds one."""
+    lines = []
+    for part, rows in sorted(parts.items()):
+        for key, row in sorted(rows.items()):
+            if "error" in row or row.get("ok") is False:
+                lines.append(f"{part} {key}: {str(row.get('error', row))[-600:]}")
+            elif nearness.unmeasured(row):
+                lines.append(f"{part} {key}: not measured, {json.dumps({k: v for k, v in row.items() if nearness.unmeasured(v) or k == 'mesh_bad'})[:300]}")
+    return lines
+
+
+class TestChildEnv(unittest.TestCase):
+    def test_an_app_this_run_starts_raises_a_fault_where_it_is_met(self):
+        with tempfile.TemporaryDirectory() as work:
+            env = dict(child_env(work, "one"), PYTHONPATH=os.path.dirname(os.path.dirname(ptk.__file__)))
+            said = subprocess.run([sys.executable, "-c", "import pythontk as ptk; print(ptk.Containment().strict)"], capture_output=True, text=True, env=env)
+        self.assertEqual(said.stdout.strip(), "True", said.stderr)
 
 
 class TestRigTransfer(unittest.TestCase):
@@ -205,7 +262,7 @@ class TestRigTransfer(unittest.TestCase):
         absent = sorted(app for app, path in cls.apps.items() if not path)
         if absent:
             raise unittest.SkipTest(f"no {' or '.join(absent)} to carry a rig there and back")
-        cls.work = Path(ptk.TempArtifacts("rig_transfer").dir_path())
+        cls.work = Path(ptk.TempArtifacts("rig_transfer", large=True).dir_path())
         cls.out = cls.work / "out"
         cls.out.mkdir()
         #: Each step's ``(sections, problems)`` of the documents it wrote or read.
@@ -225,7 +282,9 @@ class TestRigTransfer(unittest.TestCase):
         if cases:
             cls.step("blender", "edit", {"cases": cases}, "edits")
             cls.edits = cls.step("mayapy", "edit", {"cases": cases}, "edits")
-        if os.environ.get(WRITE_ENV):
+        #: What went wrong on the way: such a run is no table of record.
+        cls.faults = faults(cls.today())
+        if os.environ.get(WRITE_ENV) and not cls.faults:
             table = cls.recorded()
             for part, rows in cls.today().items():
                 table[part] = dict(cls.others(table.get(part) or {}), **rows)
@@ -260,6 +319,11 @@ class TestRigTransfer(unittest.TestCase):
         back = cls.step("mayapy", "back", dict(job, modes=[*MODES, "pull"]), f"lane{index}")
         resent = cls.step("mayapy", "again", job, f"lane{index}")
         again = cls.step("blender", "measure", dict(job, again=True), f"lane{index}_again")
+        back.update(cls.step("mayapy", "twice", job, f"lane{index}"))
+        for key, row in resent.items():  # what Maya said of the scene the return left, opened again
+            returned = back.get(key[: -len(".again")])
+            if returned is not None:
+                returned["reopened"] = row.get("said", {})
         return sends, there, back, dict(again, **{f"{k}.sent": v for k, v in resent.items() if not v.get("ok")})
 
     @classmethod
@@ -310,6 +374,38 @@ class TestRigTransfer(unittest.TestCase):
             lines, [], f"the {part} differ from {TABLE.name}; where that is the change's aim, write it again ({WRITE_ENV}=1)"
         )
 
+    def test_every_step_carried_every_fixture(self):
+        """A crash, a refused send, a lap no one took and a number that is none are no row of
+        the table, and a run that has one writes none. Added: 2026-12-23"""
+        self.assertEqual(self.faults, [])
+        _names, rigs = fixtures()
+        sent = {f"{name}.{mode}" for name in self.chosen() for mode in MODES if mode != "rig" or name in rigs}
+        pulled = {f"{name}.pull" for name in self.chosen()}
+        self.assertEqual(set(self.today()["sends"]), sent)
+        self.assertEqual(set(self.there), sent | pulled | {f"{key}.again" for key in sent})
+        self.assertEqual(set(self.back), sent | pulled | {f"{key}.twice" for key in sent})
+        self.assertEqual(set(self.edits), {case for case in EDITS if case.split(".", 1)[0] in self.chosen()})
+
+    def test_whatever_is_not_as_it_was_has_its_reason(self):
+        """The table takes any number of lost nodes; what of a rig, or of a scene with none, is
+        gone, new or set otherwise is named here with its reason, or is a fault, and no reason
+        outlives its difference. Added: 2026-12-23"""
+        rows = {f"{key} ({way})": row for way, held in (("there", self.there), ("back", self.back)) for key, row in held.items()}
+        self.assertEqual(unnamed(rows), [])
+        told = {(what, key.split(".", 1)[0]) for key, row in rows.items() for what in told_of(row)}
+        named = {(what, at.split(".", 1)[0]) for what, where in KNOWN for at in where}
+        self.assertEqual([known for known in sorted(named - told) if known[1] in self.chosen()], [], "told no more")
+
+    def test_a_control_moves_in_blender_what_it_moves_in_maya(self):
+        """Each rig names controls a person handles, and each thing one moves in Maya it moves
+        there; by how much is the table's. Added: 2026-12-23"""
+        _names, rigs = fixtures()
+        for key, row in sorted(self.there.items()):
+            if key.split(".")[0] in rigs and ".bake" not in key:
+                with self.subTest(key):
+                    self.assertIn("drives", row, "no control of it moves anything in Maya")
+                    self.assertEqual(row["drives"]["idle"], [])
+
     def test_each_send_holds_to_the_table(self):
         self.held("sends")
 
@@ -325,7 +421,7 @@ class TestRigTransfer(unittest.TestCase):
     def test_the_tube_rig_tool_reads_a_tube_that_arrived(self):
         """Its chain, its name and its end controls: what Constrain Ends acts on."""
         for key, row in sorted(self.there.items()):
-            if "tool" in row:
+            if key.startswith("tube_") and ".bake" not in key:
                 with self.subTest(case=key):
                     self.assertEqual(row["tool"], [])
 
@@ -336,9 +432,7 @@ class TestRigTransfer(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(problems, [])
         carried = set().union(*(sections for sections, _ in self.documents.values()))
-        sections = {"materials"}
-        if not os.environ.get(ONLY_ENV):
-            sections |= {"curves", "lights", "machinery", "rig", "shots", "transforms"}
+        sections = set() if os.environ.get(ONLY_ENV) else {"materials", "scene", "shots"}  # a fixture alone may hold none
         self.assertLessEqual(sections, carried, "no document that carries these was checked")
 
     def test_a_scene_there_and_back_draws_there_again_what_it_drew(self):
@@ -354,10 +448,37 @@ class TestRigTransfer(unittest.TestCase):
                 self.assertNotIn("error", row)
                 for field, reach in AGAIN.items():
                     self.assertLessEqual(row[field], first[field] + reach, (field, first.get(field), row.get(field)))
-        for key, row in sorted(self.there.items()):
-            if key.endswith(".again.sent"):
-                with self.subTest(key):
-                    self.fail(row)
+
+    def test_a_scene_there_and_back_twice_is_the_scene_that_went_once(self):
+        """There, back, there again and back again: the second return holds what the
+        first held (no node, key or driven plug more or fewer), stands where it stood
+        and is set as it was set. What the first return left out is the table's; a
+        second lap adds nothing to it."""
+        laps = {key: row for key, row in self.back.items() if key.endswith(".twice")}
+        self.assertEqual(
+            sorted(key[: -len(".twice")] for key in laps),
+            sorted(key for key in self.back if key.endswith(tuple(f".{mode}" for mode in MODES))),
+            "each return was sent there again and returned again",
+        )
+        for key, row in sorted(laps.items()):
+            first = self.back.get(key[: -len(".twice")]) or {}
+            with self.subTest(key):
+                self.assertNotIn("error", row)
+                self.assertEqual(row["since"], {"lost": {}, "gained": {}}, "what the second return holds that the first did not, and the reverse")
+                for field in ("lost", "gained", "hung", "set", "missing", "extra", "keys", "mesh_bad"):
+                    self.assertEqual(row[field], first[field], field)
+                for field, reach in AGAIN.items():
+                    self.assertLessEqual(row[field], first[field] + reach, (field, first.get(field), row.get(field)))
+
+    def test_maya_opens_what_comes_home_without_a_word(self):
+        """No warning and no error of Maya's as it takes a conversion in, nor as it opens the
+        scene that made: a wire it refuses or an attribute it does not know is lost from the
+        scene, and only Maya says so. Added: 2026-12-22"""
+        for key, row in sorted(self.back.items()):
+            with self.subTest(key):
+                self.assertEqual(row["said"], {})
+                if key.endswith(tuple(f".{mode}" for mode in MODES)):  # the scene it made was opened again, and sent
+                    self.assertEqual(row["reopened"], {})
 
     def test_an_edit_made_in_blender_arrives_as_made(self):
         """What a person changed there shows in what arrives, where they
@@ -371,6 +492,7 @@ class TestRigTransfer(unittest.TestCase):
                 self.assertNotIn("error", row)
                 self.assertIn(node, row[facet], row)
                 self.assertLessEqual(row["pos_cm"], REACH_CM, row["pos_at"])
+                self.assertLessEqual(max(row["turn"], row["size"]), AGAIN["turn"], (row["turn_at"], row["size_at"]))
                 if "keys" in row:
                     self.assertEqual((row["keys"]["off"], row["keys"]["absent"]), (0, 0), row["keys"])
 

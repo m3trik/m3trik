@@ -174,7 +174,7 @@ def rebuilt(case, files):
 
 
 from blendertk.env_utils.material_records import MaterialRecords  # noqa: E402
-from blendertk.env_utils.maya_bridge._maya_bridge import MayaBridge  # noqa: E402
+from blendertk.env_utils.ma_file._said import SceneSaid  # noqa: E402
 from blendertk.mat_utils.mat_manifest import MatManifest  # noqa: E402
 
 
@@ -225,7 +225,7 @@ for name in ptk.MaterialCorpus.names(features=("group", "packed", "tiles", "spli
         "delivery statement": run(lambda: (statement_maps(MaterialRecords.entries([worn]), material.name), ())),
         "blendertk MatManifest (delivery, push)": run(lambda: (MatManifest.reading(material), ())),
         "blendertk MatManifest.wire, read back": built_back,
-        "blendertk MayaBridge (push)": run(lambda: entry_row(MayaBridge._material_entry(material))),
+        "blendertk MayaBridge (push)": run(lambda: entry_row(SceneSaid.material(material))),
     }
     results[name] = found
 

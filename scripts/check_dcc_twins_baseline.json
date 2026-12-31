@@ -1,25 +1,19 @@
 {
- "_doc": "Bodies mayatk and blendertk both write over no host, frozen when check_dcc_twins.py --written-once started holding them to the rule (CODE_STANDARD section 14: host-free logic is written once, in pythontk). Shrink it: move a copy to pythontk, or ledger it as a twin with its reason. --written-once --update drops the paid pairs; nothing adds one.",
- "copies": [
-  "mayatk/anim_utils/_curve_optimize.py::_CurveOptimizeInternal._normalize_optimize_level = blendertk/anim_utils/_anim_utils.py::AnimUtils.normalize_optimize_level",
-  "mayatk/anim_utils/blendshape_animator/_blendshape_animator.py::BlendshapeAnimator.edit_apply_tweens = blendertk/anim_utils/blendshape_animator/_blendshape_animator.py::BlendshapeAnimator.edit_apply_tweens",
-  "mayatk/anim_utils/blendshape_animator/_blendshape_animator.py::BlendshapeAnimator.edit_frame_based = blendertk/anim_utils/blendshape_animator/_blendshape_animator.py::BlendshapeAnimator.edit_frame_based",
-  "mayatk/anim_utils/blendshape_animator/_blendshape_animator.py::BlendshapeAnimator.edit_weight_based = blendertk/anim_utils/blendshape_animator/_blendshape_animator.py::BlendshapeAnimator.edit_weight_based",
-  "mayatk/anim_utils/shots/shot_sequencer/sequencer_host.py::SequencerHost.node_icon = blendertk/anim_utils/shots/shot_sequencer/sequencer_host.py::SequencerHost.node_icon",
-  "mayatk/anim_utils/smart_bake/_smart_bake.py::SmartBake.bake = blendertk/anim_utils/smart_bake/_smart_bake.py::SmartBake.bake",
-  "mayatk/core_utils/auto_instancer/_auto_instancer.py::AutoInstancer.__init__ = blendertk/core_utils/auto_instancer/_auto_instancer.py::AutoInstancer.__init__",
-  "mayatk/core_utils/auto_instancer/geometry_matcher.py::GeometryMatcher.__init__ = blendertk/core_utils/auto_instancer/geometry_matcher.py::GeometryMatcher.__init__",
-  "mayatk/edit_utils/macros/_macros.py::MacroManager.apply_saved_macros = blendertk/edit_utils/macros/_macros.py::MacroManager.apply_saved_macros",
-  "mayatk/edit_utils/macros/_macros.py::MacroManager.get_editor_registry = blendertk/edit_utils/macros/_macros.py::MacroManager.get_editor_registry",
-  "mayatk/env_utils/fbx_utils.py::FbxUtils.embed_dependencies = blendertk/env_utils/fbx_utils.py::FbxUtils.embed_dependencies",
-  "mayatk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker._reused_tile = blendertk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker._reused_tile",
-  "mayatk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker._write_in_place = blendertk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker._write_in_place",
-  "mayatk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker.combine_sizes = blendertk/light_utils/lightmap_baker/lightmap_baker.py::LightmapBaker.combine_sizes",
-  "mayatk/light_utils/lightmap_baker/lightmap_records.py::LightmapRecords.fork_lightmap = blendertk/light_utils/lightmap_baker/lightmap_records.py::LightmapRecords.fork_lightmap",
-  "mayatk/light_utils/lightmap_baker/lightmap_records.py::LightmapRecords.heal_lightmap_paths = blendertk/light_utils/lightmap_baker/lightmap_records.py::LightmapRecords.heal_lightmap_paths",
-  "mayatk/node_utils/data_nodes.py::DataNodes._record_scene_source = blendertk/node_utils/data_nodes.py::DataNodes._record_scene_source",
-  "mayatk/rig_utils/shadow_rig/_shadow_rig.py::ShadowRig.unpack_atlas = blendertk/rig_utils/shadow_rig/_shadow_rig.py::ShadowRig.unpack_atlas",
-  "mayatk/rig_utils/telescope_rig.py::TelescopeRig.teardown = blendertk/rig_utils/telescope_rig.py::TelescopeRig.teardown",
-  "mayatk/rig_utils/tube_rig/_tube_rig.py::_TubeRigInternal._report = blendertk/rig_utils/tube_rig/_tube_rig.py::TubeRig._report"
- ]
+ "_doc": "Functions mayatk and blendertk both write over no host, each pair with the tokens its two bodies share, frozen when check_dcc_twins.py --written-once started holding them to the rule (CODE_STANDARD section 14: host-free logic is written once, in pythontk). Shrink it: move the shared half to pythontk (uitk when it is Qt), or ledger it as a twin with its reason. --written-once --update drops the paid pairs and lowers the shorter ones; nothing adds or raises one.",
+ "copies": {
+  "mayatk/anim_utils/_curve_optimize.py::_CurveOptimizeInternal._normalize_optimize_level = blendertk/anim_utils/_anim_utils.py::AnimUtils.normalize_optimize_level": 54,
+  "mayatk/anim_utils/shots/shot_manifest/_shot_manifest.py::_ShotManifestInternal._measure_audio_obj = blendertk/anim_utils/shots/shot_manifest/_shot_manifest.py::_ShotManifestInternal._measure_audio_obj": 70,
+  "mayatk/anim_utils/smart_bake/_smart_bake.py::SmartBake.bake = blendertk/anim_utils/smart_bake/_smart_bake.py::SmartBake.bake": 47,
+  "mayatk/core_utils/script_job_manager.py::ScriptJobManager._dispatch = blendertk/core_utils/script_job_manager.py::ScriptJobManager._dispatch": 64,
+  "mayatk/display_utils/color_id.py::ColorId.get_color = blendertk/display_utils/color_id.py::ColorId.get_color": 59,
+  "mayatk/mat_utils/render_opacity/render_effects.py::RenderEffects.export_record = blendertk/mat_utils/render_opacity/render_effects.py::RenderEffects.export_record": 97,
+  "mayatk/mat_utils/render_opacity/render_effects.py::RenderEffects.refresh_export_metadata = blendertk/mat_utils/render_opacity/render_effects.py::RenderEffects.refresh_export_metadata": 67,
+  "mayatk/mat_utils/texture_path_editor.py::TexturePathEditor._sync_carries = blendertk/mat_utils/texture_path_editor.py::TexturePathEditor._sync_carries": 84,
+  "mayatk/mat_utils/texture_path_editor.py::TexturePathEditor._sync_names = blendertk/mat_utils/texture_path_editor.py::TexturePathEditor._sync_names": 84,
+  "mayatk/mat_utils/texture_path_editor.py::TexturePathEditor.readers = blendertk/mat_utils/texture_path_editor.py::TexturePathEditor.readers": 70,
+  "mayatk/rig_utils/telescope_rig.py::TelescopeRig.teardown = blendertk/rig_utils/telescope_rig.py::TelescopeRig.teardown": 124,
+  "mayatk/rig_utils/tube_rig/_tube_rig.py::_TubeRigInternal._report = blendertk/rig_utils/tube_rig/_tube_rig.py::TubeRig._report": 47,
+  "mayatk/ui_utils/maya_ui_handler.py::MayaUiHandler.__init__ = blendertk/ui_utils/blender_ui_handler.py::BlenderUiHandler.__init__": 85,
+  "mayatk/uv_utils/rizom_bridge/_rizom_bridge.py::RizomUVBridge.run_preset = blendertk/uv_utils/rizom_bridge/_rizom_bridge.py::RizomUVBridge.run_preset": 68
+ }
 }

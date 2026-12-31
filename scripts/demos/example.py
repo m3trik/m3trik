@@ -9,6 +9,9 @@ tools and the cart are real models (:class:`_Tools`), kept outside every repo. T
 import math
 import os
 
+from demos.example_kit import ExampleKit
+from demos.example_models import ROOM_PARTS
+
 #: The sheet, in the Interactive format. ``GASKET`` is named here and left out of the scene by
 #: ``build_scene(gasket=False)``: the one finding the Shot Manifest's Assess has to make. The two steps the user only
 #: watches (IN_01, B03) are one short line each: such a step lasts as long as its voice (about 0.4 s a word), and a
@@ -21,7 +24,7 @@ IN_01,The job,Behind this door is the filter we will replace with the new one on
 ,,,,,travel,UNIT,,,,,,where=VIEW_FRONT,
 ,,,,,ghost,DOOR,,,,,,opacity=0.15; edge=0.85; inside=off,"Seen into: its rim stays, its middle clears, its inner skin hidden"
 ,,,,,highlight,FILTER,,,,,,,
-,,,,,set,FAULT_LED,,,,,,state=red; flash=1,The unit starts faulted: its red light flashes
+,,,,,set,FAULT_LED,,,,,,state=red,Steady red: the filter is due
 SECTION A: Open the unit,,,,,,,,,,,,,
 A01,Open the door,Take the key from the cart; unlock the latch and open the door.,,,,,,,,,,,
 ,,,,,point,KEY,,,,,,,
@@ -52,6 +55,7 @@ B01,Remove the filter,"Take the screwdriver from the cart. Back out the four scr
 ,,,,,hide,FILTER,,B01_5,,,,,
 ,,,,,return,SCREWDRIVER,,,,,,,
 B02,Fit the new filter,Take the new filter from the cart and fit it in its slot.,,,,,,,,,,,
+,,,,,set,FAULT_LED,,,,,,state=red; flash=1,Flashing red: no filter in the slot
 ,,,,,point,NEW_FILTER,,,,,,,
 ,,,,,highlight,NEW_FILTER,,,,,,,
 ,,,,,grab,NEW_FILTER,,,,,,,
@@ -79,7 +83,6 @@ MATERIALS = {
     "FILTER_OLD": ((0.62, 0.58, 0.48), 0.80, 0.0),
     "FILTER_NEW": ((0.90, 0.91, 0.88), 0.70, 0.0),
     "RUBBER": ((0.72, 0.12, 0.10), 0.70, 0.0),
-    "TRIM": ((0.78, 0.79, 0.79), 0.45, 0.0),  # the room's baseboards and its door's frame: white paint
     "PIPE": ((0.06, 0.20, 0.09), 0.50, 0.0),  # the services overhead: a water main's green,
     "PIPE_AIR": ((0.04, 0.12, 0.40), 0.45, 0.0),  # compressed air's blue (a sprinkler line wears HANDLE's red)
     "RECESS": ((0.015, 0.015, 0.015), 0.70, 0.0),  # a screw head's cross recess: near black
@@ -131,16 +134,19 @@ def inputs(sheet):
 def prepare_tools(folder):
     """The tools' images in *folder* (a run's ``sourceimages``), in the demo's colors (``_Tools.prepare``): run by the
     launcher outside the host, which reads them there."""
+    ExampleKit.prepare(folder)
     return _Tools.prepare(folder)
 
 
-#: How the example's surfaces read (``build_scene(look=)``; USER 11-29: "One scene, two looks"): ``photo``, the unit in
-#: photographed steel, the hand tools in their own textures and the printed labels on (the played task, the tools about
+#: How the example's surfaces read (``build_scene(look=)``; USER 11-29: "One scene, two looks"): ``real``, every part and
+#: the room in the finished set's meshes and images (:class:`~demos.example_kit.ExampleKit`: the played task); ``photo``,
+#: the unit in photographed steel, the hand tools in their own textures and the printed labels on (the played task, the tools about
 #: textures); ``flat``, the unit, its parts and the hand tools in plain colors from :data:`MATERIALS`, so a tool's
 #: procedure reads without their detail. The room (:data:`TEXTURED`) and the cart wear their images in either.
-LOOKS = ("photo", "flat")
-#: The room's surfaces, imaged in either look (USER 12-10): its tiled floor, its painted walls, its wooden door.
-TEXTURED = ("FLOOR", "WALL", "ENTRY")
+LOOKS = ("real", "photo", "flat")
+#: The room's one material, imaged in either look (USER 12-10): its tiled floor, its painted walls, its ceiling, its
+#: wooden door and its trim, in one atlas (``example_models.ATLAS``).
+TEXTURED = ("ROOM",)
 
 
 class _Parts:
@@ -275,6 +281,32 @@ class _Parts:
             raise RuntimeError("nothing of %s stands under (%s, %s)" % (node, x, z))
         return hit[0].y
 
+    @classmethod
+    def under(cls, part, ground):
+        """The mesh *ground* under *part*: ``[(its height, the height of what of the part is over it there)]``, a tenth of
+        a centimeter apart."""
+        import maya.api.OpenMaya as om
+        import maya.cmds as cmds
+
+        lowest = {}
+        for mesh in cmds.listRelatives(part, allDescendents=True, type="mesh", fullPath=True, noIntermediate=True):
+            found = om.MSelectionList()
+            found.add(mesh)
+            for x, y, z, _w in om.MFnMesh(found.getDagPath(0)).getPoints(om.MSpace.kWorld):
+                cell = round(x, 1), round(z, 1)
+                if y < lowest.get(cell, (float("inf"),))[0]:
+                    lowest[cell] = y, x, z
+        return [(cls.top(ground, x, z), y) for y, x, z in lowest.values()]
+
+    @classmethod
+    def lay(cls, part, ground, over=0.02):
+        """*part* put down on the mesh *ground*, turned as it is: *over* it where they first meet."""
+        import maya.cmds as cmds
+
+        rise = max(top - y for top, y in cls.under(part, ground)) + over
+        cmds.move(0.0, rise, 0.0, part, relative=True, worldSpace=True)
+        return rise
+
 
 class _Tools:
     """The hand tools and the cart: real models, read from where they are kept outside every repo.
@@ -303,15 +335,10 @@ class _Tools:
     SWAP_FLOOR = 0.08
     #: The room's surfaces and the unit's steel (USER 11-28 night: "the environment needs to be truly photo-real"): each
     #: material's images, kept beside the tools (``SURFACE_CREDITS.txt`` there) and copied into each run as they are.
-    #: The room's are an office's (USER 12-10): a floor of white tiles (``example_models.FLOOR_TILES`` each way), walls
-    #: of painted plaster, a pale cool gray (:data:`example_models.WALL_TILE` of it), and a wooden door.
+    #: The room is an office's (USER 12-10): white tiles, painted plaster, a ceiling's panels, a wooden door, in one atlas.
     SURFACES = {
-        "FLOOR": {"BaseColor": "floor_tiles_diff_2k.jpg", "Normal": "floor_tiles_nor_gl_2k.jpg",
-                  "Roughness": "floor_tiles_rough_2k.jpg"},
-        "WALL": {"BaseColor": "wall_paint_diff_2k.jpg", "Normal": "wall_paint_nor_gl_2k.jpg",
-                 "Roughness": "wall_paint_rough_2k.jpg"},
-        "ENTRY": {"BaseColor": "wood_door_diff_2k.jpg", "Normal": "wood_door_nor_gl_2k.jpg",
-                  "Roughness": "wood_door_rough_2k.jpg"},
+        "ROOM": {"BaseColor": "ROOM_BaseColor.png", "Normal": "ROOM_Normal.png", "Metallic": "ROOM_Metallic.png",
+                 "Roughness": "ROOM_Roughness.png"},
         "DOOR_PAINT": {"BaseColor": "painted_steel_DOOR_PAINT.jpg", "Normal": "painted_steel_nor.jpg",
                        "Roughness": "painted_steel_rough.jpg"},
         "HOUSING": {"BaseColor": "painted_steel_HOUSING.jpg", "Normal": "painted_steel_nor.jpg",
@@ -500,12 +527,19 @@ class _Lights:
     #: The lens's light: its intensity (the office's own lamps are at 35), the stops Arnold's exposure takes it down
     #: (no reader of a map exposes it as a camera does: at none, the floor's was past 3), and its color, a warm white.
     INTENSITY, STOPS, COLOR = 30.0, -2.5, (1.0, 0.87, 0.74)
+    #: How much of the lens's length shines, about its middle, and how wide it throws (Arnold's spread: 1 is a bare glowing
+    #: sheet, a prismatic lens keeps its light off the steep angles). At its whole length and width the lamp ended 18 cm from
+    #: the wall, and burned two spots into it under the ceiling, three times the light around them; so it is half again.
+    LIT, SPREAD = 0.62, 0.6
     #: A spot's cone and edge (degrees) and its falloff (a lens's cosine).
     CONE, PENUMBRA, DROPOFF = 100.0, 10.0, 1.0
     #: A light of the viewport's and an engine's alone: none of Arnold's, and no shadow.
     VIEWPORT = {"useDepthMapShadows": 0, "aiDiffuse": 0.0, "aiSpecular": 0.0}
     #: What a spot gives what moves below it, straight down at :data:`UNIT_Y`: as bright as the baked room around it.
     WORK_LIGHT = 0.5
+    #: How many stops a delivery's lights are raised, the lamps and the spots alike (:meth:`deliver`). An engine shows the
+    #: maps as they are, and at the level the viewport's clips are balanced for a white floor read as mid gray.
+    DELIVERED = 1.7
     #: The light the room's surfaces bounce, which neither the viewport nor an engine's real-time lights work out,
     #: stood in for by two lights of the viewport's own (beside the delivery, not in it): a flat ambient term
     #: (``BOUNCE``), so no surface the spots miss reads as a void, and a wide soft spot with no decay (``FILL``,
@@ -513,6 +547,18 @@ class _Lights:
     #: shadow map, spread over so wide a cone, drew its texels as steps across the cabinet's inside).
     BOUNCE = 0.28
     FILL, FILL_AT, FILL_CONE = 0.6, (60.0, 230.0, 460.0), 110.0
+
+    @staticmethod
+    def deliver():
+        """The lamps a bake renders by and the spots an engine lights what moves with, raised :data:`DELIVERED` stops."""
+        import maya.cmds as cmds
+
+        for lamp in cmds.ls("LIGHT_*_lamp", type="transform"):
+            shape = cmds.listRelatives(lamp, shapes=True, fullPath=True)[0]
+            cmds.setAttr(shape + ".aiExposure", _Lights.STOPS + _Lights.DELIVERED)
+        for spot in cmds.ls("LIGHT_*_spot", type="transform"):
+            shape = cmds.listRelatives(spot, shapes=True, fullPath=True)[0]
+            cmds.setAttr(shape + ".intensity", cmds.getAttr(shape + ".intensity") * 2.0 ** _Lights.DELIVERED)
 
     @staticmethod
     def hang(tools, spots=FIXTURES, ceiling=ROOM[4]):
@@ -533,10 +579,11 @@ class _Lights:
             name = "LIGHT_%d" % (index + 1)
             node = cmds.rename(cmds.duplicate(source)[0], name)
             lamp = cmds.rename(cmds.duplicate(kept)[0], name + "_lamp")
+            cmds.setAttr(lamp + ".scaleX", cmds.getAttr(lamp + ".scaleX") * _Lights.LIT)  # its long side
             spot = cmds.spotLight(name=name + "_spotShape", intensity=_Lights.WORK_LIGHT * drop ** 2, decayRate=2,
                                   coneAngle=_Lights.CONE, penumbra=_Lights.PENUMBRA, dropOff=_Lights.DROPOFF)
             spot = cmds.rename(cmds.listRelatives(spot, parent=True, fullPath=True)[0], name + "_spot")
-            _Lights.of(lamp, intensity=_Lights.INTENSITY, aiExposure=_Lights.STOPS)
+            _Lights.of(lamp, intensity=_Lights.INTENSITY / _Lights.LIT, aiExposure=_Lights.STOPS, aiSpread=_Lights.SPREAD)  # as much light in all
             _Lights.of(spot, **_Lights.VIEWPORT)
             for light in (lamp, spot):
                 light = cmds.parent(light, node)[0]
@@ -700,7 +747,7 @@ def build_scene(fps="ntsc", gasket=True, look="photo", combine=True):
     # The room: floor, walls and a suspended ceiling around every camera; nothing reaches below the ground plane. Overhead,
     # the services run its length, the unit's own ducts rising into its air duct (USER 11-28: "piping tying
     # our air box to the upper piping in the room, and lots of piping and wires above running the length of the room").
-    made.extend(models.room(ROOM, parts.material))
+    made.append(models.room(ROOM, parts.material))
     made.append(models.services(ROOM, parts.material, (0, UNIT_Y, 0), models.UNIT_SIZE))
     made.extend(_Lights.hang(tools))  # the course's overhead fixtures, hung over the work and the room
     # The unit: a shell, so the filter shows once the door is open; its keeper takes the latch's cam. Its shell a
@@ -766,6 +813,11 @@ def build_scene(fps="ntsc", gasket=True, look="photo", combine=True):
     made.append(view)
     for node in made:
         cmds.parent(node, root)
+    if look == "real":
+        ExampleKit.dress(root)
+        for part in ("KEY", "SCREWDRIVER"):  # the kit's mat is loose, its top nowhere level
+            parts.lay(part, "CART")
+    share_meshes()
     cmds.select(clear=True)
     led_states()
     if photo and combine:
@@ -796,10 +848,103 @@ def combine_textures():
     return result
 
 
+#: The parts there are several of: each set draws one mesh, so the engine holds it once and one stretch of texture serves
+#: them all.
+REPEATED = (("LIGHT_1", "LIGHT_2", "LIGHT_3", "LIGHT_4"), ("SCREW_1", "SCREW_2", "SCREW_3", "SCREW_4"))
+#: The same, but each in a material of its own: one mesh, two sets of images (a used filter and its replacement).
+RESKINNED = (("FILTER", "NEW_FILTER"),)
+
+
+def share_meshes():
+    """:data:`REPEATED`'s parts made instances of one mesh by the Auto Instancer (``mtk.AutoInstancer``); what hangs on
+    each (a fixture's lamp) stays its own. :data:`RESKINNED`'s too, each keeping the material it wears. Returns how many
+    meshes draw them; parts of one set that are not one shape (their UVs count) are an error, said by name: seen
+    2026-12-26, a kit whose four lights had a light-map layout each was delivered as four meshes, with nothing said."""
+    import maya.cmds as cmds
+    import mayatk as mtk
+
+    def shapes(names):
+        return [cmds.listRelatives(name, shapes=True, noIntermediate=True, fullPath=True, type="mesh")[0] for name in names]
+
+    drawn = 0
+    for names in REPEATED + RESKINNED:
+        worn = [sorted(set(cmds.listConnections(shape, type="shadingEngine") or [])) for shape in shapes(names)]
+        own = names in RESKINNED and all(len(groups) == 1 for groups in worn)
+        if names in RESKINNED and not own:  # a material to some of its faces: no other's twin
+            print("%s stay %d meshes: one of them wears more than one material" % (", ".join(names), len(names)), flush=True)
+            drawn += len(names)
+            continue
+        mtk.AutoInstancer.run_once(list(names), check_uvs=True, is_static=False, require_same_material=not own)
+        if own:
+            for shape, groups in zip(shapes(names), worn):  # each path of the one mesh in its own part's
+                cmds.sets(shape, edit=True, forceElement=groups[0])
+        meshes = len(set(cmds.ls(shapes(names), uuid=True)))
+        if meshes > 1:
+            what = "their shapes or their UVs differ" if own else "their shapes, their UVs or their materials differ"
+            raise RuntimeError("%s are %d meshes, not one: %s" % (", ".join(names), meshes, what))
+        drawn += meshes
+    cmds.select(clear=True)
+    return drawn
+
+
+#: The ``real`` look's texture sets, as an engine wants them: the parts that are seen together, or handled together, wear
+#: one material and one set of maps. A part brings what hangs on it (the door its latch and labels). What tiles (the
+#: room's surfaces, its services), the status lights, which switch alone, and the filters, one mesh in two sets of images
+#: (:data:`RESKINNED`), keep theirs.
+TEXTURE_SETS = {
+    "CABINET": ("UNIT", "CONTROLS", "FILTER_SLOT", "DUCT"),
+    "DOOR_SET": ("DOOR",),
+    "HANDLED": ("CART", "KEY", "SCREWDRIVER", "SCREW_1", "SCREW_2", "SCREW_3", "SCREW_4", "GASKET"),
+}
+#: Each set's size, which keeps every part's own detail but for what no view of the walk reads.
+TEXTURE_SETS_SIZE = 4096
+#: The room between a set's islands, in texels: every texel past an island is its own color on, so this holds the first
+#: halvings apart, and the many small islands of a set keep the room for their own detail.
+TEXTURE_SETS_PADDING = 6
+#: What gets lower levels of detail: the still parts heavy enough for them. What moves holds other parts, or is keyed
+#: itself, and a level is a static copy.
+LEVELED = ("UNIT", "CONTROLS", "FILTER_SLOT", "CART", "SERVICES")
+
+
+def combine_sets():
+    """The ``real`` look's materials combined into :data:`TEXTURE_SETS` by the Texture Combine. Returns, per set, each of
+    its materials' own resolution in it (the texels its map would need across to hold what it keeps)."""
+    import maya.cmds as cmds
+    import mayatk as mtk
+
+    kept = {}
+    for name, parts in TEXTURE_SETS.items():
+        made = mtk.TextureCombine().combine([part for part in parts if cmds.objExists(part)], name=name,
+                                            map_size=TEXTURE_SETS_SIZE, padding=TEXTURE_SETS_PADDING, lightmaps=False)
+        if len(made["results"]) != 1:
+            raise RuntimeError("the set %s took %d materials: %s" % (name, len(made["results"]), sorted(made["results"])))
+        kept[name] = {str(group): round(stats.resolution(TEXTURE_SETS_SIZE)) for group, stats in made["groups"].items()}
+    cmds.select(clear=True)
+    return kept
+
+
+def make_levels():
+    """Lower levels of detail for :data:`LEVELED` (``mtk.LodUtils.generate``), once the light is baked: each level is a
+    copy, its lightmap with it. The islands' borders are held: a face across two islands of a combined set would read
+    whatever part lies between them. Returns ``{part: [triangles per level]}``."""
+    import maya.cmds as cmds
+    import mayatk as mtk
+
+    made = {}
+    for group in mtk.LodUtils.generate([part for part in LEVELED if cmds.objExists(part)], preserve_uv_borders=True):
+        levels = cmds.listRelatives(group, children=True, type="transform", fullPath=True) or []
+        made[group.rsplit("|", 1)[-1]] = [cmds.polyEvaluate(level, triangle=True) for level in levels]
+    cmds.select(clear=True)
+    return made
+
+
 #: What stands still through the whole job: the room, its services and fixtures, the unit's shell, the filter's slot
 #: and the cart. A bake of the room's light gives these their maps; what a step moves (the door, the filters, the
 #: screws, the tools) is left out of the render and lit, as it moves, by the room the maps were baked in.
-STILL = ("WALL", "FLOOR", "TRIM", "ENTRY", "CEILING", "SERVICES", "LIGHT_1", "LIGHT_2", "LIGHT_3", "LIGHT_4", "UNIT", "FILTER_SLOT", "CART")
+STILL = ROOM_PARTS + ("SERVICES", "LIGHT_1", "LIGHT_2", "LIGHT_3", "LIGHT_4", "UNIT", "FILTER_SLOT", "CART")
+#: Of it, the room itself: large plain surfaces in one material, so in one map (each instance of a tile its own place in
+#: it), baked at twice the size of the rest.
+SHELL = ROOM_PARTS
 
 
 #: What a step moves or switches: out of a bake and its render, lit as it moves by the room's probe.
@@ -811,20 +956,29 @@ def parts(out=()):
     """Every mesh of the example but *out* and what is under it (long names)."""
     import maya.cmds as cmds
 
-    skip = set(cmds.ls(list(out), dag=True, type="mesh", long=True) or []) if out else set()
-    shapes = cmds.ls(ROOT, dag=True, type="mesh", long=True, noIntermediate=True)
-    return sorted({cmds.listRelatives(s, parent=True, fullPath=True)[0] for s in shapes if s not in skip})
+    # Every path: a mesh that several parts share is listed under its first alone.
+    listed = {"dag": True, "type": "mesh", "long": True, "allPaths": True}
+    skip = set(cmds.ls(list(out), **listed) or []) if out else set()
+    return sorted({s.rsplit("|", 1)[0] for s in cmds.ls(ROOT, noIntermediate=True, **listed) if s not in skip})
 
 
-def bake_lightmaps(preset="mobile", objects=STILL, out=MOVES, record=True, **options):
+def still():
+    """:data:`STILL`, and what the ``real`` look adds that stands still too."""
+    import maya.cmds as cmds
+
+    return STILL + tuple(name for name in ExampleKit.ADDED if cmds.objExists(name))
+
+
+def bake_lightmaps(preset="mobile", objects=None, out=MOVES, record=True, **options):
     """The room's light baked into lightmaps by the Lightmap Baker's engine (Arnold), as its panel bakes a selection
-    of *objects* and the fixtures' own lamps: a delivery exported after it arrives lit (USER 11-30: the Unity demo's
+    of *objects* (what stands still, :func:`still`) and the fixtures' own lamps: a delivery exported after it arrives lit (USER 11-30: the Unity demo's
     room is "Lit by the delivery", never by a bake a demo runs in Unity). *out* is hidden for the bake, its shadow in
     no map (what is keyed the engine leaves out itself). *record* off, the scene names no map. *options* are the
     engine's. Returns the bake's result."""
     import maya.cmds as cmds
     import mayatk as mtk
 
+    objects = still() if objects is None else objects
     missing = [name for name in tuple(objects) + tuple(out) if not cmds.objExists(name)]
     lamps = sorted(cmds.ls("LIGHT_*_lamp", type="transform") or [])
     if missing or not lamps:
@@ -842,6 +996,92 @@ def bake_lightmaps(preset="mobile", objects=STILL, out=MOVES, record=True, **opt
     if result.refused:
         raise RuntimeError("the room's light did not bake: %s" % result.refused)
     return result
+
+
+def bake_delivery(preset, resolution, **options):
+    """The still parts' light, in two bakes: the room itself (:data:`SHELL`) at twice *resolution*, then the rest, and the
+    reflection probe with it. Returns both results."""
+    import mayatk as mtk
+
+    rest = tuple(name for name in still() if name not in SHELL)
+    # A mesh with no map yet moves, to the baker, and is out of the render: unless told that these stand still, the room
+    # bakes empty, with no shadow of the unit on its wall and the fixtures' lamps bare beside the walls.
+    kept = mtk.LightmapExcludeSet.members()
+    mtk.LightmapExcludeSet.define(kept + list(rest))
+    try:
+        room = bake_lightmaps(preset, SHELL, resolution=2 * resolution, reflection_probe=False, **options)
+    finally:
+        mtk.LightmapExcludeSet.define(kept) if kept else mtk.LightmapExcludeSet.clear()
+    return [room, bake_lightmaps(preset, rest, resolution=resolution, **options)]
+
+
+def light_delivery(preset, **options):
+    """The open scene lit for an engine, and saved: its materials combined (:func:`combine_sets`), its lamps raised to a
+    lit room's level (:meth:`_Lights.deliver`), its light baked (:func:`bake_delivery`, of *preset* and *options*).
+    Returns what each did, in plain values (this may run on another machine)."""
+    import maya.cmds as cmds
+
+    _open_project()
+    sets = combine_sets()
+    _Lights.deliver()
+    baked = bake_delivery(preset, **options)
+    cmds.file(save=True, type="mayaAscii", force=True)
+    made = {"sets": sets, "lit": sorted(name.rsplit("|", 1)[-1] for part in baked for name in part.maps),
+            "files": sorted({os.path.basename(path) for part in baked for path in part.maps.values()}),
+            "probe": str(baked[-1].probe or ""), "verdict": " ".join(str(part.verdict) for part in baked if part.verdict)}
+    for said in ("moving", "hidden", "unbaked", "excluded"):
+        made[said] = [name for part in baked for name in getattr(part, said)]
+    return made
+
+
+def level_delivery():
+    """The open, lit scene's lower levels made (:func:`make_levels`), and saved. Returns them (this too may run on another
+    machine)."""
+    import maya.cmds as cmds
+
+    _open_project()
+    levels = make_levels()
+    cmds.file(save=True, type="mayaAscii", force=True)
+    return {"levels": levels}
+
+
+#: What lies loose on the cart: out of the bake with all that moves, so with no shadow there of its own.
+LOOSE = ("KEY", "SCREWDRIVER", "NEW_FILTER")
+#: What casts them: a point over the cart at the fixtures' height, in line with the nearest two, as wide as a lamp (cm).
+SHADE, SHADE_WIDE = "SHADE", 110.0
+#: How dark they lie, and how far a part is lifted (cm) before its own is gone.
+SHADE_DARK, SHADE_LIFT = 0.6, 25.0
+
+
+def shadow_delivery():
+    """The open scene's loose parts (:data:`LOOSE`) each given a soft shadow on the cart by the Shadow Rig, and saved: an
+    engine keeps it under the part as the part is taken and put back. Returns their planes."""
+    import maya.cmds as cmds
+    import mayatk as mtk
+
+    _open_project()
+    lamp = cmds.xform("LIGHT_1_lamp", query=True, worldSpace=True, translation=True)
+    source = cmds.parent(cmds.spaceLocator(name=SHADE)[0], ROOT)[0]
+    cmds.xform(source, worldSpace=True, translation=(CART_AT[0], lamp[1], lamp[2]))
+    mtk.ShadowRig.set_source_softness(source, SHADE_WIDE)
+    planes, cart = [], (cmds.ls("CART_LOD0") or ["CART"])[0]
+    for name in LOOSE:
+        # On the highest of what lies under it: a plane a hair lower is under the mat, and draws nothing.
+        ground = max(top for top, _y in _Parts.under(name, cart)) + 0.05
+        rig = mtk.ShadowRig.create(name, source_name=source, ground_height=ground)
+        cmds.setAttr(rig.shadow_plane + ".fadeHeight", SHADE_LIFT)
+        cmds.parent(rig.group, ROOT)
+        planes.append(rig.shadow_plane.rsplit("|", 1)[-1])
+    mtk.ShadowRig.set_intensity(planes, SHADE_DARK)
+    cmds.file(save=True, type="mayaAscii", force=True)
+    return {"shadows": planes}
+
+
+def _open_project():
+    """The open scene's own folder as Maya's project: where its maps are read from and written to."""
+    import maya.cmds as cmds
+
+    cmds.workspace(os.path.dirname(os.path.dirname(cmds.file(query=True, sceneName=True))), openWorkspace=True)
 
 
 class _Baked:
@@ -978,8 +1218,11 @@ def add_gasket(parent="NEW_FILTER"):
     return node
 
 
-#: Each status light's emissive group and the state it shows as the task starts: the unit is faulted.
+#: Each status light's emissive group and the state it shows as the task starts. The lights say three things: steady red,
+#: the filter is due; flashing red, no filter in the slot; green, all is well.
 LED_START = {"FAULT_LED": "red", "OK_LED": "off"}
+#: The state each light shows when it is lit.
+LED_LIT = {"FAULT_LED": "red", "OK_LED": "green"}
 #: How bright each status light glows, a multiple of its color (linear), as bright as each still reads as its color
 #: under the delivery's ACES look (``RenderingPolicy.Renderer.ToneMappingDefault``, the WebXR viewer's): ACES bleeds red into a
 #: bright saturated green, so the green lit at 4 or 10 read lime to near white (USER 11-28: "the green LED still reads
@@ -989,8 +1232,8 @@ LED_STRENGTH = {"FAULT_LED": 1.0, "OK_LED": 0.8}
 
 
 def led_states():
-    """The status lights' indicators: the emission states the sheet's ``set`` rows switch (B03: the red goes
-    out, the green comes on). Each light is its own group, starting in its :data:`LED_START` state."""
+    """The status lights' indicators: the emission states the sheet's ``set`` rows switch (B02: the red flashes
+    while the slot is empty; B03: it goes out, the green comes on). Each light is its own group, starting in its :data:`LED_START` state."""
     import maya.cmds as cmds
     from mayatk.mat_utils.emissive_groups import EmissiveGroups
 
@@ -998,9 +1241,15 @@ def led_states():
         # A status light's glow (the record's strength, glTF's emissive strength): as bright as it reads true under the
         # delivery's look (:data:`LED_STRENGTH`).
         cmds.setAttr(name + "_MAT.emission", LED_STRENGTH[name])
-        cmds.setAttr(name + "_MAT.emissionColor", 1.0, 1.0, 1.0, type="double3")
+        states = None  # the tool's own: each color a tint of a white glow
+        if cmds.listConnections(name + "_MAT.emissionColor", source=True, destination=False):
+            # A glow seen through its lens is an image, its color in it: no tint multiplies one, so its state is its weight.
+            white = [1.0, 1.0, 1.0]
+            states = {"off": {"tint": white, "weight": 0.0}, LED_LIT[name]: {"tint": white, "weight": 1.0}}
+        else:
+            cmds.setAttr(name + "_MAT.emissionColor", 1.0, 1.0, 1.0, type="double3")
         EmissiveGroups.add_group(name + "_IND", [name])
-        EmissiveGroups.set_states(name + "_IND")
+        EmissiveGroups.set_states(name + "_IND", states)
         EmissiveGroups.set_state(name + "_IND", state)
 
 

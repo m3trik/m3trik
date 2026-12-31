@@ -4,8 +4,11 @@
     hooks.py session-start   SessionStart: the backlog, graded in one line of context, the prompt
                              ledger's open items and the rule for a turn's report (and the
                              ledgers' own history, one local commit)
-    hooks.py guard           PreToolUse: a command that would end, attach to or type into an
-                             application a person may have open is put to that person
+    hooks.py guard           PreToolUse: a command that would end or attach to an application a
+                             person may have open is refused, with the safe way named; one that
+                             would type or click over it is put to that person
+    hooks.py prompted        PermissionRequest (async): note what is being put to the person, so a
+                             prompt that comes often is found and ended where it starts
     hooks.py edit            PostToolUse (async): note a file the turn changed, and a check
                              it ran and saw pass
     hooks.py stop            Stop: after a turn that changed repo files, the gates a machine
@@ -61,12 +64,16 @@ names an application, an attach to a running Maya, and real mouse or keyboard in
 a window brought to the front) while an application is open. A call is read whole: a
 kill that takes its target from a lookup or from a name held in a variable (a
 pipeline's input, a method on what was found) asks when the call names an application
-anywhere. It answers ``ask``:
-no record says which instances the tooling launched, so the person whose session it may
-be decides. A run nobody can answer (``claude -p``, the SDK) denies an ask by itself;
-where prompts are switched off (bypass mode) the guard refuses instead. It reads the
-call's text only: a script run by name is not opened, and text that holds such a
-command as data is asked about too.
+anywhere. It refuses the call and tells the agent the way that needs nobody
+(``stop_runs.py``, which ends only what has no window; the API that launched the
+instance). It used to ask the person, since no record says which instances the tooling
+launched: 97 asks in three weeks, 90 about a leftover process, were approved unread, so
+the prompt guarded nothing (the owner, 2026-12-23: prompts for the most important
+privileges only). Real input is still put to them (``ask``): it takes their mouse and
+keys. A run nobody can answer (``claude -p``, the SDK) denies an ask by itself; where
+prompts are switched off (bypass mode) the guard refuses instead. It reads the call's
+text only: a script run by name is not opened, and text that holds such a command as
+data is refused too.
 
 Every decision is one line in ``log.jsonl`` beside the markers (files, lines, verdict,
 seconds, a check put off and for which kinds of task, and whether the critique that
@@ -1217,15 +1224,16 @@ KILL = re.compile(
 #: A method that ends the process it is called on. It is a kill only in a call that
 #: looks processes up (:data:`LOOKUP`): a script's own child (``proc.kill()``) is its own.
 KILL_METHOD = re.compile(r"\.(?:Kill|Terminate|CloseMainWindow)\(", re.IGNORECASE)
+#: A query of Windows' own tables, unless it names one that is not the processes (``Win32_Processor``).
+_WMI = r"Get-(?:CimInstance|WmiObject)(?!\s+(?:-ClassName\s+|-Class\s+)?Win32_(?!Process\b)\w)"
 LOOKUP = re.compile(
-    r"\b(?:Get-Process|gps|Get-CimInstance|Get-WmiObject|GetProcesses|GetProcessesByName|GetProcessById|psutil|process_iter"
-    r"|pgrep|pidof|tasklist|ps)\b",
+    rf"\b(?:Get-Process|gps|{_WMI}|GetProcesses|GetProcessesByName|GetProcessById|psutil|process_iter|pgrep|pidof|tasklist|ps)\b",
     re.IGNORECASE,
 )
 #: A lookup that lists processes rather than taking one by id: a kill it feeds ends
 #: whatever it lists, so what it narrows to (or that it narrows to nothing) decides.
 ENUMERATES = re.compile(
-    r"\b(?:Get-Process|gps|Get-CimInstance|Get-WmiObject|GetProcesses|process_iter|pgrep|pidof|tasklist|ps)\b", re.IGNORECASE
+    rf"\b(?:Get-Process|gps|{_WMI}|GetProcesses|process_iter|pgrep|pidof|tasklist|ps)\b", re.IGNORECASE
 )
 #: A process name given as a variable (``-Name $n``, ``/IM $_``, ``pkill "$n"``): what it holds is set elsewhere.
 NAME_HANDED = re.compile(
@@ -1286,6 +1294,18 @@ READERS = frozenset(
 )
 #: The permission modes in which no prompt is shown, so an ask would reach nobody.
 UNASKED = ("bypassPermissions",)
+#: How a reason starts, by what the call would do: the one put to the person, and the
+#: one with no process to end.
+SENDS_INPUT, ATTACHES = "this sends real mouse or keyboard input", "this attaches to whichever Maya holds the port"
+#: What a refused kill is told to do instead.
+SAFE_END = (
+    " The call was refused and nobody was asked. End a headless run of your own with `python "
+    "m3trik/scripts/stop_runs.py <its temp folder> --stop` or `stop_runs.py --pid <id> --stop` (both allowed "
+    "without a prompt), and a windowed instance through the API that launched it; never look for another way "
+    "to end one a person may have open. Text that only holds such a command goes in through the Write tool."
+)
+#: The applications' processes that never have a window.
+NEVER_WINDOWED = ("mayapy", "mayabatch")
 #: A heredoc whose text a reader takes (``cat > file <<EOF``): written, not run. One
 #: piped on (``cat <<EOF | python -``) is run, and is read.
 WRITTEN_HEREDOC = re.compile(r"(?ms)^[ \t]*(?:cat|tee)\b[^\n|]*<<-?\s*['\"]?(\w+)['\"]?[^\n|]*\n.*?^\s*\1\s*$")
@@ -1406,6 +1426,11 @@ def _app(name: str) -> bool:
     return str(name).lower().startswith(APPS)
 
 
+def _may_have_a_window(name: str) -> bool:
+    """Whether the process *name* is an application's that a person could be working in."""
+    return _app(name) and os.path.splitext(str(name).lower())[0] not in NEVER_WINDOWED
+
+
 def _windowed(name: str) -> bool:
     """Whether the process *name* is an application with a window (``maya.exe``, never ``mayapy.exe``)."""
     return os.path.splitext(str(name).lower())[0] in APPS
@@ -1500,8 +1525,8 @@ def _guard(text: str, processes=_processes):
             why = f"this ends process {ids[0]}, and the process list could not be read to see what it is."
         for pid in ids if why is None else ():
             name = running().get(pid)
-            if name and _app(name):
-                why = f"process {pid} is {name}. Allow this only if the tooling launched that instance."
+            if name and _may_have_a_window(name):
+                why = f"process {pid} is {name}, which a person may have open."
                 break
         for name in names if why is None else ():  # written out, so only a pattern can still reach an application
             if any(fnmatch.fnmatchcase(app + end, name) for app in APPS for end in ("", ".exe")):
@@ -1515,7 +1540,7 @@ def _guard(text: str, processes=_processes):
 
     for statement in _commands(text):
         if ATTACH.search(statement) or (connects and ATTACH_LAUNCH.search(statement)):
-            return rule + "this attaches to whichever Maya holds the port, usually one a person has open. Launch a new instance."
+            return rule + ATTACHES + ", usually one a person has open. Launch a new instance."
         if KILL.search(statement) or (looks_up and KILL_METHOD.search(statement)):
             named = APP_WORD.search(statement)
             if named:
@@ -1531,10 +1556,10 @@ def _guard(text: str, processes=_processes):
             )
         if INPUT.search(statement):
             if running() is None:
-                return rule + "this sends real mouse or keyboard input, and the process list could not be read."
+                return rule + SENDS_INPUT + ", and the process list could not be read."
             found = [f"{name} (process {pid})" for pid, name in sorted(running().items()) if _windowed(name)]
             if found:
-                return rule + f"this sends real mouse or keyboard input, which goes to whatever has focus, and {', '.join(found[:3])} is open."
+                return rule + SENDS_INPUT + f", which goes to whatever has focus, and {', '.join(found[:3])} is open."
     if not handed:
         return None
     # A process the call started is its own to end: every variable the kill, or the
@@ -1560,26 +1585,43 @@ def _guard(text: str, processes=_processes):
     return None
 
 
+def _answer(reason: str, mode: str):
+    """What the guard says to a call it has a *reason* against, in this permission *mode*:
+    ``ask`` for real input, which only the person can weigh, where a prompt is shown;
+    ``deny`` for the rest, the reason and the safe way going to the agent."""
+    if SENDS_INPUT in reason:
+        if mode in UNASKED:
+            return "deny", reason + " Nobody is asked in this permission mode, so the call is refused."
+        return "ask", reason
+    return "deny", reason if ATTACHES in reason else reason + SAFE_END
+
+
 def guard(data: dict) -> None:
-    """Put a command the session-safety rule forbids to the person (``ask``, the
-    reason shown to them): only they know whose instance it is. A run nobody can
-    answer denies an ask by itself; where prompts are switched off (``UNASKED``)
-    the call is refused here, the reason going to the agent."""
+    """Refuse a command the session-safety rule forbids, or put it to the person
+    (:func:`_answer`). A run nobody can answer denies an ask by itself."""
     tool_input = data.get("tool_input") or {}
     text = str(tool_input.get("command") or tool_input.get("code") or "")
     reason = _guard(text) if text else None
     if not reason:
         return
-    answer = "ask"
-    if str(data.get("permission_mode") or "") in UNASKED:
-        answer, reason = "deny", reason + " Nobody is asked in this permission mode, so the call is refused."
+    answer, reason = _answer(reason, str(data.get("permission_mode") or ""))
     decision = {"hookEventName": "PreToolUse", "permissionDecision": answer, "permissionDecisionReason": reason}
     sys.stdout.write(json.dumps({"hookSpecificOutput": decision}))
     entry = {"event": "guard", "session": str(data.get("session_id") or ""), "tool": str(data.get("tool_name") or "")}
     _log(dict(entry, answer=answer, reason=reason))
 
 
-EVENTS = {"session-start": session_start, "guard": guard, "edit": edit, "stop": stop}
+def prompted(data: dict) -> None:
+    """Note a permission prompt, whoever raised it (a rule, a hook, auto mode), and answer
+    nothing: Claude Code keeps no record of what it asked, and a prompt seen too often
+    is approved unread."""
+    tool_input = data.get("tool_input") or {}
+    what = next((str(tool_input[key]) for key in ("command", "code", "file_path", "url") if tool_input.get(key)), "")
+    entry = {"event": "prompted", "session": str(data.get("session_id") or ""), "tool": str(data.get("tool_name") or "")}
+    _log(dict(entry, mode=str(data.get("permission_mode") or ""), length=len(what), what=what[:300]))
+
+
+EVENTS = {"session-start": session_start, "guard": guard, "prompted": prompted, "edit": edit, "stop": stop}
 
 if __name__ == "__main__":
     handler = EVENTS.get(sys.argv[1] if len(sys.argv) > 1 else "")

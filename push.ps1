@@ -523,21 +523,26 @@ function Test-LineBudget {
 
 function Test-LayoutGuardrails {
     # The layout's guardrails (CODE_STANDARD sections 3 and 5) over $Names: scripts/check_layers.py
-    # (layer order, the product and role rules), check_dcc_twins.py's written-once rule and
+    # (layer order, the product and role rules), check_dcc_twins.py's written-once rule,
+    # check_idioms.py (section 6: a line whose work a library function owns) and
     # check_saved_names.py (each .ui stem's widget names, the SceneRecords keys) -- the checks
     # each package's pull request runs, here before anything is committed or pushed. The
-    # release loop calls it per package. -Layers, -Twins and -Saved exist for tests.
+    # release loop calls it per package. -Layers, -Twins, -Idioms and -Saved exist for tests.
     param(
         [string]$Root,
         [string[]]$Names,
         [string]$Layers = (Join-Path $PSScriptRoot "scripts\check_layers.py"),
         [string]$Twins = (Join-Path $PSScriptRoot "scripts\check_dcc_twins.py"),
+        [string]$Idioms = (Join-Path $PSScriptRoot "scripts\check_idioms.py"),
         [string]$Saved = (Join-Path $PSScriptRoot "scripts\check_saved_names.py")
     )
     if (-not (Invoke-RepoGate "Layer rules" $Layers @("--check", "--workspace", $Root) $Names)) {
         return $false
     }
     if (-not (Invoke-RepoGate "Written once" $Twins @("--check", "--written-once", "--workspace", $Root) $Names)) {
+        return $false
+    }
+    if (-not (Invoke-RepoGate "Idioms" $Idioms @("--check", "--workspace", $Root) $Names)) {
         return $false
     }
     return Invoke-RepoGate "Saved names" $Saved @("--check", "--workspace", $Root) $Names

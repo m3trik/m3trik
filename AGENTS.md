@@ -58,6 +58,7 @@ Bypasses: `-SkipTestsReceipt` waives the `tests` half alone (with a banner); `-S
 - [TEST_BADGE_STANDARD.md](docs/design/TEST_BADGE_STANDARD.md) — README **Tests** badges count *individual test cases* (never suites or modules), skips excluded. One writer: `ptk.StatusBadge`. Read it before touching a `tests/run_tests.py` or a CI badge step.
 - [CODE_STANDARD.md](docs/design/CODE_STANDARD.md) — the long form of the one-line rules.
 - [CODEBASE_MANIFEST.md](docs/design/CODEBASE_MANIFEST.md) — architecture of record: roles, placement, decisions.
+- [QA.md](docs/design/QA.md) — every check, diagnostic, report and trial, and where a new one goes.
 - [DOCS_STANDARD.md](docs/design/DOCS_STANDARD.md) · [CONTEXT_BUDGET.md](docs/design/CONTEXT_BUDGET.md) — every doc's kind, home and skeleton; instruction size caps.
 - [AGENT_INSTRUCTIONS.md](docs/design/AGENT_INSTRUCTIONS.md) — agent instructions (stubs, [packs](agents/packs/)) and operations (CLI, MCP).
 - [agents/workspace.md](agents/workspace.md) — the workspace's rules: the root `AGENTS.md` is its render (`scripts/sync_workspace.py`), so edit the source, never the root.

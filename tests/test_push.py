@@ -433,7 +433,7 @@ class TestPushScript(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 cwd=str(root),
-                timeout=60,
+                timeout=240,
             )
 
         output = result.stdout + result.stderr
@@ -590,7 +590,7 @@ class TestPushScriptRegressions(unittest.TestCase):
                     "tentacle,blendertk,mayatk,pythontk,uitk",
                 ],
                 cwd=root,
-                timeout=60,
+                timeout=240,
             )
 
             out = result.stdout + result.stderr
@@ -3500,6 +3500,7 @@ else:
                 f"$ok = Test-LayoutGuardrails '{root}' @('pythontk') "
                 f"-Layers '{scripts / 'check_layers.py'}' "
                 f"-Twins '{scripts / 'check_dcc_twins.py'}' "
+                f"-Idioms '{scripts / 'check_idioms.py'}' "
                 f"-Saved '{scripts / 'check_saved_names.py'}'\n"
                 'Write-Output "RESULT=$ok"\n'
             )

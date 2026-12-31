@@ -21,6 +21,7 @@ import time
 from ctypes import wintypes
 
 from qtpy import QtCore, QtGui, QtTest, QtWidgets
+from uitk.testing import PanelReader
 
 Qt = QtCore.Qt
 
@@ -243,18 +244,7 @@ class Stage:
         painter.drawImage(rect.topLeft(), small.scaled(rect.width(), rect.height(), Qt.IgnoreAspectRatio,
                                                        Qt.SmoothTransformation))
 
-    @staticmethod
-    def _id(widget):
-        """A widget's identity: its C++ address (a host hands out a new wrapper for each lookup); a window that is no
-        Qt object (a host's own, read by its handle: ``blender_host.NativeWindow``), the object itself."""
-        try:
-            import shiboken6 as shiboken
-        except ImportError:  # pragma: no cover - older hosts
-            import shiboken2 as shiboken
-        try:
-            return shiboken.getCppPointer(widget)[0]
-        except TypeError:
-            return id(widget)
+    _id = staticmethod(PanelReader.identity)
 
     def add(self, widget):
         """Put a tool's window on the stage: it is painted where it stands, with what it pops up."""
@@ -262,49 +252,12 @@ class Stage:
         return widget
 
     def _qt_windows(self):
-        """The stage's Qt windows, bottom first: the tools' own, then what they pop up, then tips.
+        """The stage's Qt windows, bottom first: the tools' own, the dialogs those open, menus and lists, tips.
 
-        The host's other windows are never painted, wherever they stand: only a window put on the
-        stage, a window one of those owns (a dialog, an editor), a popup and a tip.
+        The host's other windows are never painted, wherever they stand.
         """
-        own = [self._id(widget) for widget in self.windows]
-        skip = [self._id(widget) for widget in self.gpu_windows]
-        found = []
-        for widget in QtWidgets.QApplication.topLevelWidgets():
-            key = self._id(widget)
-            if not widget.isVisible() or key in skip or widget.width() < 2:
-                continue
-            if not self.rect.intersects(widget.frameGeometry()):
-                continue
-            kind = widget.windowType()
-            if key in own:
-                rank = (0, own.index(key))
-            elif kind == Qt.ToolTip:
-                rank = (3, 0)
-            elif kind == Qt.Popup:
-                rank = (2, self._depth(widget))  # a list opened from a menu paints over that menu
-            elif self._owned(widget, own):
-                rank = (1, 0)
-            else:
-                continue
-            found.append((rank, len(found), widget))
-        return [widget for _rank, _order, widget in sorted(found, key=lambda item: item[:2])]
-
-    @staticmethod
-    def _depth(widget):
-        """How many windows deep *widget* was opened: its owners, counted."""
-        depth, parent = 0, widget.parentWidget()
-        while parent is not None and depth < 16:
-            depth, parent = depth + 1, parent.window().parentWidget()
-        return depth
-
-    def _owned(self, widget, own):
-        parent = widget.parentWidget()
-        while parent is not None:
-            if self._id(parent.window()) in own:
-                return True
-            parent = parent.window().parentWidget()
-        return False
+        stacked = PanelReader.stacked(self.windows, skip=self.gpu_windows)
+        return [widget for widget in stacked if self.rect.intersects(widget.frameGeometry())]
 
     # ---- the pointer --------------------------------------------------------------------------------------
     @staticmethod
@@ -397,32 +350,20 @@ class Stage:
         list did not open on the click (the row is then set, and the clip shows the combo change without its list)."""
         self.click(combo, None, seconds=0.5, hold=0.1)
         self.settle(0.3)
-        index = combo.findText(text) if hasattr(combo, "findText") else -1
-        if index < 0:
-            raise ValueError("%r has no row %r" % (combo.objectName(), text))
-        view = combo.view() if hasattr(combo, "view") else None
-        if view is not None and view.isVisible():
-            rect = view.visualRect(view.model().index(index, 0))
-            port = view.viewport()
-            # On the row where it shows: a row can measure wider than the list's popup (an Emissive Groups State list,
-            # 62 px across, its rows 128), and a press past the popup's edge reaches nothing.
-            spot = QtCore.QPoint(min(rect.center().x(), port.width() // 2), rect.center().y())
-            self.click(port, spot, seconds=0.4, hold=0.1)
+        if combo.view().isVisible():
+            row, spot = PanelReader.row(combo, text)
+            self.click(row, spot, seconds=0.4, hold=0.1)
             how = "clicked"
         else:
-            combo.setCurrentIndex(index)
+            combo.setCurrentIndex([combo.itemText(row) for row in range(combo.count())].index(text))
             how = "set"
         self.settle(0.3)
         return how
 
     def tab(self, bar, text):
         """Click the tab *text* of the tab row *bar* (a ``QTabBar``)."""
-        for index in range(bar.count()):
-            if bar.tabText(index) == text:
-                self.click(bar, bar.tabRect(index).center(), seconds=0.5, hold=0.1)
-                self.settle(0.3)
-                return
-        raise ValueError("%r has no tab %r" % (bar.objectName(), text))
+        self.click(*PanelReader.row(bar, text), seconds=0.5, hold=0.1)
+        self.settle(0.3)
 
     def double_click(self, widget, pos=None, seconds=0.5):
         self.click(widget, pos, seconds=seconds, hold=0)
@@ -714,6 +655,7 @@ class Scenario:
     A step is a function taking the scenario; what it leaves in ``state`` the next step reads. The log
     (``log.jsonl`` beside the frames) is what the launcher waits on: ``step_ok`` / ``step_error`` per
     step, then ``done``. A message box a step raises is answered by its affirmative button and logged.
+    A *chained* scenario ends at its first error: each step works on what the one before it made.
     """
 
     AFFIRM = ("Insert", "Yes", "OK", "Build", "Override All")
@@ -723,10 +665,11 @@ class Scenario:
     #: pip-install extapps put a copy into the Python user site a person's own Maya reads.
     INSTALL = re.compile(r"\binstall", re.IGNORECASE)
 
-    def __init__(self, work, steps):
+    def __init__(self, work, steps, chained=False):
         import demos
 
         self.work = work
+        self.chained = chained
         self.steps = demos.chosen_steps(steps)  # all, or the setup and the steps a run names (``--steps``)
         self.state = {}
         self.stage = None
@@ -809,6 +752,8 @@ class Scenario:
             self.log("step_ok", step=step.__name__)
         except Exception:  # noqa: BLE001 - a failed step is the recording's finding, said in its log
             self.log("step_error", step=step.__name__, error=traceback.format_exc()[-2500:])
+            if self.chained:
+                index = len(self.steps)
         self._step += 1  # what the step armed and never saw open is let go, the auto-answer back
         if not self._watcher.isActive():
             self._watcher.start(250)

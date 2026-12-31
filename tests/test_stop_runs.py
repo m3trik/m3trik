@@ -7,6 +7,7 @@ import types
 import uuid
 from pathlib import Path
 
+import psutil
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -42,7 +43,7 @@ def test_a_root_called_anything_but_ptk_is_not_ours(tmp_path, monkeypatch):
 
 def test_every_program_is_read_with_its_name_and_command_line():
     told = {process.pid: process.info for process in stop_runs.programs()}
-    assert Path(sys.executable).stem.lower() in told[os.getpid()]["name"].lower()
+    assert told[os.getpid()]["name"] == psutil.Process().name()
     assert told[os.getpid()]["cmdline"] and len(told) > 5
 
 

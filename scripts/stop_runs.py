@@ -111,6 +111,16 @@ def programs() -> List:
         return [process for process in readers.map(read, list(psutil.process_iter())) if process]
 
 
+def is_ended(process) -> bool:
+    """Whether a killed *process* (psutil's) is over: on Linux it keeps its id until its parent collects it."""
+    import psutil
+
+    try:
+        return process.status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
+
+
 def leftovers(folders: Iterable[Path], processes: Iterable, spare: Iterable[int]) -> List:
     """The *processes* (psutil's, or their like) that belong to *folders*."""
     folders, spare, found = list(folders), set(spare), []
@@ -175,6 +185,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         except psutil.AccessDenied:
             print(f"{process.pid}: access denied", file=sys.stderr)
     _gone, alive = psutil.wait_procs(found, timeout=15)
+    alive = [process for process in alive if not is_ended(process)]
     print(f"ended {len(found) - len(alive)} of {len(found)}")
     return 1 if alive else 0
 

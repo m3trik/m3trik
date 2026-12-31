@@ -1,5 +1,6 @@
 # m3trik — Changelog
 
+- **2026-12-31 -- The line budget is raised to 850,683 source lines (`workspace.json` `line_budget`, from 850,677).** The six are blendertk's: a mesh's own switch stands on its object, for Blender closes where a hidden object's mesh is animated itself.
 - **2026-12-31 -- Fixed: `stop_runs.py --stop` on Linux says a program it ended is ended (`scripts/stop_runs.py` `is_ended`).** A killed program keeps its id there until its parent collects it, and was counted as still running.
 - **2026-12-31 -- Fixed: this repo's CI has what its newer tests need (`.github/workflows/tests.yml`, `tests/test_doc_examples.py`).** `clean_temp.py` and `stop_runs.py` read programs through psutil, and the QA page's names are read from each package's folder, not from what is installed.
 - **2026-12-31 -- The line budget is raised to 850,677 source lines (`workspace.json` `line_budget`, from 733,746).** The growth is what moves a scene between Maya and Blender whole: pythontk's `ma_file` converter and `rig_graph`, blendertk's builders and readers for them, and the engines both hosts now share in pythontk (lighting, scene export, instancing).

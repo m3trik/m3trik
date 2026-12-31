@@ -28,6 +28,8 @@ Each repo's publishable paths (a module named for a client leaks through any
 listing, this workspace's own inventory included) and the text of every
 publishable file. A file with a NUL byte in its first 8 KB is binary and skipped,
 unless it opens with a UTF-16 byte order mark: that is text (:func:`read_text`).
+A match wholly inside a UUID (:data:`UNIQUE_ID`, a Maya node's) names no one: its
+digits are random, and a short identifier turns up in them by chance.
 
 Machine paths in published binaries
 -----------------------------------
@@ -111,6 +113,13 @@ MACHINE_PATH = re.compile(
     re.IGNORECASE,
 )
 
+
+#: A UUID as text spells it, no part of a longer word.
+UNIQUE_ID = re.compile(
+    r"(?<![0-9A-Za-z])[0-9A-F]{8}-(?:[0-9A-F]{4}-){3}[0-9A-F]{12}(?![0-9A-Za-z])",
+    re.IGNORECASE,
+)
+_UNIQUE_ID_LENGTH = 36
 
 _DRIVE_ROOT = re.compile(r"^([A-Za-z]):[\\/]+(.*)$")
 
@@ -233,8 +242,18 @@ def read_text(path: str) -> Optional[str]:
         return None
 
 
+def _in_unique_id(text: str, match: "re.Match[str]") -> bool:
+    """Whether *match* lies wholly inside a :data:`UNIQUE_ID` of *text*."""
+    start, end = match.span()
+    near = UNIQUE_ID.finditer(
+        text, max(0, end - _UNIQUE_ID_LENGTH), start + _UNIQUE_ID_LENGTH + 1
+    )
+    return any(found.start() <= start and end <= found.end() for found in near)
+
+
 def scan_repo(repo_dir: str, pattern: "re.Pattern[str]", label: str) -> List[Finding]:
-    """Every denylisted match in *repo_dir*'s publishable paths and text."""
+    """Every denylisted match in *repo_dir*'s publishable paths and text, less
+    those inside a random id (:func:`_in_unique_id`)."""
     findings = []
     for rel in publishable_files(repo_dir):
         named = pattern.search(rel)
@@ -245,6 +264,8 @@ def scan_repo(repo_dir: str, pattern: "re.Pattern[str]", label: str) -> List[Fin
             continue
         line, counted = 1, 0
         for match in pattern.finditer(text):
+            if _in_unique_id(text, match):
+                continue
             line += text.count("\n", counted, match.start())
             counted = match.start()
             findings.append(Finding(label, rel, line, match.group(0)))

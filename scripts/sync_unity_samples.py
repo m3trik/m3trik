@@ -339,8 +339,10 @@ def describe_fbx(path: Path, records=()) -> dict:
 
     - ``records``: each of *records* (the keys its import reads,
       :func:`described_records`) the ``data_export`` carrier holds, its JSON
-      parsed -- no other: the note's prose and provenance, and a record no
-      Unity import reads, change nothing the sample is for;
+      parsed, an id it points at an object by given as the path of the node that
+      carries it (a write draws its ids anew; none carried, an empty one) -- no
+      other: the note's prose and provenance, and a record no Unity import reads,
+      change nothing the sample is for;
     - ``takes``: in file order, each take's name and declared window
       (``start``, ``end``, in seconds to four places);
     - ``animation``: per take, every key of each animated channel
@@ -366,10 +368,12 @@ def describe_fbx(path: Path, records=()) -> dict:
 
     fbx = ptk.FbxFile.load(str(path))
     wanted = set(records)
-    carried, own = {}, set()
+    carried, own, carriers = {}, set(), {}
     # Each record as a reader applies it: the scene's own carrier's (the
     # root-level ``data_export``), else the first module's.
     for owner, name, value in fbx.user_property_items("Model", paths=True):
+        if name == ptk.SceneRecords.OBJECT_ID:
+            carriers.setdefault(_text(value), []).append(owner)
         if name not in wanted or name in own or not ptk.SceneStoreBase.is_carrier(owner):
             continue
         if ptk.SceneStoreBase.is_scene_carrier(owner):
@@ -377,6 +381,15 @@ def describe_fbx(path: Path, records=()) -> dict:
             own.add(name)
         else:
             carried.setdefault(name, _text(value))
+
+    def stands(held):
+        return [stands(each) for each in held] if isinstance(held, list) else ", ".join(sorted(carriers.get(held, [])))
+
+    for key, record in carried.items():
+        for entry, field in ptk.SceneRecords.by_key(key).pointers(record):
+            field += ptk.RecordSpec.ID
+            if field in entry:
+                entry[field] = stands(entry[field])
     windows = fbx.take_windows()
     takes = []
     for take in fbx.take_names():

@@ -54,6 +54,19 @@ What a changed file selects, in its own package:
   samples' recipes and the twins name the producer API they export through, the
   corpus's drivers the readers they run), or
   one its few importers do: that suite, run whole, too;
+- a scene tool it adds, changes or removes against ``HEAD``, or one of the list that
+  uses a helper it changes, in its class's own files or a class they name
+  (:func:`scene_tools`), in a package with a standing list of trials
+  (``tests/trials.py``): that tool's trial over awkward scenes, through the
+  package's runner with the rest, its result said in a line. The
+  whole list runs only where the list, its suite or the package's ``testing/``
+  changed. An undoable function given the scene's ``objects`` that the list does not
+  hold is said, with the call that tries it, and fails nothing;
+- a file of one panel (its ``.ui``, its Slots class, a helper in its folder), in a package
+  whose ``test_every_panel.py`` opens them all (:data:`PANEL_FILES`): that suite, kept to
+  the panel; a helper several share, those that import it; the layout the panels with no
+  ``.ui`` share (``check_saved_names.SHARED_LAYOUT``), those panels, and the suites that load
+  it (:data:`LAYOUT_SUITES`);
 - docs, changelogs and generated sidecars: nothing (``check_docs.py`` is their gate).
 
 A relative path resolves as the shell would (the current directory, then the
@@ -84,6 +97,7 @@ Usage:
     python affected_tests.py --since 45m --run
     python affected_tests.py <files> -k mirror --run      # narrow (runners with -k)
     python affected_tests.py <files> --explain            # why each module was picked
+    python affected_tests.py <files> --run --on desktop   # picked here, run on a machine you have named
 
 Exit: 0 every selected run passed (or plan only), 1 a selected run failed or ran
 nothing, 2 usage.
@@ -109,7 +123,9 @@ WORKSPACE = SCRIPTS.parents[1]
 
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
+import affected_gates  # noqa: E402  (sibling script: a run that ends with all it started)
 import check_layers  # noqa: E402  (sibling script: the AST import resolver)
+import check_saved_names  # noqa: E402  (sibling script: the panels a Slots class brings)
 import sync_workspace  # noqa: E402  (sibling script: the declared unit set)
 
 #: Directories never scanned: caches, build copies, scratch.
@@ -135,6 +151,34 @@ GENERIC_SPREAD = 3
 MAX_DEPTH = 3
 #: A module with at most this many importers also selects the importers' tests.
 IMPORTER_FANOUT = 5
+#: A host library's undo wrapper (``@CoreUtils.undoable``): what changes a scene
+#: for a person wears it.
+UNDO_WRAPPER = "undoable"
+#: The first argument of a tool that works on the scene's objects, which is what a
+#: trial gives it.
+TOOL_ARGUMENT = "objects"
+#: A package's trials: the list and the suite that runs it (both in ``tests/``), the
+#: environment variables that limit it to some and name the file it reports to.
+TRIAL_LIST = "trials"
+TRIAL_SUITE = "test_trial"
+TRIAL_TOOLS = "TRIAL_TOOLS"
+TRIAL_REPORT = "TRIAL_REPORT"
+#: The most lines given to tools with no trial, and to one trial's faults.
+TRIAL_LINES = 5
+#: What is said of a trial that ran and wrote no report.
+NO_REPORT = "no report: its run's log says why"
+#: Whose ``testing/`` holds the trial itself, which every package's list runs on.
+TRIAL_ENGINE = "pythontk"
+#: The suite that opens each panel of its package unseen, the environment variable that keeps
+#: it to some (``uitk.testing.PanelSweep.ONLY``), and what declares a panel, by package: its
+#: ``.ui``, whose name its other files or their folder carry, or a Slots class that brings its
+#: window (``check_saved_names.brought_panels``).
+PANEL_SUITE = "test_every_panel"
+PANELS = "PANELS"
+PANEL_FILES = {"tentacle": "ui/tools/*.ui", "extapps": "**/*.ui"}
+#: The suites that load the one layout of the panels with no ``.ui``
+#: (``check_saved_names.SHARED_LAYOUT``), in the package that ships it.
+LAYOUT_SUITES = ("test_bridge_slots", "test_log_pane")
 #: Generated parity docs and changelogs: never a test input, never "dirty work".
 GENERATED = re.compile(r"(^|/)(PARITY_[A-Z_]+\.md|CHANGELOG\.md)$")
 
@@ -193,6 +237,12 @@ class Runner:
     #: a run should not by default): unset, every test skipping is that choice, said
     #: OFF, never RAN NOTHING.
     opt_in: str = ""
+    #: What code calls the package by where it has a ``Trial`` (``mtk.Trial``): a scene
+    #: tool a change touches is then tried, or said to have no trial (:func:`scene_tools`).
+    trial: str = ""
+    #: It opens windows: on another machine it runs where someone is signed in, as a
+    #: connection has no screen.
+    screen: bool = False
 
     @property
     def whole(self) -> bool:
@@ -205,8 +255,8 @@ class Runner:
 RUNNERS: Dict[str, Runner] = {
     "pythontk": Runner(("pythontk/tests/run_tests.py",)),
     "uitk": Runner(("uitk/tests/run_tests.py",), modules_flag="--modules"),
-    "mayatk": Runner(("mayatk/tests/run_tests.py",)),
-    "blendertk": Runner(("blendertk/tests/run_tests.py",), k_flag=None),
+    "mayatk": Runner(("mayatk/tests/run_tests.py",), trial="mtk"),
+    "blendertk": Runner(("blendertk/tests/run_tests.py",), k_flag=None, trial="btk"),
     # ``_host.MAYA_AVAILABLE`` is the suite's shared probe. No module is the Maya
     # host any more (one launcher, ``Tcl.build("maya")``), so a Maya-only test
     # reads the probe.
@@ -220,7 +270,7 @@ RUNNERS: Dict[str, Runner] = {
     "unity_edit_mode": Runner(
         ("unitytk/tests/run_tests.py", "--edit-mode"), extra=(), unit="unitytk",
         selects=("unitytk/com.m3trik.unitytk/*",),
-        label="the package's Edit Mode tests, in the owned project",
+        label="the package's Edit Mode tests, in the owned project", screen=True,
     ),
     # What a sample export holds is its recipe's, exported by this script.
     "unity_samples": Runner(
@@ -317,6 +367,8 @@ RUNNERS: Dict[str, Runner] = {
         opt_in="UNITYTK_REAL_IMPORTERS",
     ),
 }
+#: The packages with a ``Trial`` of their own.
+TRIAL_HOSTS = [name for name, runner in RUNNERS.items() if runner.trial]
 
 
 @dataclass(frozen=True)
@@ -347,6 +399,8 @@ GATES: Tuple[Gate, ...] = (
          host_command="python tentacle/tests/run_tests.py {stem} --in-blender"),
     # Loads every co-located tool panel's .ui through BlenderUiHandler and wires its slots.
     Gate("blendertk", ("blendertk/*.ui",), ("test_blender_ui_handler",)),
+    # Reads every form: its log panes, its Tab order, its sizes.
+    Gate("extapps", ("extapps/*.ui",), ("test_ui_files",)),
     # Pins every public name, root and flat, to its defining module: any module
     # can add, remove or move one (a public method on a *_utils class is a flat
     # name), and no import reaches the snapshot, so every source change selects
@@ -541,6 +595,7 @@ class FileInfo:
     tests: int  # ``def test*`` count (test files)
     members: Set[str] = field(default_factory=set)  # ``Class.method`` per top-level class
     literals: Set[str] = field(default_factory=set)  # names bound to a literal anywhere
+    bases: Set[str] = field(default_factory=set)  # what its top-level classes derive from, by name
 
 
 def _reaches(info: FileInfo, module: str, names: Set[str]) -> Optional[str]:
@@ -562,7 +617,7 @@ def _imported(info: FileInfo) -> Set[str]:
 
 #: Bump when :class:`FileInfo` or the collector changes: the on-disk index is
 #: then rebuilt instead of read.
-INDEX_VERSION = 3
+INDEX_VERSION = 4
 _INDEX: Dict[str, Tuple[int, int, FileInfo]] = {}
 _INDEX_DIRTY = False
 
@@ -641,10 +696,12 @@ def _parse(path: Path, import_root: Path) -> Optional[FileInfo]:
     collector.visit(tree)
     defines: Set[str] = set()
     members: Set[str] = set()
+    bases: Set[str] = set()
     for node in tree.body:
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             defines.add(node.name)
         if isinstance(node, ast.ClassDef):
+            bases.update(base.id for base in node.bases if isinstance(base, ast.Name))
             members.update(
                 f"{node.name}.{child.name}"
                 for child in node.body
@@ -665,6 +722,7 @@ def _parse(path: Path, import_root: Path) -> Optional[FileInfo]:
         collector.tests,
         members,
         collector.literals,
+        bases,
     )
     _INDEX[key] = (stat.st_mtime_ns, stat.st_size, info)
     _INDEX_DIRTY = True
@@ -743,6 +801,16 @@ def distinctive(names: Iterable[str], workspace: Path = WORKSPACE) -> Set[str]:
 
 
 # ---------------------------------------------------------------- selection
+@dataclass(frozen=True)
+class SceneTool:
+    """A scene tool a change touches: its name (``EditUtils.mirror``), and the names of its
+    trials in the package's standing list or, for one not in it, the code that tries it."""
+
+    name: str
+    call: str
+    trials: Tuple[str, ...] = ()
+
+
 @dataclass
 class Selection:
     """Selected modules per package, with the reasons (for ``--explain``)."""
@@ -756,9 +824,19 @@ class Selection:
     host_only: Dict[Tuple[str, str], Set[str]] = field(default_factory=dict)
     #: Changed files a whole suite took (``Runner.selects``): no asset note for them.
     whole: Set[str] = field(default_factory=set)
+    #: pkg -> the scene tools the change touches.
+    tools: Dict[str, List[SceneTool]] = field(default_factory=dict)
+    #: pkg -> the trials its ``TRIAL_SUITE`` is limited to; absent, it runs whole or not at all.
+    trials: Dict[str, List[str]] = field(default_factory=dict)
+    #: pkg -> the panels its ``PANEL_SUITE`` is limited to; absent, it runs whole or not at all.
+    panels: Dict[str, List[str]] = field(default_factory=dict)
 
     def add(self, pkg: str, module: str, reason: str) -> None:
         self.picks.setdefault(pkg, {}).setdefault(module, set()).add(reason)
+
+    def trials_of(self, pkg: str) -> List[str]:
+        """The trials of the tools the change touches in *pkg*."""
+        return sorted({trial for tool in self.tools.get(pkg, ()) for trial in tool.trials})
 
 
 def _reason(reader: FileInfo, module: str, names: Set[str], marks: Set[str]) -> Optional[str]:
@@ -801,15 +879,18 @@ def _select_readers(sel: Selection, info: FileInfo, importers: Sequence[FileInfo
                     workspace: Path, prefix: str = "") -> None:
     """The suites run whole whose readers (:attr:`Runner.reads`) reach *info*'s
     module, or one of its few importers' (as for tests, at most
-    :data:`IMPORTER_FANOUT`)."""
+    :data:`IMPORTER_FANOUT`). A name one of a suite's readers defines is the
+    suite's own (its fixtures' ``fx.WORK``), whichever of them names it."""
     reached = [info] + (list(importers) if len(importers) <= IMPORTER_FANOUT else [])
     for name, runner in RUNNERS.items():
-        for reader in readers(runner, workspace):
+        files = readers(runner, workspace)
+        own = {name for reader in files for name in reader.defines}
+        for reader in files:
             if reader.path == info.path:
                 continue
             for module in reached:
                 why = _reason(reader, module.module, module.defines,
-                              distinctive(module.defines, workspace))
+                              distinctive(module.defines, workspace) - own)
                 if why:
                     via = "" if module is info else f"via {module.module}: "
                     sel.add(name, runner.label, f"{prefix}{via}{reader.path.name} {why}")
@@ -871,6 +952,8 @@ def select(paths: Sequence[Path], workspace: Path = WORKSPACE, downstream: bool 
     if not _INDEX:
         _load_index()
     sel = Selection()
+    engines: Set[str] = set()  # the packages whose trials' own code changed
+    panels: Dict[str, Set[str]] = {}  # pkg -> the panels a changed file is of
     for raw in paths:
         path = locate(Path(raw), workspace)
         if path is None:
@@ -882,7 +965,20 @@ def select(paths: Sequence[Path], workspace: Path = WORKSPACE, downstream: bool 
             continue
         _select_whole(sel, path, workspace)
         _select_gates(sel, pkg, path, workspace)
+        panels.setdefault(pkg.name, set()).update(panels_of(pkg, path))
+        if _is_shared_layout(path, workspace):
+            for name, own in _layout_panels(workspace).items():
+                panels.setdefault(name, set()).update(own)
         _select_operations(sel, pkg, path, workspace)
+        if path.parent.name == "testing" or pkg.name in TRIAL_HOSTS and path.stem in (TRIAL_LIST, TRIAL_SUITE):
+            engines.add(pkg.name)
+        try:
+            touched = scene_tools(pkg, path, workspace)
+        except SyntaxError as exc:
+            touched, note = [], f"{pkg.name}: {TRIAL_LIST}.py does not parse, so no tool was tried ({exc})"
+            sel.notes += [note] * (note not in sel.notes)
+        if touched:
+            sel.tools[pkg.name] = list(dict.fromkeys(sel.tools.get(pkg.name, []) + touched))
         if not path.exists():  # deleted: its repo knew it at HEAD
             if path.suffix == ".py" and pkg.test_dir.resolve() not in path.parents:
                 _select_source(sel, pkg, path, workspace, downstream, info=_vanished(pkg, path))
@@ -890,6 +986,11 @@ def select(paths: Sequence[Path], workspace: Path = WORKSPACE, downstream: bool 
                 sel.notes.append(f"deleted, nothing to map: {raw}")
             continue
         _select_one(sel, pkg, path, workspace, downstream)
+    _select_trials(sel, engines, workspace)
+    for name, own in panels.items():
+        if own and PANEL_SUITE not in sel.picks.get(name, {}):  # else another change runs it whole
+            sel.panels[name] = sorted(own)
+            sel.add(name, PANEL_SUITE, f"the panel of {', '.join(sorted(own))}")
     save_index()
     return sel
 
@@ -900,6 +1001,56 @@ def _family(path: Path) -> str:
     ``materials``."""
     stem = path.name.split("#")[0].split(".")[0].lstrip("_")
     return stem[: -len("_ui")] if stem.endswith("_ui") else stem
+
+
+def panels_of(pkg: Package, path: Path) -> Set[str]:
+    """The panels *path* is a file of (:data:`PANEL_FILES`), by its name or a folder's;
+    of one in a ``_folder`` that is no one panel's, those whose files import it."""
+    source = pkg.source.resolve() if pkg.source else None
+    if not _opens_panels(pkg) or source not in path.parents:
+        return set()
+    panels = {ui.stem for ui in source.glob(PANEL_FILES[pkg.name])} | _brought(source)
+
+    def of(file: Path) -> Set[str]:
+        folders = file.relative_to(source).parts[:-1]
+        return panels & {_family(file), *(part.lstrip("_") for part in folders)}
+
+    if of(path) or not path.parent.name.startswith("_"):
+        return of(path)
+    module, shared = ".".join(path.relative_to(source.parent).with_suffix("").parts), set()
+    for file in source.rglob("*.py"):
+        if of(file) and not SKIP_DIRS & set(file.parts):
+            info = _parse(file, source.parent)
+            if info and any(f"{name}.".startswith(f"{module}.") for name in _imported(info)):
+                shared |= of(file)
+    return shared
+
+
+def _opens_panels(pkg: Package) -> bool:
+    """Whether *pkg* has panels, and the suite that opens them."""
+    return pkg.name in PANEL_FILES and (pkg.test_dir / f"{PANEL_SUITE}.py").is_file()
+
+
+def _is_shared_layout(path: Path, workspace: Path) -> bool:
+    return path.relative_to(workspace.resolve()).as_posix() == check_saved_names.SHARED_LAYOUT
+
+
+def _layout_panels(workspace: Path) -> Dict[str, Set[str]]:
+    """Package -> its panels the shared layout is the window of: a Slots class brings
+    each, and no ``.ui`` of its name wins."""
+    found = {}
+    for name, pkg in packages(workspace).items():
+        if _opens_panels(pkg):
+            source = pkg.source.resolve()
+            found[name] = _brought(source) - {ui.stem for ui in source.glob(PANEL_FILES[name])}
+    return found
+
+
+@lru_cache(maxsize=None)
+def _brought(source: Path) -> Set[str]:
+    """The panels under *source* that a Slots class brings the window of."""
+    modules = (path for path in source.rglob("*.py") if not SKIP_DIRS & set(path.parts))
+    return {name for path in modules for name in check_saved_names.brought_panels(path)}
 
 
 def _select_whole(sel: Selection, path: Path, workspace: Path) -> None:
@@ -1036,13 +1187,32 @@ def _select_one(sel: Selection, pkg: Package, path: Path, workspace: Path, downs
         if sibling.is_file():
             _select_source(sel, pkg, sibling, workspace, downstream, via=path.name)
             return
-        stems = [t.path.stem for t in test_files(name, workspace) if path.stem.lower() in t.path.stem.lower()]
+        tests = [t.path.stem for t in test_files(name, workspace)]
+        stems = [stem for stem in tests if path.stem.lower() in stem.lower()]
         for stem in stems:
             sel.add(name, stem, f"named after asset {path.name}")
+        if _is_shared_layout(path, workspace):
+            stems = [stem for stem in LAYOUT_SUITES if stem in tests]
+            for stem in stems:
+                sel.add(name, stem, f"loads {path.name}")
         if not stems and rel not in sel.whole:
             sel.notes.append(f"asset no test names: {rel}")
         return
     _select_source(sel, pkg, path, workspace, downstream)
+
+
+@lru_cache(maxsize=None)
+def at_head(repo: Path, path: Path) -> Optional[str]:
+    """The text of *path* at *repo*'s ``HEAD``; None when it is new, untracked or unreadable there."""
+    try:
+        rel = path.resolve().relative_to(repo.resolve()).as_posix()
+        old = subprocess.run(
+            ["git", "-C", str(repo), "show", f"HEAD:{rel}"],
+            capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=30,
+        )
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return None
+    return None if old.returncode else old.stdout
 
 
 def removed_names(pkg: Package, path: Path, current: Set[str]) -> Set[str]:
@@ -1055,15 +1225,8 @@ def removed_names(pkg: Package, path: Path, current: Set[str]) -> Set[str]:
     unreadable at ``HEAD``.
     """
     try:
-        rel = path.resolve().relative_to(pkg.repo.resolve()).as_posix()
-        old = subprocess.run(
-            ["git", "-C", str(pkg.repo), "show", f"HEAD:{rel}"],
-            capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=30,
-        )
-        if old.returncode:
-            return set()
-        tree = ast.parse(old.stdout)
-    except (ValueError, OSError, subprocess.SubprocessError, SyntaxError):
+        tree = ast.parse(at_head(pkg.repo, path) or "")
+    except (ValueError, SyntaxError):
         return set()
     before = {
         node.name
@@ -1154,6 +1317,329 @@ def _select_source(sel: Selection, pkg: Package, path: Path, workspace: Path,
                 sel.add(other.name, stem, f"downstream of {info.module}: {why}")
         else:
             sel.downstream.setdefault(other.name, set()).update(hits)
+
+
+# ---------------------------------------------------------------- scene tools
+def _dotted(node: ast.AST) -> List[str]:
+    """``["mtk", "EditUtils", "mirror"]`` for that expression; ``[]`` for any other kind."""
+    parts: List[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    return [node.id, *reversed(parts)] if isinstance(node, ast.Name) else []
+
+
+@lru_cache(maxsize=None)
+def standing_list(package: str, workspace: Path = WORKSPACE) -> Optional[Dict[str, Tuple[str, ...]]]:
+    """``{function: the names of its trials}`` of *package*'s :data:`TRIAL_LIST`, read
+    statically; None without one, and a ``SyntaxError`` for one that does not parse.
+
+    A function is named by its class (``"EditUtils.mirror"``), or alone where the list
+    calls it off the package's root (``mtk.mirror``). Each function of the package that a
+    trial's tool names counts, so one tried through a lambda or a function of the list's
+    own is found too."""
+    try:
+        tree = ast.parse((packages(workspace)[package].test_dir / f"{TRIAL_LIST}.py").read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    roots: Set[str] = set()  # what the list calls the package
+    bound: Dict[str, ast.AST] = {}  # the list's own names: an alias's value, a function
+    members: Set[str] = set()  # names imported from the package
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            roots.update(a.asname or a.name for a in node.names if a.name == package)
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == package:
+            members.update(a.asname or a.name for a in node.names)
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            bound[node.name] = node
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+            pairs = [(node.targets[0], node.value)]
+            if all(isinstance(side, ast.Tuple) for side in pairs[0]):
+                pairs = list(zip(node.targets[0].elts, node.value.elts))
+            bound.update((target.id, value) for target, value in pairs if isinstance(target, ast.Name))
+
+    def functions(node: ast.AST, seen: Tuple[str, ...] = ()) -> Set[str]:
+        parts = _dotted(node)
+        if not parts:
+            return {name for child in ast.iter_child_nodes(node) for name in functions(child, seen)}
+        while parts[0] in bound and parts[0] not in seen:
+            head, seen = parts[0], (*seen, parts[0])
+            base = _dotted(bound[head])
+            if not base:
+                return functions(bound[head], seen)
+            parts = base + parts[1:]
+        if parts[0] in roots:
+            return {".".join(parts[1:][-2:])}
+        return {".".join(parts[-2:])} if parts[0] in members else set()
+
+    found: Dict[str, Tuple[str, ...]] = {}
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and _dotted(node.func)[-1:] == ["Trial"]):
+            continue
+        given = {keyword.arg: keyword.value for keyword in node.keywords}
+        tool = node.args[0] if node.args else given.get("tool")
+        spelled = _dotted(tool)
+        own = _dotted(bound.get(".".join(spelled))) or spelled or [None]  # ``welder = E.weld`` calls itself weld
+        named = getattr(given.get("name"), "value", None) or own[-1]
+        for name in functions(tool) if tool is not None and named else ():
+            found[name] = (*found.get(name, ()), named)
+    return found
+
+
+def _functions(text: str) -> Dict[str, ast.AST]:
+    """``{"Class.method" or "function": its node}`` of the top level of *text* and of its
+    classes, no docstring in any."""
+    tree = ast.parse(text)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and ast.get_docstring(node, False):
+            del node.body[0]
+    found: Dict[str, ast.AST] = {}
+    for node in tree.body:
+        owner = f"{node.name}." if isinstance(node, ast.ClassDef) else ""
+        for fn in node.body if owner else [node]:
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                found[owner + fn.name] = fn
+    return found
+
+
+@lru_cache(maxsize=None)
+def _names_said(path: Path) -> Dict[str, Set[str]]:
+    """``{function: the names in it}`` of the module at *path*: a method as ``.mirror``, with its
+    class too where the code says it (``EditUtils.mirror``); ``{}`` for one that cannot be read."""
+    try:
+        functions = _functions(path.read_text(encoding="utf-8", errors="ignore"))
+    except (OSError, SyntaxError, ValueError):
+        return {}
+    said: Dict[str, Set[str]] = {}
+    for name, fn in functions.items():
+        nodes = list(ast.walk(fn))
+        said[name] = {node.id for node in nodes if isinstance(node, ast.Name)}
+        for node in nodes:
+            if isinstance(node, ast.Attribute):
+                said[name] |= {f".{node.attr}", ".".join(_dotted(node)[-2:])}
+    return said
+
+
+def _methods(names: Iterable[str]) -> Set[str]:
+    """``{"mirror"}`` of ``{"EditUtils.mirror"}``."""
+    return {name.rpartition(".")[2] for name in names}
+
+
+def _with_users(said: Dict[str, Set[str]], changed: Set[str]) -> Set[str]:
+    """The functions *changed*, and each of *said* that names one of them, or one that does."""
+    found = latest = set(changed)
+    while latest:
+        names = {"".join(name.rpartition(".")[1:]) for name in latest}
+        latest = {name for name, own in said.items() if name not in found and own & names}
+        found = found | latest
+    return found
+
+
+def _listed_users(pkg: Package, module: str, changed: Set[str], listed: Iterable[str], workspace: Path) -> Set[str]:
+    """The tools of *listed* that a change of the functions *changed* of *module* reaches.
+
+    A tool's family is the module of its class and those of the class's bases in the package:
+    in it a function reaches each that names it, and so on. One in another class's family
+    reaches a tool's where that names it by the class (``XformUtils._center(obj)``), one such
+    step from it."""
+    infos = {info.module: info for info in source_files(pkg.name, workspace)}
+    exports = check_layers.root_exports(pkg.repo, pkg.name)
+
+    def imports(part: str) -> List[Tuple[str, str]]:
+        """``(module, name)`` of what *part* imports, one off the package's root by its own module."""
+        pairs = infos[part].pairs if part in infos else ()
+        return [(exports.get(name, home) if home == pkg.name else home, name) for home, name in pairs]
+
+    @lru_cache(maxsize=None)
+    def family(top: str) -> Set[str]:
+        found, latest = set(), {top}
+        while latest:
+            found |= latest
+            latest = {home for part in latest for home, name in imports(part) if name in infos[part].bases} - found
+        return found
+
+    @lru_cache(maxsize=None)
+    def said(top: str) -> Dict[str, Set[str]]:
+        together: Dict[str, Set[str]] = {}
+        for part in family(top) & set(infos):
+            for name, names in _names_said(infos[part].path).items():
+                together[name] = together.get(name, set()) | names
+        return together
+
+    @lru_cache(maxsize=None)
+    def inside(top: str) -> Set[str]:
+        """The methods of *top*'s family that the change reaches from within it."""
+        return _methods(_with_users(said(top), changed)) if module in family(top) else set()
+
+    @lru_cache(maxsize=None)
+    def reached(top: str) -> Set[str]:
+        """...and from another's too."""
+        calls = {
+            f"{name}.{method}"
+            for part in family(top) & set(infos) for home, name in imports(part)
+            for method in inside(home) & infos[part].refs
+        }
+        users = {name for name, names in said(top).items() if names & calls} if calls else set()
+        return inside(top) | (_methods(_with_users(said(top), users)) if users else set())
+
+    found = {tool for tool in listed for name in changed if f".{name}".endswith(f".{tool}")}
+    for tool in set(listed) - found:
+        top = exports.get(tool.split(".")[0]) or next((m for m, i in infos.items() if tool in i.members), "")
+        if _methods({tool}) & reached(top):
+            found.add(tool)
+    return found
+
+
+def _takes_objects(fn, method: bool) -> bool:
+    """Whether *fn* wears the :data:`UNDO_WRAPPER` and a trial can call it: with no instance,
+    its first argument the scene's objects."""
+    worn = {(_dotted(d.func if isinstance(d, ast.Call) else d) or [""])[-1] for d in fn.decorator_list}
+    names = [a.arg for a in (*fn.args.posonlyargs, *fn.args.args)]
+    if "classmethod" in worn:
+        names = names[1:]
+    elif method and "staticmethod" not in worn:
+        return False
+    return UNDO_WRAPPER in worn and names[:1] == [TOOL_ARGUMENT]
+
+
+def _needed(fn) -> str:
+    """The options of a trial of *fn* that a caller fills in: each argument past the objects
+    that has no default, as ``, {"angle": ...}``; ``""`` for none."""
+    plain = [a.arg for a in (*fn.args.posonlyargs, *fn.args.args)]
+    plain = plain[: len(plain) - len(fn.args.defaults)]
+    plain = plain[plain.index(TOOL_ARGUMENT) + 1:] if TOOL_ARGUMENT in plain else []
+    named = [a.arg for a, default in zip(fn.args.kwonlyargs, fn.args.kw_defaults) if default is None]
+    options = ", ".join(f'"{name}": ...' for name in (*plain, *named))
+    return f", {{{options}}}" if options else ""
+
+
+def scene_tools(pkg: Package, path: Path, workspace: Path = WORKSPACE) -> List[SceneTool]:
+    """The scene tools *path* touches: those of the package's standing list that one of its
+    functions is, was (its trial now breaks) or is used by (:func:`_listed_users`), and its
+    public functions that :func:`_takes_objects` and are not in the list. A function counts
+    where it runs something else than at ``HEAD``: not one that only moved, or whose words
+    changed. Empty where the package has no list.
+
+    Not seen: a tool changed through a constant, or through a function outside its class's
+    family that is not called by its class; an instance's method, or one whose first argument
+    is not the objects, that the list does not hold."""
+    runner = RUNNERS.get(pkg.name)
+    if not (runner and runner.trial and path.suffix == ".py" and pkg.source and pkg.source.resolve() in path.parents):
+        return []
+    listed = standing_list(pkg.name, workspace)
+    text = path.read_text(encoding="utf-8", errors="ignore") if path.is_file() else ""
+    before = at_head(pkg.repo, path) or ""
+    if listed is None or text == before:
+        return []
+    try:
+        now, old = _functions(text), _functions(before)
+    except (SyntaxError, ValueError):
+        return []  # mid-edit: what cannot be read is noted by the selection
+    edited = [name for name, fn in now.items() if name not in old or ast.dump(fn) != ast.dump(old[name])]
+    module = ".".join((pkg.name, *path.relative_to(pkg.source.resolve()).with_suffix("").parts))
+    touched = _listed_users(pkg, module, {*edited, *(set(old) - set(now))}, listed, workspace)
+    tools = [SceneTool(name, "", trials) for name, trials in listed.items() if name in touched]
+    exports = check_layers.root_exports(pkg.repo, pkg.name)
+    for name in edited:
+        owner, _, method = name.rpartition(".")
+        if name.startswith("_") or method.startswith("_") or method in _methods(touched):
+            continue
+        if not _takes_objects(now[name], method=bool(owner)):
+            continue
+        root = exports.get(owner or name) == module
+        bring = "" if root else f"from {module} import {owner or name}; "
+        tool = f"{runner.trial}.{name}" if root else name
+        options = _needed(now[name])
+        call = f"import {pkg.name} as {runner.trial}; {bring}print({runner.trial}.Trial({tool}{options}).run())"
+        tools.append(SceneTool(name, call))
+    return tools
+
+
+def _select_trials(sel: Selection, engines: Set[str], workspace: Path) -> None:
+    """The trials of the touched tools, and those alone. A package of *engines* (its list, its
+    suite or its ``testing/`` changed) runs the suite whole; that the suite names a class of
+    the edited module is no reason to. The trial's own code changed: how to run every list."""
+    unrun = []
+    for name in TRIAL_HOSTS:
+        picked = sel.picks.get(name, {})
+        if name in engines and TRIAL_SUITE in picked:
+            continue
+        unrun += [suite for suite in [f"{name}/tests/{TRIAL_SUITE}.py"] if (workspace / suite).is_file()]
+        picked.pop(TRIAL_SUITE, None)
+        wanted = sel.trials_of(name)
+        if wanted:
+            sel.trials[name] = wanted
+        elif not picked:
+            sel.picks.pop(name, None)  # a runner given no module runs them all
+        for trial in wanted:
+            sel.add(name, TRIAL_SUITE, f"the trial of {trial}")
+    if TRIAL_ENGINE in engines and unrun:
+        command = f"python m3trik/scripts/affected_tests.py {' '.join(unrun)} --run"
+        sel.notes.append(f"{TRIAL_ENGINE}'s testing/ changed; the hosts' whole lists run on it, not here: {command}")
+
+
+def _trial_env(sel: Optional[Selection], name: str) -> Dict[str, str]:
+    """What limits package *name*'s run to the trials and panels selected; ``{}`` where nothing does."""
+    limits = {TRIAL_TOOLS: sel.trials, PANELS: sel.panels} if sel else {}
+    return {key: ",".join(some[name]) for key, some in limits.items() if name in some}
+
+
+#: A trial's report as it prints itself (``pythontk.testing.TrialReport``): the tool's
+#: line, then one for each issue, ``error`` a fault and ``info`` a known one.
+_TRIAL_LINE = re.compile(r"^(\S.*?): (\d+) scenes, \d+ runs in [\d.]+ s, (?:ok|faults)$")
+_TRIAL_FAULT = re.compile(r"^  error +(\w+) +(.+?): ")
+#: A condition's value that says itself (``hidden``); any other keeps its name (``unit=m``).
+_PLAIN_VALUE = re.compile(r"\w+=([a-z][a-z ]{3,})$")
+
+
+def trial_results(text: str) -> Dict[str, Tuple[int, List[str]]]:
+    """``{trial: (scenes, [each fault, "raised: hidden + two shapes"])}`` of the reports in *text*,
+    those of one name together."""
+    found: Dict[str, Tuple[int, List[str]]] = {}
+    faults: List[str] = []
+    for line in text.splitlines():
+        head, fault = _TRIAL_LINE.match(line), _TRIAL_FAULT.match(line)
+        if head:
+            scenes, faults = found.get(head.group(1), (0, []))
+            found[head.group(1)] = (max(scenes, int(head.group(2))), faults)
+        elif fault:
+            where = re.split(r", (?=\w+=)", fault.group(2))
+            faults.append(f"{fault.group(1)}: " + " + ".join(_PLAIN_VALUE.sub(r"\1", part) for part in where))
+    return found
+
+
+def trial_lines(sel: Selection, results: Optional[Dict[str, Dict[str, object]]] = None) -> List[str]:
+    """The touched scene tools, a line each: a trial's result, its faults under it; then those
+    with no trial, with the call that tries each. *results*, by package and trial: what
+    :func:`trial_results` read, or why there is nothing to read; None before a run."""
+    rows: Dict[str, List[str]] = {}
+    untried: Dict[str, List[str]] = {}
+    for package, tools in sel.tools.items():
+        prefix = f"{RUNNERS[package].trial}." if len(sel.tools) > 1 else ""
+        for trial in sel.trials_of(package):
+            got = "runs with --run" if results is None else results.get(package, {}).get(trial, NO_REPORT)
+            if isinstance(got, str):
+                rows[prefix + trial] = [got]
+                continue
+            scenes, faults = got
+            count = len(faults)
+            verdict = f"{count} issue{'' if count == 1 else 's'}" if faults else "ok"
+            rows[prefix + trial] = [f"{scenes:2} scenes   {verdict}", *faults[:TRIAL_LINES]]
+            if count > TRIAL_LINES:
+                rows[prefix + trial].append(f"and {count - TRIAL_LINES} more, in its run's log")
+        for tool in tools:
+            if not tool.trials:
+                untried[prefix + tool.name] = ["not in the list; try", tool.call]
+    shown = {**rows, **dict(list(untried.items())[:TRIAL_LINES])}
+    width = max(map(len, shown), default=0)
+    lines = []
+    for name, (said, *under) in shown.items():
+        lines.append(f"{name:{width}}  {said}")
+        lines += [f"  {line}" for line in under]
+    if len(untried) > TRIAL_LINES:
+        lines.append(f"and {len(untried) - TRIAL_LINES} more not in the list")
+    return [("trial:  " if i == 0 else " " * 8) + line for i, line in enumerate(lines)]
 
 
 # ---------------------------------------------------------------- facts
@@ -1273,9 +1759,12 @@ def commands(sel: Selection, k: Optional[str] = None, gui: bool = True,
     return out
 
 
-def _display(argv: Sequence[str]) -> str:
-    shown = ["python" if a == sys.executable else a for a in argv]
-    return " ".join(f'"{a}"' if " " in a else a for a in shown)
+def _display(argv: Sequence[str], env: Optional[Dict[str, str]] = None) -> str:
+    def quoted(text: str) -> str:
+        return f'"{text}"' if " " in text else text
+
+    shown = [f"{key}={quoted(value)}" for key, value in (env or {}).items()]
+    return " ".join([*shown, *("python" if a == sys.executable else quoted(a) for a in argv)])
 
 
 # ---------------------------------------------------------------- changed files
@@ -1332,7 +1821,8 @@ def _host_command(host: str, check: str, workspace: Path) -> Optional[str]:
 
 
 def report(sel: Selection, cmds, explain: bool, workspace: Path = WORKSPACE,
-           k: Optional[str] = None) -> str:
+           k: Optional[str] = None, running: bool = False) -> str:
+    """The plan; *running*: :func:`run` follows, and says the trials' lines with their results."""
     lines = []
     total_modules = sum(len(m) for m in sel.picks.values())
     if not total_modules:
@@ -1368,7 +1858,7 @@ def report(sel: Selection, cmds, explain: bool, workspace: Path = WORKSPACE,
                 lines.append(f"    {module}: " + "; ".join(sorted(sel.picks[name][module])))
         else:
             lines.append("    " + ", ".join(modules))
-        lines.append("    $ " + _display(argv))
+        lines.append("    $ " + _display(argv, _trial_env(sel, name)))
     if sel.downstream:
         parts = [f"{n} {len(m)}" for n, m in sorted(sel.downstream.items())]
         lines.append("downstream (not selected; --downstream adds them): " + ", ".join(parts))
@@ -1386,6 +1876,8 @@ def report(sel: Selection, cmds, explain: bool, workspace: Path = WORKSPACE,
         lines.append("note: docs/generated, no tests (check_docs.py is their gate): " + ", ".join(sel.docs))
     for note in sel.notes:
         lines.append(f"note: {note}")
+    if not running:
+        lines += trial_lines(sel)
     return "\n".join(lines)
 
 
@@ -1456,17 +1948,20 @@ def executed(text: str) -> Optional[int]:
     return max(counts) if counts else None
 
 
-def run(cmds, workspace: Path = WORKSPACE) -> int:
-    """Run *cmds* one at a time; print a digest each; 1 if any failed or ran
-    nothing (every test skipped: no host, or a ``-k`` that matched none)."""
-    env = dict(os.environ)
-    env.setdefault("QT_QPA_PLATFORM", "offscreen")
-    env["PYTHONIOENCODING"] = env.get("PYTHONIOENCODING", "utf-8")
+def run(cmds, workspace: Path = WORKSPACE, sel: Optional[Selection] = None, tree=None) -> int:
+    """Run *cmds* one at a time; print a digest each, then the lines of the
+    trials *sel* selected; 1 if any failed or ran nothing (every test skipped:
+    no host, or a ``-k`` that matched none). With *tree* (a ``RemoteTree``,
+    its repos sent) they run on its machine, their logs written here; one
+    whose program that machine lacks (``dotnet``) runs here."""
+    always = {"QT_QPA_PLATFORM": "offscreen", "PYTHONIOENCODING": "utf-8"}  # unless this shell says otherwise
+    always = {key: os.environ.get(key, value) for key, value in always.items()}
     _workspace_pythontk()
     from pythontk import TestSandbox
 
-    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    stamp = f"{datetime.datetime.now():%Y%m%d_%H%M%S}_{os.getpid()}"  # two runs can start in one second
     failed, idle = [], []
+    trials: Dict[str, Dict[str, object]] = {}
     for index, (name, argv, modules) in enumerate(cmds):
         pkg = packages(workspace)[RUNNERS[name].unit if name in RUNNERS and RUNNERS[name].unit else name]
         log_dir = pkg.test_dir / TestSandbox.SCRATCH
@@ -1474,16 +1969,33 @@ def run(cmds, workspace: Path = WORKSPACE) -> int:
         TestSandbox.sweep_scratch(str(pkg.test_dir))  # the folder it writes into ages out as its runner's does, once a run
         # One log per command: tentacle's plain and --in-maya groups share a package.
         log = log_dir / f"affected_{stamp}_{index}_{name}.log"
-        print(f"\n=== {name}: {len(modules)} module(s) ===\n$ {_display(argv)}", flush=True)
+        wanted = sel.trials_of(name) if sel else []
+        reports = log.with_name(f"{log.stem}_trials.txt")
+        reports.unlink(missing_ok=True)  # each trial adds to it
+        limits = _trial_env(sel, name)
+        away = tree is not None and tree.takes(argv)
+        where = "" if tree is None or away else f" (here: {tree.name} names no {argv[0]})"
+        print(f"\n=== {name}: {len(modules)} module(s){where} ===\n$ {_display(argv, limits)}", flush=True)
         start = time.monotonic()
-        own = dict(env)
+        sets = {**always, **limits, **({TRIAL_REPORT: str(reports)} if wanted else {})}
+        own = {**os.environ, **sets}
         runner = RUNNERS.get(name)
         if runner is not None and runner.python_env:
             own.setdefault(runner.python_env, sys.executable)
+            sets[runner.python_env] = sys.executable  # on another machine: its own
         try:
-            code = _run_one(argv, workspace, own, log)
-        except OSError as exc:  # its program is not installed (FileNotFoundError)
-            log.write_text(f"cannot start {argv[0]}: {exc}\n", encoding="utf-8")
+            if not away:
+                code = _run_one(argv, workspace, own, log)
+            else:  # what this run sets, never this machine's own environment
+                there = tree.there(str(reports))
+                if wanted:  # its folder is scratch, which never travels: each trial adds to a file that is there
+                    tree.remote.write(there, "")
+                code = tree.run(argv, sets, log, screen=runner is not None and runner.screen)
+                if wanted:
+                    tree.remote.fetch(there, reports.parent)
+        except OSError as exc:  # its program is not installed (FileNotFoundError), or its machine was lost (ConnectionError)
+            with open(log, "a", encoding="utf-8") as handle:  # after what it said until then
+                handle.write(f"\n{'did not finish' if away else 'cannot start'}: {argv[0]}: {exc}\n")
             code = 127
         elapsed = time.monotonic() - start
         text = log.read_text(encoding="utf-8", errors="replace")
@@ -1501,6 +2013,20 @@ def run(cmds, workspace: Path = WORKSPACE) -> int:
             verdict = "PASS"
         print(f"--- {name}: {verdict} in {elapsed:.0f}s; full log: {log}")
         print("\n".join("    " + ln for ln in tail))
+        if wanted:
+            read = trial_results(reports.read_text(encoding="utf-8", errors="replace") if reports.is_file() else "")
+            faulty = any(read[trial][1] for trial in wanted if trial in read)
+            unread = [trial for trial in wanted if trial not in read]
+            narrowed = not code and bool(runner.k_flag) and runner.k_flag in argv
+            trials[name] = {**read, **({trial: "left out by -k" for trial in unread} if narrowed else {})}
+            # Its suite passed: a fault still fails the run, and a trial never run is no pass.
+            if faulty and not code:
+                failed.append(f"{name} trial")
+            elif unread and not narrowed and not code:
+                idle.append(f"{name} trial")
+    lines = trial_lines(sel, trials) if sel else []
+    if lines:
+        print("\n" + "\n".join(lines))
     outcome = []
     if failed:
         outcome.append("FAILED in " + ", ".join(failed))
@@ -1517,13 +2043,9 @@ def _run_one(argv: Sequence[str], workspace: Path, env: dict, log: Path) -> int:
     test opens -- a tkinter probe, a console, a GUI Maya -- takes the user's
     focus or input, and nothing the runner started outlives it. Elsewhere, or
     without pythontk, a plain child."""
-    try:
-        _workspace_pythontk()
-        from pythontk.core_utils.app_launcher import AppLauncher
-    except Exception:
-        AppLauncher = None
-    if AppLauncher is not None and AppLauncher.can_hide():
-        return AppLauncher.run(
+    launcher = affected_gates.tree_launcher()
+    if launcher is not None:
+        return launcher.run(
             argv[0], list(argv[1:]), cwd=str(workspace), env=env,
             output_file=str(log), hidden=True,
         ).returncode
@@ -1563,7 +2085,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--no-gui", action="store_true", help="never start a GUI host (tentacle runs plain; Maya-hosted tests skip, "
                              "and a run of only those reads RAN NOTHING)")
     parser.add_argument("--explain", action="store_true", help="say why each module was selected")
+    parser.add_argument("--on", metavar="MACHINE", default=None,
+                        help="with --run: run them on a machine you have named (ptk.RemoteWorkspace.hosts), the repos sent there first")
     args = parser.parse_args(argv)
+    if args.on and not args.run:
+        parser.error("--on applies only with --run")
 
     paths = [Path(p) for p in args.paths]
     if not paths:
@@ -1580,10 +2106,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     sel = select(paths, downstream=args.downstream)
     cmds = commands(sel, k=args.k, gui=not args.no_gui)
-    print(report(sel, cmds, args.explain, k=args.k))
-    if not args.run or not cmds:
+    running = args.run and bool(cmds)
+    print(report(sel, cmds, args.explain, k=args.k, running=running))
+    if not running:
         return 0
-    return run(cmds)
+    if not args.on:
+        return run(cmds, sel=sel)
+    _workspace_pythontk()
+    from remote_tree import RemoteTree
+
+    reached = {RUNNERS[name].unit if name in RUNNERS and RUNNERS[name].unit else name for name, _argv, _modules in cmds}
+    with RemoteTree(args.on, sorted({*sync_workspace.load()["cascade"], "m3trik", *reached})) as tree:
+        print(f"{args.on}: {tree.send()} changed file(s) sent", flush=True)
+        return run(cmds, sel=sel, tree=tree)
 
 
 if __name__ == "__main__":

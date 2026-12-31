@@ -207,6 +207,40 @@ class TestWhatASampleIsFor(unittest.TestCase):
             self._differences(), ["records.rendering.renderer.toneMappingExposure: 1.0 -> 2.0"]
         )
 
+    def test_the_ids_a_write_draws_are_no_drift(self):
+        """Every write points its records at the objects by ids of its own, so a
+        fresh build differs from the committed sample in each. Added: 2026-12-27"""
+        import pythontk as ptk
+
+        self.committed = s.records.unity_package() / s.SAMPLES / "Lightmaps" / "Lightmaps.fbx"
+        shutil.copyfile(self.committed, self.copy)
+
+        def stand(record):  # as the exporter says which object each entry means
+            for entry in record["objects"]:
+                entry["name" + ptk.RecordSpec.PATH] = [ptk.RecordSpec.place(entry["hierarchy"])]
+
+        self._edit("lightmaps", stand)
+        (entry, *_rest) = ptk.FbxMedia.record(str(self.copy), "lightmaps")["objects"]
+        self.assertIn("name_id", entry)
+        self.assertEqual(self._differences(), [])
+
+    def test_a_record_that_points_at_no_object_is_drift(self):
+        """A sample written before its records held ids lights nothing, and one whose
+        description left the ids out was never written again: which node carries each
+        is part of it. Added: 2026-12-29"""
+        import pythontk as ptk
+
+        self.committed = s.records.unity_package() / s.SAMPLES / "Lightmaps" / "Lightmaps.fbx"
+        shutil.copyfile(self.committed, self.copy)
+        lightmaps = ptk.SceneRecords.LIGHTMAPS
+        named = lightmaps.without_ids(ptk.FbxMedia.record(str(self.copy), lightmaps.key))
+        ptk.FbxMedia.set_record(str(self.copy), lightmaps.key, named)
+        lost = self._differences()
+        for at, entry in enumerate(named["objects"]):
+            path = "|".join(entry["hierarchy"])
+            self.assertIn(f'records.lightmaps.objects[{at}].name_id: "{path}" -> absent', lost)
+            self.assertTrue(any(f'"{path}:{ptk.SceneRecords.OBJECT_ID}" -> ' in line for line in lost), lost)
+
     def test_a_reworded_note_is_no_drift(self):
         import pythontk as ptk
 
@@ -376,7 +410,7 @@ class TestTheCommittedRenderEffectsSample(unittest.TestCase):
             [t["take"] for t in described["takes"]], ["FadeOut", "FadeIn"], "one take per shot, in shot order"
         )
         record = described["records"]["render_effects"]
-        self.assertEqual(record["tracks"], [{"node": "Sphere", "highlight_color": [0.2, 0.6, 1.0], "highlight_color_dim": [0.0, 0.0, 0.0]}])
+        self.assertEqual(record["tracks"], [{"node": "Sphere", "node_id": "Sphere", "highlight_color": [0.2, 0.6, 1.0], "highlight_color_dim": [0.0, 0.0, 0.0]}])
         self.assertEqual(
             record["materials"], [{"material": "Lamp_MAT_Signal", "emission_color": [1.0, 0.8, 0.3], "emission_strength": 1.0}]
         )
@@ -476,9 +510,9 @@ class TestTheCommittedLightmapsSample(unittest.TestCase):
         import pythontk as ptk
 
         record = s.describe(self.fbx, s.described_records())["records"]["lightmaps"]
-        self.assertEqual(record["version"], 4)
-        self.assertNotIn("unit_scale", record, "v4 states meters")
-        self.assertNotIn("lights", record, "v4 states no light: the export hands its lights to the highlight pass")
+        self.assertEqual(record["version"], ptk.SceneRecords.LIGHTMAPS.version)
+        self.assertNotIn("unit_scale", record, "it states meters")
+        self.assertNotIn("lights", record, "it states no light: the export hands its lights to the highlight pass")
         expected = {name: (self.recipe.BOX_ATLAS, rect) for name, rect in self.recipe.RECTS.items()}
         expected["Floor"] = (self.recipe.FLOOR_MAP, [1.0, 1.0, 0.0, 0.0])
         self.assertEqual({o["name"]: (o["map"], o["scaleOffset"]) for o in record["objects"]}, expected)
@@ -544,8 +578,8 @@ class TestTheCommittedShadowPlaneSample(unittest.TestCase):
         import pythontk as ptk
 
         record = self.described["records"]["shadows"]
-        self.assertEqual(record["version"], 4)
-        self.assertNotIn("unit_scale", record, "v4 states meters")
+        self.assertEqual(record["version"], ptk.SceneRecords.SHADOWS.version)
+        self.assertNotIn("unit_scale", record, "it states meters")
         planes = {p["name"]: p for p in record["planes"]}
         expected = {
             f"{target}_{source}_shadow": (source, f"{target}_{source}_contact_loc", kind)
@@ -621,8 +655,10 @@ class TestTheCommittedArticulatedRigSample(unittest.TestCase):
         self.described = s.describe(self.fbx, s.described_records())
 
     def test_it_holds_the_rig_its_recipe_built_with_the_limits_taken_from_its_poses(self):
+        import pythontk as ptk
+
         record = self.described["records"]["articulation"]
-        self.assertEqual(record["version"], 2)
+        self.assertEqual(record["version"], ptk.SceneRecords.ARTICULATION.version)
         (rig,) = record["rigs"]
         self.assertEqual(rig["name"], self.recipe.GROUP.lower())
         parts = [j[0] for j in self.recipe.JOINTS]
@@ -642,7 +678,8 @@ class TestTheCommittedArticulatedRigSample(unittest.TestCase):
                 self.assertAlmostEqual(c["min"], lo * unit, places=9, msg=f"{part} {c['channel']}: from its pose")
                 self.assertAlmostEqual(c["max"], hi * unit, places=9, msg=f"{part} {c['channel']}: from its pose")
         self.assertAlmostEqual(rig["joints"][1]["t"][0], 0.31, places=9, msg="the arm's rest in metres: the post's 31 cm")
-        self.assertEqual(rig["grab"], [{"node": p, "joint": i} for i, p in enumerate(parts)], "every moving part")
+        grabs = [(g["node"], g["node_id"].rsplit("|", 1)[-1], g["joint"]) for g in rig["grab"]]
+        self.assertEqual(grabs, [(p, p, i) for i, p in enumerate(parts)], "every moving part, by the object that carries its id")
         self.assertFalse([n for n in self.described["nodes"] if "_CTRL" in n], "the rig's controls dropped")
         self.assertLess(self.fbx.stat().st_size, 400_000, "a sample stays small")
         self.assertTrue(self.fbx.with_name("ArticulatedRig.fbx.meta").is_file(), "every file ships its meta")

@@ -56,6 +56,8 @@ Every unit, from the workspace down to a class, has one shape: one purpose, a sm
 
 ## Held by checks: a rule without one is a wish
 
+- **Checks stand apart from the tools they judge.** Each measures one thing, from shape to skinning, on plain data rather than through Maya or Blender, so a tool, its tests and an agent reach the same verdict in either host.
+- **Tools are tried on scenes their author didn't pick.** A trial runs the tool over combinations of instancing, skinning, constraints and locks, and names the fewest that break it: the cases its own tests never thought to cover.
 - **Names are contracts.** A renamed panel carries its users' saved values, a moved public name raises an error naming its new home, and a release refuses a removal shipped as a patch.
 - **Workarounds that expire.** A patch to code we don't own carries a probe that reproduces the bug, so the upstream fix fails a test naming the patch to delete.
 - **Tested inside Maya and Blender.** No CI runner has them, so a release requires a full passing run recorded against its exact source.
@@ -65,6 +67,7 @@ Every unit, from the workspace down to a class, has one shape: one purpose, a sm
 
 - **[Tool examples](https://github.com/m3trik/m3trik/blob/main/docs/TOOL_DEMOS.md)**: a project manager's spreadsheet sets up and checks the scene in Maya, then builds the Unity scene in one click.
 - **[Code standard](https://github.com/m3trik/m3trik/blob/main/docs/design/CODE_STANDARD.md)**: every rule, with its reasoning.
+- **[Quality assurance](https://github.com/m3trik/m3trik/blob/main/docs/design/QA.md)**: every check, diagnostic and report, and where a new one goes.
 - **[Codebase manifest](https://github.com/m3trik/m3trik/blob/main/docs/design/CODEBASE_MANIFEST.md)**: the architecture, and the decisions that set it.
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/m3trik/m3trik/main/assets/m3trik_calendar_dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/m3trik/m3trik/main/assets/m3trik_calendar_light.svg"><img alt="m3trik, written on a GitHub contribution calendar" src="https://raw.githubusercontent.com/m3trik/m3trik/main/assets/m3trik_calendar_light.svg"></picture></p>

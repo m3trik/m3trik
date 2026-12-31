@@ -6,7 +6,9 @@ or a scene's records.
 CODE_STANDARD section 5, keep saved names: a panel's settings live under its
 window's name -- the ``.ui`` file's stem -- and each widget's ``objectName``
 (uitk's ``StateManager``: ``QSettings(org, <stem>)``, key ``<objectName>/<signal>``),
-and presets store the same names; a scene stores its records under their
+and presets store the same names. A panel on the shared layout has no ``.ui`` of
+its own: its Slots class states its name (``UI_NAME``) and its widgets are
+:data:`SHARED_LAYOUT`'s. A scene stores its records under their
 ``SceneRecords`` keys (a tool's private one under the key its class declares in
 ``RECORDS``), and an older scene under each key's ``renamed_from`` names. A move changes paths, never these, so they are frozen by name, not by
 path: a ``.ui`` may move between packages (a panel into tentacle, two twins into
@@ -55,6 +57,12 @@ RECORDS_FILE = "pythontk/pythontk/core_utils/engines/scene_export/scene_records.
 #: ``SceneStoreBase.OWNERS``).
 OWNED_NAME = "RECORDS"
 SKIP_DIRS = {"__pycache__", "templates", "temp_tests"}
+#: The window every parameter panel opens (uitk's ``ParamPanelSlots``),
+#: workspace-relative: a class that states a ``UI_NAME`` brings it.
+SHARED_LAYOUT = "uitk/uitk/bridge/param_panel.ui"
+#: The property by which a widget names a child of its own that holds a value
+#: (uitk's ``LogPane``).
+CHILD_NAME = "outputName"
 #: The panel-rename table, workspace-relative: ``RENAMED_FROM = {tool: {former
 #: panel: {former widget name: its name now}}}``, read as a literal.
 RENAMES_FILE = "tentacle/tentacle/slots/tools/__init__.py"
@@ -75,12 +83,36 @@ def _registry_set() -> Sequence[str]:
 
 
 def ui_names(path: Path) -> List[str]:
-    """Every widget ``name`` in a ``.ui`` file, the window's own included."""
+    """Every widget ``name`` in a ``.ui`` file, the window's own and each
+    :data:`CHILD_NAME` included."""
     try:
         root = ElementTree.parse(path).getroot()
     except (ElementTree.ParseError, OSError):
         return []
-    return sorted({w.get("name") for w in root.iter("widget") if w.get("name")})
+    names = {w.get("name") for w in root.iter("widget")}
+    names |= {
+        prop.findtext("string")
+        for prop in root.iter("property")
+        if prop.get("name") == CHILD_NAME
+    }
+    return sorted(filter(None, names))
+
+
+def brought_panels(path: Path) -> List[str]:
+    """The panels whose window *path*'s Slots classes bring: each ``UI_NAME`` a
+    class states (a base leaves it blank). Parsed, never imported."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        tree = ast.parse(text) if "UI_NAME" in text else None
+    except (OSError, SyntaxError):
+        return []
+    names = set()
+    for node in ast.walk(tree) if tree else ():
+        for stmt in node.body if isinstance(node, ast.ClassDef) else ():
+            targets = getattr(stmt, "targets", None) or [getattr(stmt, "target", None)]
+            if any(getattr(target, "id", None) == "UI_NAME" for target in targets):
+                names.update(_strings(stmt.value))
+    return sorted(filter(None, names))
 
 
 #: ``SceneRecords`` attributes naming keys an older scene or file may still hold.
@@ -207,10 +239,12 @@ def scan(
     [keys], "owned": {key: [packages]}, "renamed": {former stem: [tool, {name: name now}]},
     "renamed_hosts": {former stem: [hosts]}, "present": [packages]}`` over every
     package: a stem's names are the union of every ``.ui`` that carries it,
-    wherever."""
+    wherever, else the shared layout's for a panel that opens it (whose homes
+    are its own package and the layout's)."""
     ui: Dict[str, set] = {}
     homes: Dict[str, set] = {}
     owned: Dict[str, set] = {}
+    brought: Dict[str, set] = {}
     present = []
     for package in packages or _registry_set():
         root = workspace / package / package
@@ -226,6 +260,11 @@ def scan(
             if not SKIP_DIRS & set(path.relative_to(root).parts):
                 for key in owned_keys(path):
                     owned.setdefault(key, set()).add(package)
+                for stem in brought_panels(path):
+                    brought.setdefault(stem, {SHARED_LAYOUT.split("/")[0]}).add(package)
+    layout = ui_names(workspace / SHARED_LAYOUT)
+    for stem in brought.keys() - ui.keys() if layout else ():
+        ui[stem], homes[stem] = set(layout), brought[stem]
     registry = records_file(workspace)
     return {
         "ui": {stem: sorted(names) for stem, names in sorted(ui.items())},

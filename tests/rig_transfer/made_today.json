@@ -1,0 +1,120 @@
+{
+ "driven": {
+  "back": [],
+  "there": {
+   "baked": [],
+   "gap_at": "",
+   "gap_cm": 0.0,
+   "missing": [],
+   "rig": {
+    "multiplyDivide": 3,
+    "plusMinusAverage": 1,
+    "unitConversion": 1
+   },
+   "size": 0.0,
+   "size_at": "",
+   "turn": 0.0,
+   "turn_at": ""
+  }
+ },
+ "held": {
+  "back": [],
+  "there": {
+   "baked": [],
+   "gap_at": "",
+   "gap_cm": 0.0001,
+   "missing": [],
+   "rig": {
+    "aimConstraint": 1,
+    "multMatrix": 1,
+    "orientConstraint": 2,
+    "pointConstraint": 1
+   },
+   "size": 0.0,
+   "size_at": "",
+   "turn": 0.0,
+   "turn_at": ""
+  }
+ },
+ "ik_long": {
+  "back": [],
+  "there": {
+   "baked": [],
+   "gap_at": "limb_rig:lower",
+   "gap_cm": 0.0192,
+   "missing": [],
+   "rig": {
+    "aimConstraint": 1,
+    "animCurveUA": 12,
+    "animCurveUU": 4,
+    "expression": 3,
+    "ikEffector": 1,
+    "ikHandle": 1,
+    "multMatrix": 1,
+    "pointConstraint": 1,
+    "poleVectorConstraint": 1
+   },
+   "size": 0.0,
+   "size_at": "",
+   "turn": 0.00016,
+   "turn_at": "limb_rig:upper"
+  }
+ },
+ "ik_pole": {
+  "back": [],
+  "there": {
+   "baked": [],
+   "gap_at": "",
+   "gap_cm": 0.0004,
+   "missing": [],
+   "rig": {
+    "ikEffector": 1,
+    "ikHandle": 1,
+    "pointConstraint": 1,
+    "poleVectorConstraint": 1
+   },
+   "size": 0.0,
+   "size_at": "",
+   "turn": 0.0,
+   "turn_at": ""
+  }
+ },
+ "ik_tip": {
+  "back": [],
+  "there": {
+   "baked": [],
+   "gap_at": "leg_rig:thigh",
+   "gap_cm": 0.0035,
+   "missing": [],
+   "rig": {
+    "ikEffector": 1,
+    "ikHandle": 1,
+    "pointConstraint": 1
+   },
+   "size": 0.0,
+   "size_at": "",
+   "solver_bend_cm": 12.1584,
+   "turn": 0.0,
+   "turn_at": ""
+  }
+ },
+ "spline": {
+  "back": [],
+  "there": {
+   "baked": [],
+   "gap_at": "spine_rig:spine3",
+   "gap_cm": 0.007,
+   "missing": [],
+   "rig": {
+    "ikEffector": 1,
+    "ikHandle": 1,
+    "multMatrix": 1,
+    "multiplyDivide": 5
+   },
+   "size": 0.00028,
+   "size_at": "spine_rig:spine2",
+   "turn": 0.0,
+   "turn_at": ""
+  }
+ }
+}

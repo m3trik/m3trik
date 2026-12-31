@@ -19,6 +19,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from test_challenge import FRAME, FakeRunner, Scripted, _always, _write, challenge  # noqa: E402
+from test_challenge import setUpModule, tearDownModule  # noqa: E402,F401  (a cache folder of its own)
 
 SEATS = {"title": "T", "brief": "b", "seats": FRAME["seats"]}
 LONG = "A fact every reviewer is told. " * 400  # past the smallest context worth sharing

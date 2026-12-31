@@ -10,6 +10,8 @@ code. Fold it everywhere and ``import mayatk`` inside blendertk compares equal t
 becomes worse than no guard.
 """
 
+import contextlib
+import io
 import json
 import os
 import sys
@@ -331,6 +333,14 @@ class WrittenOnceTest(unittest.TestCase):
         self.assertIn("slots/tools/spin_blender.py:1 plan", found[0])
         self.assertIn("slots/tools/spin_maya.py:1 plan", found[0])
 
+    def test_a_copy_with_a_local_renamed_is_a_copy(self):
+        root = self.tree({
+            "tentacle/tentacle/slots/tools/spin.py": "def plan(count):\n" + self.LOGIC,
+            "tentacle/tentacle/slots/tools/turn.py": "def turn(size):\n"
+            + self.LOGIC.replace("count", "size").replace("step3", "third"),
+        })
+        self.assertEqual(len(gate.written_once_violations(root)), 1)
+
     def test_only_files_a_release_commits_are_compared(self):
         """A gitignored copy (a generated ``*_ui.py``) is not compared, here or
         in CI, whose checkout never has it; the same copy committed is."""
@@ -449,8 +459,8 @@ class WrittenOnceTest(unittest.TestCase):
 
 class HostCopiesTest(unittest.TestCase):
     """CODE_STANDARD section 14: host-free logic both DCC packages carry is
-    written once, in pythontk. A body of 8+ lines mayatk and blendertk both
-    write over no host is a copy unless the ledger guards it as a twin; the
+    written once, in pythontk. A function mayatk and blendertk both write over no
+    host, the same or nearly so, is a copy unless the ledger guards it as a twin; the
     copies older than the rule sit in a baseline that only shrinks."""
 
     LOGIC = WrittenOnceTest.LOGIC
@@ -484,11 +494,26 @@ class HostCopiesTest(unittest.TestCase):
 
     @staticmethod
     def freeze(root, copies):
+        """*copies*: each pair with its size, or the pairs alone, held at any size."""
         path = os.path.join(root, "m3trik", "scripts", "check_dcc_twins_baseline.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        sizes = copies if isinstance(copies, dict) else dict.fromkeys(copies, 10_000)
         with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"_doc": "fixture", "copies": copies}, fh)
+            json.dump({"_doc": "fixture", "copies": sizes}, fh)
         return path
+
+    @staticmethod
+    def frozen_in(root):
+        with open(os.path.join(root, "m3trik", "scripts", "check_dcc_twins_baseline.json"), encoding="utf-8") as fh:
+            return json.load(fh)["copies"]
+
+    @staticmethod
+    def said(*args):
+        """What a run prints, and its exit code."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = gate.main(["--written-once", *args])
+        return code, out.getvalue()
 
     @staticmethod
     def both(rel, text, b_rel=None):
@@ -610,9 +635,166 @@ class HostCopiesTest(unittest.TestCase):
         gone = "mayatk/core/old.py::old = blendertk/core/old.py::old"
         root = self.tree(self.both("core/plan.py", self.PLANNER), frozen=[gone])
         self.assertEqual(gate.main(["--written-once", "--update", "--workspace", root]), 1)
-        path = os.path.join(root, "m3trik", "scripts", "check_dcc_twins_baseline.json")
-        with open(path, encoding="utf-8") as fh:
-            self.assertEqual(json.load(fh)["copies"], [])
+        self.assertEqual(self.frozen_in(root), {})
+
+    #: A function long enough to be judged by likeness: *rows* lines over its arguments,
+    #: then what a host's half may do its own way.
+    @staticmethod
+    def packer(rows=14, name="rows", call="self.store.keep", head=""):
+        lines = "".join(
+            f"    {name}.append((item.get('field{i}'), scale * {i}, margin))\n" for i in range(rows)
+        )
+        return (
+            f"def pack(self, item, scale, margin):\n{head}    {name} = []\n{lines}"
+            f"    {call}({name})\n    return sorted({name})\n"
+        )
+
+    PACK = "mayatk/core/pack.py::pack = blendertk/core/pack.py::pack"
+
+    def packed(self, ours, theirs, frozen=None):
+        files = {"mayatk/mayatk/core/pack.py": ours, "blendertk/blendertk/core/pack.py": theirs}
+        return self.tree(files, frozen)
+
+    def test_a_copy_with_a_local_renamed_is_still_a_copy(self):
+        """An exact text comparison lets it through; the shape is the same."""
+        for ours, theirs in (
+            (self.packer(), self.packer(name="found")),
+            (self.PLANNER, self.PLANNER.replace("step3", "third")),
+        ):
+            with self.subTest(theirs=theirs[:40]):
+                self.assertEqual(len(gate.host_copy_findings(self.packed(ours, theirs))[0]), 1)
+
+    def test_a_near_copy_is_a_copy_and_a_look_alike_is_none(self):
+        near = self.packer(name="found", call="self.session.write").replace("'field3'", "'other'")
+        self.assertEqual(gate.host_copy_findings(self.packed(self.packer(), near))[0], [self.PACK])
+        half = self.packer(rows=7) + "    " + "\n    ".join(
+            f"self.settle(rows[{i}], item, limit={i})" for i in range(9)
+        )
+        self.assertEqual(gate.host_copy_findings(self.packed(self.packer(), half))[0], [])
+
+    def test_annotations_comments_and_layout_make_no_difference(self):
+        theirs = (
+            self.packer(name="found")
+            .replace("found = []", "found: list = []  # one row a field")
+            .replace("scale * 5, margin))", "\n        scale * 5,\n        margin,\n    ))")
+        )
+        found = gate.host_copies(self.packed(self.packer(), theirs))
+        self.assertIn("100% alike", found[self.PACK].detail)
+
+    def test_each_host_s_half_of_a_near_copy_is_the_mirror(self):
+        """Its own host's calls swapped, the rest the same: the two halves the hosts
+        are meant to have."""
+        root = self.packed(self.packer(call="cmds.setAttr"), self.packer(call="bpy.ops.keep"))
+        self.assertEqual(gate.host_copy_findings(root), ([], [], []))
+
+    def test_a_body_that_only_asks_for_its_host_calls_none(self):
+        ours = self.packer(head="    if cmds is None:\n        return []\n")
+        self.assertEqual(gate.host_copy_findings(self.packed(ours, self.packer()))[0], [self.PACK])
+        ours = self.packer(head="    if cmds.about(batch=True):\n        return []\n")
+        self.assertEqual(gate.host_copy_findings(self.packed(ours, self.packer()))[0], [])
+
+    def test_a_short_near_copy_is_none(self):
+        """Few lines with one of them different say too little to be one function."""
+        theirs = self.packer(rows=2).replace("scale * 1", "scale + 1")
+        self.assertEqual(gate.host_copy_findings(self.packed(self.packer(rows=2), theirs))[0], [])
+
+    def test_a_body_that_only_hands_on_is_no_copy(self):
+        """Each host's way into one shared function reads the same: it is what a copy
+        becomes once it is moved."""
+        passed = ", ".join(f"option{i}=options['option{i}']" for i in range(20))
+        text = f"def run(self, **options):\n    shared = self.home()\n    return shared.run({passed})\n"
+        self.assertEqual(gate.host_copy_findings(self.packed(text, text))[0], [])
+
+    def test_a_short_body_that_decides_something_is_a_copy(self):
+        """Its last statement a call too, with the logic before it or among its arguments."""
+        passed = ", ".join(f"option{i}=options['option{i}']" for i in range(20))
+        for said in (
+            f"    rows = list(plan) if plan else self.plan(options)\n    return self.run(rows, {passed})\n",
+            f"    return self.run([row for row in plan if row.held], {passed})\n",
+        ):
+            text = f"def pack(self, plan, **options):\n{said}"
+            with self.subTest(said=said[:40]):
+                self.assertEqual(gate.host_copy_findings(self.packed(text, text))[0], [self.PACK])
+
+    def test_the_way_there_and_the_way_back_are_two_functions(self):
+        """Each local reads alike, so which one is read and which is written has to be told."""
+        lines = "".join(f"    there.v{i} = here.v{i} * {i}\n" for i in range(12))
+        back = "".join(f"    here.v{i} = there.v{i} * {i}\n" for i in range(12))
+        self.assertEqual(
+            gate.host_copy_findings(
+                self.packed(f"def pack(here, there):\n{lines}", f"def pack(here, there):\n{back}")
+            )[0],
+            [],
+        )
+        renamed = lines.replace("there", "after").replace("here", "before")
+        for theirs in (  # one function still: its arguments in another order, under each other's names, renamed
+            f"def pack(there, here):\n{lines}",
+            f"def pack(there, here):\n{back}",
+            f"def pack(before, after):\n{renamed}",
+        ):
+            with self.subTest(theirs=theirs[:24]):
+                root = self.packed(f"def pack(here, there):\n{lines}", theirs)
+                self.assertEqual(gate.host_copy_findings(root)[0], [self.PACK])
+
+    def test_a_file_that_does_not_parse_pays_nothing(self):
+        """Another session's half-written edit once read as every pair of its file paid."""
+        frozen = {self.PACK: gate.host_copies(self.packed(self.packer(), self.packer()))[self.PACK].shared}
+        for mode in ("--check", "--update"):
+            root = self.packed(self.packer(), self.packer() + "def half(\n", frozen)
+            with self.subTest(mode=mode):
+                code, said = self.said("--written-once", mode, "--workspace", root)
+                self.assertEqual(code, 1)
+                self.assertIn("blendertk/blendertk/core/pack.py does not parse", said)
+                self.assertNotIn("PAID", said)
+                self.assertEqual(gate.load_host_copy_baseline(root), frozen)
+
+    def test_a_long_table_is_judged_by_what_it_holds(self):
+        """One statement, however many rows: a count of statements let it through."""
+        table = "def rows(self):\n    return {\n" + "".join(
+            f"        'field{i}': {{'label': 'Field {i}', 'size': {i}}},\n" for i in range(30)
+        ) + "    }\n"
+        root = self.packed(table, table.replace("'Field 7'", "'Seventh'"))
+        self.assertEqual(
+            gate.host_copy_findings(root)[0], ["mayatk/core/pack.py::rows = blendertk/core/pack.py::rows"]
+        )
+
+    def test_a_frozen_pair_that_grows_is_outside_the_baseline(self):
+        """The list only shrinks: a pair holds the size it was frozen at, with room for a
+        fix of a line or two made in both halves."""
+        size = gate.host_copies(self.packed(self.packer(), self.packer()))[self.PACK].shared
+        frozen = {self.PACK: size}
+        fixed = self.packer().replace("    return", "    self.check(rows, margin)\n    return")
+        self.assertEqual(gate.host_copy_findings(self.packed(fixed, fixed, frozen)), ([], [self.PACK], []))
+        grown = self.packer(rows=20)
+        root = self.packed(grown, grown, frozen)
+        self.assertEqual(gate.host_copy_findings(root), ([self.PACK], [], []))
+        code, said = self.said("--check", "--workspace", root)
+        self.assertEqual(code, 1)
+        self.assertIn(f"GREW    {self.PACK}  (from {size} tokens", said)
+
+    def test_growth_in_one_half_alone_is_no_more_of_the_copy(self):
+        size = gate.host_copies(self.packed(self.packer(), self.packer()))[self.PACK].shared
+        more = "    self.check(rows, margin)\n" * 4
+        ours = self.packer().replace("    return", more + "    return")
+        root = self.packed(ours, self.packer(), {self.PACK: size})
+        self.assertEqual(gate.host_copy_findings(root), ([], [self.PACK], []))
+
+    def test_update_lowers_a_frozen_pair_that_got_shorter(self):
+        root = self.packed(self.packer(), self.packer(), {self.PACK: 10_000})
+        size = gate.host_copies(root)[self.PACK].shared
+        self.assertEqual(self.said("--update", "--workspace", root)[0], 0)
+        self.assertEqual(self.frozen_in(root), {self.PACK: size})
+        grown = self.packer(rows=20)
+        root = self.packed(grown, grown, {self.PACK: size})
+        self.assertEqual(self.said("--update", "--workspace", root)[0], 1)
+        self.assertEqual(self.frozen_in(root), {self.PACK: size}, "an update raised a frozen size")
+
+    def test_a_finding_names_both_places_and_what_to_do(self):
+        code, said = self.said("--check", "--workspace", self.packed(self.packer(), self.packer(name="found")))
+        self.assertEqual(code, 1)
+        self.assertIn(f"HOST    {self.PACK}", said)
+        self.assertIn("at lines 1 / 1", said)
+        self.assertIn("pythontk (uitk when it is Qt)", said)
 
     GETTER = "class C:\n    @property\n    def v(self, count=1):\n" + textwrap.indent(LOGIC, "    ")
     SETTER = "    @v.setter\n    def v(self, count):\n" + textwrap.indent(OTHER, "    ")
@@ -1093,6 +1275,40 @@ class DerivedBindingsTest(_BindingTreeCase):
             )
         # A declarative spec is a kit (``SchemaSpec`` invites from_dict / to_dict).
         self.assertNotIn("mayatk/edit_utils/rack_builder.py::RackSpec", bindings)
+
+
+class SilentOverridesTest(_BindingTreeCase):
+    """A private method takes another's place only where one of the two says so."""
+
+    BASE = "class Base:\n    def _name(self, node):\n        return node.name\n"
+
+    def found(self, text, shared=None):
+        return gate.silent_overrides(self.tree(text, shared))
+
+    def test_a_method_over_a_base_that_does_not_know_it_is_found(self):
+        found = self.found(self.BASE + "class Sub(Base):\n    def _name(self, node):\n        return node.id\n")
+        self.assertEqual(found, ["mayatk/mayatk/host.py::Sub._name  (over mayatk Base's)"])
+
+    def test_one_over_a_shared_class_is_found_through_the_package_root(self):
+        found = self.found("class Bound(ptk.Shared):\n    def _close(self, paths):\n        return paths[0]\n",
+                           "class Shared:\n    def _close(self, paths):\n        return paths[1]\n")
+        self.assertEqual(found, ["mayatk/mayatk/host.py::Bound._close  (over pythontk Shared's)"])
+
+    def test_a_hook_is_there_to_be_replaced(self):
+        sub = "class Sub(Base):\n    def _name(self, node):\n        return node.id\n"
+        for body in ('        """A hook: the name of *node*."""\n        return node.name\n',
+                     "        raise NotImplementedError\n", "        return None\n", "        return node\n"):
+            with self.subTest(body=body):
+                self.assertEqual(self.found("class Base:\n    def _name(self, node):\n" + body + sub), [])
+
+    def test_one_that_goes_on_to_the_base_is_none(self):
+        found = self.found(self.BASE + "class Sub(Base):\n    def _name(self, node):\n        return super()._name(node).upper()\n")
+        self.assertEqual(found, [])
+
+    def test_two_bases_that_do_not_know_each_other_clash_where_they_meet(self):
+        two = self.BASE + "class Other:\n    def _name(self, node):\n        return node.id\n"
+        found = self.found(two + "class Both(Other, Base):\n    pass\nclass Under(Both):\n    pass\n")
+        self.assertEqual(found, ["mayatk/mayatk/host.py::Both  (_name: Other's over Base's)"])
 
 
 class ZeroComparedTest(unittest.TestCase):

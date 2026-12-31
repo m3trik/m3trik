@@ -45,6 +45,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from usage_gate import UsageGate, read_usage  # noqa: E402  (beside this file)
+from worth import BASIS, COMMAND, WORTH, Worth, basis, printable  # noqa: E402  (beside this file)
 
 #: The modes the process knows. ``plan`` and ``stub`` spend nothing, ``frame`` spends one agent
 #: (the frame check) and ``run`` the rest; a mode it does not know is refused, because anything
@@ -56,6 +57,8 @@ MODES = ("plan", "frame", "stub", "run")
 INCOMPLETE = 3
 #: The exit code of a paid run that stopped at its frame check (``frame-findings``): nothing else ran.
 FRAME_STOP = 4
+#: What a frame check lists of a frame. A paid run stops for any of them but the scenarios.
+FRAME_LISTS = ("missing_criteria", "missing_scenarios", "missing_rivals", "tilt", "untried")
 #: The tools that read files. Each is permitted by a rule per folder opened to its agent, never by its
 #: name, which would permit it anywhere (``ClaudeCli.allowed``).
 READERS = ("Read", "Grep", "Glob")
@@ -375,8 +378,7 @@ def obj(properties, required=None):
     return {"type": "object", "properties": properties, "required": required or list(properties)}
 
 
-S_FRAME = obj({"missing_criteria": STRS, "missing_scenarios": STRS, "missing_rivals": STRS, "tilt": STRS,
-               "halt": {"type": "boolean"}, "reason": STR})
+S_FRAME = obj(dict({name: STRS for name in FRAME_LISTS}, halt={"type": "boolean"}, reason=STR))
 S_FINDINGS = obj({"findings": {"type": "array", "items": obj({"claim": STR, "failure_scenario": STR, "quote": STR,
                                                              "severity": SEV, "fix": STR})}, "held": STRS})
 S_CASE = obj({"case": STR, "take": STRS})
@@ -479,7 +481,7 @@ def _stub_judge(x):
 
 STUB = {
     "frame": lambda _: {"missing_criteria": [], "missing_scenarios": ["stub: one added scenario"], "missing_rivals": [],
-                        "tilt": [], "halt": False, "reason": ""},
+                        "tilt": [], "untried": [], "halt": False, "reason": ""},
     "attack": lambda _: {
         "findings": [
             {"claim": "stub defect one", "failure_scenario": "A reviewer does X and the proposal as written yields Y.",
@@ -634,9 +636,11 @@ class Challenge:
         runner: What runs an agent: ``runner(prompt, spec) -> (answer, usage, error)``;
             default ``ClaudeCli``. Only ``run`` calls it.
         log: Where progress lines go (default: standard error).
+        worth: The record of what earlier runs' findings came to (``worth.Worth``; default: none). The plan,
+            the result and the frame check are given it; no reviewer is.
     """
 
-    def __init__(self, args, runner=None, log=None, cache=None, gate=None):
+    def __init__(self, args, runner=None, log=None, cache=None, gate=None, worth=None):
         A = self.A = args or {}
         self.subject = A.get("subject") or {}
         self.title = self.subject.get("title") or "the proposal"
@@ -660,7 +664,11 @@ class Challenge:
              "question": "Does the design meet this goal as its owner states it: %s%s" % (
                  g["means"] or g["name"], " (its test: %s)" % g["test"] if g["test"] else "")}
             for i, g in enumerate(self.goals)]
-        self.lessons = list(A.get("lessons") or [])
+        # What earlier findings came to bears on this frame by its kind and its seats; read once, as it is now.
+        bearing = (A.get("template"), [s["name"] for s in self.seats])
+        self.lessons = list(A.get("lessons") or []) + (worth.lessons(*bearing) if worth else [])
+        self.worth = worth.lines(*bearing) if worth else []
+        self.unclosed = worth.unclosed() if worth else []
         self.claims = A.get("claims") or []
         self.settled = A.get("settled") or []
         # Paths as written are read from where the run started; each agent runs in an empty folder of its own,
@@ -781,7 +789,7 @@ class Challenge:
             if self.previous else []) + [
             "Hold the seats, criteria and scenarios against the brief's priorities, in their order: a top priority with no seat, criterion or scenario of its own is a tilt (a goal about what people do needs a seat for those people and a scenario of their first use; a goal of simplicity needs a criterion that counts what they must learn), since a review drifts toward what its seats can attack.",
             "A tilt runs both ways. A criterion that a design changing nothing scores full marks on by construction (what it keeps, what it costs, what a present need pays for) tilts toward leaving things as they are: say how much of the weight such criteria hold together, as you would for criteria only the proposal can win.",
-            "Return at most 4 of each: missing criteria; missing scenarios (each one concrete situation in one sentence); missing rivals (a name and a one-line stance); tilts. Set halt to true only when the frame is so wrong that running it would waste the effort, and give the reason.",
+            "Return at most 4 of each: missing criteria; missing scenarios (each one concrete situation in one sentence); missing rivals (a name and a one-line stance); tilts; untried (a claim the proposal stands on, of how something behaves, how fast or how often, that nothing in the BRIEF or the EVIDENCE says was built or measured, though a small trial would settle it before this review: the claim, then the trial). Set halt to true only when the frame is so wrong that running it would waste the effort, and give the reason.",
         ])
 
     def seat_tail(self, s, raised=()):
@@ -1246,9 +1254,9 @@ class Challenge:
         plan, estimate = self.plan()
         over = self.over_limits(estimate)
         if self.mode == "plan":
-            return {"mode": self.mode, "plan": plan, "estimate": estimate,
+            return {"mode": self.mode, "plan": plan, "estimate": estimate, "worth": self.worth,
                     "warnings": ["%s: a run of it does not start; raise the limit in the frame or trim the frame" % o
-                                 for o in over]}
+                                 for o in over] + self.unclosed}
         if over and self.mode != "stub":  # it would stop at the limit, so it spends nothing (the self-test still runs)
             return {"error": "no agent started: %s; raise the limit in the frame or trim the frame" % "; ".join(over),
                     "plan": plan, "estimate": estimate}
@@ -1279,12 +1287,13 @@ class Challenge:
         # the result, after the spend. Its answer is kept, so the same command with --accept-frame goes on
         # from it. Scenarios it adds stop nothing: in a comparison the first adopt_scenarios of them are
         # walked (none by default), and the result's checks name the rest.
-        found = [k for k in ("missing_criteria", "missing_rivals", "tilt") if (frame or {}).get(k)]
+        found = [k for k in FRAME_LISTS if k != "missing_scenarios" and (frame or {}).get(k)]
         if self.mode == "run" and found and not A.get("accept_frame"):
             return {"mode": self.mode, "verdict": "frame-findings",
-                    "checks": ["the frame check found %s: take them into the frame, or run the same command with "
-                               "--accept-frame (its answer is kept and not paid for again)" % ", ".join(found)],
-                    "frame": {k: frame.get(k) for k in ("missing_criteria", "missing_scenarios", "missing_rivals", "tilt")},
+                    "checks": ["the frame check found %s: take them into the frame (an untried claim: try it, and put "
+                               "what came out in the brief), or run the same command with --accept-frame (its answer "
+                               "is kept and not paid for again)" % ", ".join(found)],
+                    "frame": {k: frame.get(k) for k in FRAME_LISTS},
                     "plan": plan, "estimate": estimate, "dropped": self.dropped, "errors": self.errors, "cost": self.cost()}
         if frame and L["adopt_scenarios"] > 0:
             self.scenarios.extend((frame.get("missing_scenarios") or [])[:L["adopt_scenarios"]])
@@ -1588,13 +1597,10 @@ class Challenge:
             st[key] += 1
         rank = {"VERIFIED": 0, "SUSPECTED": 1, "UNVERIFIED": 2}
         defects.sort(key=lambda d: (rank.get(d["verified"], 2), d["severity"]))
-        # What a finding rests on: a line the run opened in the files, the proposal's text alone, or nothing
-        # yet. The first is what a run learned of the real thing; the second is an argument.
         for d in defects:
-            d["basis"] = ("files" if (d.get("settled") or {}).get("verdict") == "CONFIRMED"
-                          else "text" if d["verified"] == "VERIFIED" else "open")
+            d["basis"] = basis(d)
         shown = [d for d in defects if d["verified"] != "SUSPECTED" or d["severity"] != "S3"]
-        learned = dict({basis: [d["id"] for d in shown if d["basis"] == basis] for basis in ("files", "text", "open")},
+        learned = dict({rests: [d["id"] for d in shown if d["basis"] == rests] for rests in BASIS},
                        refuted=refuted)
 
         own = next((t for t in totals if t["subject"]), None)
@@ -1651,6 +1657,10 @@ class Challenge:
         tilts = (frame or {}).get("tilt") or []
         if tilts:
             checks.append("the frame check found %s tilt(s) in this frame (frame.tilt): read them before the ranking" % len(tilts))
+        claims = (frame or {}).get("untried") or []
+        if claims:
+            checks.append("the frame check named %s claim(s) nobody had tried (frame.untried): a finding about one is an "
+                          "argument until somebody tries it" % len(claims))
         if self.halted:
             verdict = "incomplete"
             checks.insert(0, "%s; every answer already given is reused" % (
@@ -1675,11 +1685,16 @@ class Challenge:
         for g in fates:
             if g.get("state") in ("traded", "drifted"):
                 checks.append("the audit finds the goal '%s' %s: %s (goals)" % (g.get("goal"), g.get("state"), g.get("reason")))
+        checks += self.unclosed
 
         return {
             "mode": self.mode,
             "verdict": verdict,
             "learned": learned,
+            "worth": self.worth,
+            "run": {"title": self.title, "template": A.get("template"), "at": time.strftime("%Y-%m-%d"),
+                    "subject": hashlib.sha256(self.subject["text"].encode("utf-8")).hexdigest()[:8],
+                    "models": {"critic": self.critic_model, "senior": self.senior_model, "effort": self.effort}},
             "halted": self.halted,
             "revision": revision,
             "goals": fates,
@@ -1695,7 +1710,7 @@ class Challenge:
                        for j in panel for g in (j.get("grafts") or [])],
             "advocate_takes": [{"idea": t, "from": c["name"]} for c in cases if not c["subject"] for t in c["take"]],
             "missing_from_all": [m for j in panel for m in (j.get("missing_from_all") or [])],
-            "frame": {k: frame.get(k) for k in ("missing_criteria", "missing_scenarios", "missing_rivals", "tilt")} if frame else None,
+            "frame": {k: frame.get(k) for k in FRAME_LISTS} if frame else None,
             "walk": [{"scenario": w["scenario"], "results": [{"design": name_of(r.get("design")), "outcome": r.get("outcome"),
                                                              "how": r.get("how"), "weakest": r.get("weakest")} for r in w["results"]]}
                      for w in walks],
@@ -1715,7 +1730,8 @@ def main(argv=None):
     """The command: the result written to ``--out`` and a line said; returns the exit code, 0 for a
     finished run (or a plan), 1 for a failed one or one whose plan is past a firm limit (its error on
     standard error), ``INCOMPLETE`` for one a usage limit or a firm limit stopped, ``FRAME_STOP`` for one
-    that stopped at its frame check's findings."""
+    that stopped at its frame check's findings. A paid run's findings join the record (``worth.Worth``)."""
+    printable()
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--subject", required=True, help="the document under test (.html, .md, .txt)")
     parser.add_argument("--frame", required=True, help="JSON: brief, criteria, seats, rivals, scenarios, ...")
@@ -1739,8 +1755,9 @@ def main(argv=None):
         if args.get("mode") in ("run", "frame") else None
     cache = None if ns.fresh or args.get("mode") in ("plan", "stub") else str(Path(ns.out)) + ".answers.json"
     gate = UsageGate(runner.read_usage) if runner and not ns.ignore_usage else None
+    record = Worth()
     try:
-        result = Challenge(args, runner=runner, cache=cache, gate=gate).run()
+        result = Challenge(args, runner=runner, cache=cache, gate=gate, worth=record).run()
     finally:
         if runner:
             runner.close()
@@ -1759,6 +1776,8 @@ def main(argv=None):
         est = result["estimate"]
         print("plan: %s agents (limit %s), about %s tokens; result: %s"
               % (est["agents_planned"], est["agents_limit"], est["total_tokens_rough"], out))
+        if result.get("worth"):
+            print("what earlier findings came to once tried:\n  %s" % "\n  ".join(result["worth"]))
         for warning in result.get("warnings") or []:
             print("warning: %s" % warning)
     elif result.get("verdict") == "frame-findings":
@@ -1775,6 +1794,10 @@ def main(argv=None):
               % (result.get("verdict"), " (%s)" % result["halted"] if result.get("halted") else "",
                  len(result.get("defects") or []), result.get("refuted"), cost.get("agents"),
                  cost.get("output_tokens"), cost.get("usd"), out))
+        if result.get("mode") == "run" and result.get("defects"):
+            ran = record.add(out)["run"]
+            if not incomplete:  # one to run again takes this one's place on record
+                print('once a finding is built or measured: %s %s <finding> %s "<evidence>"' % (COMMAND, ran, "|".join(WORTH)))
     return INCOMPLETE if incomplete else 0
 
 

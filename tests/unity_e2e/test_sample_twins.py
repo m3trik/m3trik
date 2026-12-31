@@ -25,7 +25,7 @@ Each test:
 1. runs the twin in a producer this run launches and waits on, never one a
    person opened: a headless mayapy (the samples' own driver,
    ``sync_unity_samples.export``, ``MAYA_DEBUG_NO_SAVE_ON_CRASH`` set), or a
-   background Blender through blendertk's ``BlenderConnection``;
+   background Blender through blendertk's operation host;
 2. builds the end-to-end project (``ProjectBuilder.build(key=KEY)``: a URP
    project of its own beside the package's, which the package's suites use),
    the twin's files delivered in place of the sample's own;
@@ -38,7 +38,6 @@ skips, saying why, where Maya, Blender, unitytk or a Unity editor is missing
 """
 
 import importlib.util
-import json
 import logging
 import os
 import re
@@ -65,16 +64,13 @@ PACKAGE = WORKSPACE / "unitytk" / "com.m3trik.unitytk"
 KEY = "e2e"
 #: The pipeline the sample tests run on (each Assumes a pipeline unitytk serves).
 PIPELINE = "urp"
-#: The checkouts a background Blender imports (it ignores ``PYTHONPATH``).
+#: The checkouts blendertk runs from, here and in its background Blender.
 BLENDER_CHECKOUTS = ("pythontk", "uitk", "blendertk")
 #: Seconds a producer's run may take.
 TIMEOUT = 900
 
 BLENDER_DRIVER = '''\
-import importlib.util, json, os, sys
-for root in reversed({roots!r}):
-    if root not in sys.path:
-        sys.path.insert(0, root)
+import importlib.util, os, sys
 if {scripts!r} not in sys.path:
     sys.path.append({scripts!r})  # the samples' recipes, which a twin builds from: last, it shadows nothing
 import bpy
@@ -87,9 +83,8 @@ for name, path, out, options in {jobs!r}:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     os.makedirs(out, exist_ok=True)
-    done[name] = list(module.build(out, **options))
-with open({artifact!r}, "w", encoding="utf-8") as fh:
-    json.dump(done, fh)
+    done[name] = [str(made) for made in module.build(out, **options)]
+done
 '''
 
 
@@ -127,10 +122,10 @@ def find_blender():
         if root not in sys.path:
             sys.path.insert(0, root)
     try:
-        from blendertk import BlenderConnection
+        from blendertk import BlenderSceneFiles
     except ImportError:
         return None
-    return BlenderConnection.find_blender()
+    return BlenderSceneFiles.find_blender()
 
 
 def run_maya(twin, out_root: Path, mayapy: str) -> list:
@@ -145,44 +140,35 @@ def run_blender(twin, out_root: Path, blender: str) -> list:
 
 def run_blenders(found, out_root: Path, blender: str, **options) -> dict:
     """Every twin of *found* built in one owned background Blender
-    (blendertk's ``BlenderConnection``: ``--background --factory-startup``),
+    (blendertk's operation host: ``--background --factory-startup``),
     each in a new scene and into ``<out_root>/<NAME>``, its preset store this
     run's, never the user's; ``{NAME: [file names]}``. *options* go to each
     twin's ``build`` (the same-space test's ``glb=True``).
 
     Raises:
-        RuntimeError: The run wrote no result (the message carries its log's tail).
+        RuntimeError: A twin failed to build (the message carries its traceback).
     """
     import pythontk as ptk
-    from blendertk import BlenderConnection
+    from blendertk import BlenderSceneFiles
 
-    artifact, script, log = out_root / "built.json", out_root / "driver.py", out_root / "blender.log"
-    script.write_text(
-        BLENDER_DRIVER.format(
-            roots=[str(WORKSPACE / name) for name in BLENDER_CHECKOUTS],
-            scripts=str(SCRIPTS),
-            jobs=[(twin.NAME, str(twin.PATH), str(out_root / twin.NAME), options) for twin in found],
-            artifact=str(artifact),
-        ),
-        encoding="utf-8",
+    code = BLENDER_DRIVER.format(
+        scripts=str(SCRIPTS),
+        jobs=[(twin.NAME, str(twin.PATH), str(out_root / twin.NAME), options) for twin in found],
     )
     env = dict(ptk.AppLauncher.process_environ())
     env[ptk.UserConfig.CONFIG_ROOT_ENV_VAR] = str(out_root / "config")
     env["PYTHONIOENCODING"] = "utf-8"
-    proc = BlenderConnection(blender_exe=blender).run_script(
-        str(script), extra_args=["--python-exit-code", "1"], timeout=TIMEOUT, output_file=str(log), env=env
-    )
-    if not artifact.is_file():
-        tail = log.read_text(encoding="utf-8", errors="replace")[-4000:] if log.is_file() else ""
-        names = ", ".join(twin.NAME for twin in found)
-        raise RuntimeError(f"Blender (exit {proc.returncode}) built no {names}:\n{tail}")
-    return json.loads(artifact.read_text(encoding="utf-8"))
+    runner = BlenderSceneFiles.operation_host(blender, timeout=TIMEOUT, env=env)
+    outcome = ptk.PythonConsole.run_in(runner, code, host="blender")
+    if not outcome.ok:
+        raise RuntimeError(f"Blender built no {', '.join(twin.NAME for twin in found)}:\n{outcome.error}")
+    return outcome.result["value"]
 
 
 #: Each producer: how it is found, how a twin runs in it, and what to install.
 PRODUCERS = {
     "maya": (samples.find_mayapy, run_maya, "no Maya: install Maya 2025+ or set MAYA_LOCATION"),
-    "blender": (find_blender, run_blender, "no Blender: install Blender 4.x+ or set BLENDER_EXE"),
+    "blender": (find_blender, run_blender, "no Blender: install Blender 5.1+ or set BLENDER_EXE"),
 }
 
 

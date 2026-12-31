@@ -43,8 +43,8 @@ shell alike) tests this case first.
   `tests/` directory — resolved **relative to the README's own location**, so
   `docs/README.md` yields `../tests/` and a moved README can't break the link.
 - Shields **style** (`?style=flat-square` or the plain `.svg` suffix) is a per-README
-  choice: match the rest of that README's badge row. `server` and `comfyui`
-  use `flat-square`; the Python packages use `.svg`.
+  choice: match the rest of that README's badge row. `server`
+  uses `flat-square`; the Python packages use `.svg`.
 - A **partial run must not stamp the badge**, whether scoped by argument (one module) or
   by environment (no DCC available, so the DCC-dependent half skips wholesale). This is not
   cosmetic: a partial run's green count replaces a full run's, erasing the failures it
@@ -97,10 +97,9 @@ Tests: [`pythontk/tests/test_status_badge.py`](../../../pythontk/tests/test_stat
 | `unitytk` | `tests/run_tests.py` | unittest test cases |
 | `extapps` | `tests/run_tests.py` (pytest) | pytest test cases, subtests not counted |
 | `server` | `tests/run-tests.ps1` → `.github/workflows/daily-tests.yml` | per-check `Items` across its categories |
-| `comfyui` | `tests/test-desktop-install.ps1` → `.github/workflows/ci.yml` | per-check `[PASS]` / `[FAIL]` markers |
 
-The two CI-driven repos write their badge from shell, so they reimplement the wording
-above rather than importing `StatusBadge`: keep them in step with this page when the
+`server`, driven by CI, writes its badge from shell, so it reimplements the wording
+above rather than importing `StatusBadge`: keep it in step with this page when the
 format changes. `server/tests/run-tests.ps1` prints a machine-readable
 `TESTS: <n> passed, <m> failed` line unconditionally (a `-Quiet` run must stay parseable);
 the workflow reads that line rather than grepping display markers.
@@ -114,6 +113,6 @@ warning instead of letting it blend into the green.
 
 ## Not badged
 
-`androidtk`, `m3trik` and `www` ship test files but no runner that stamps a
+`androidtk`, `comfyui`, `m3trik` and `www` ship test files but no runner that stamps a
 badge. That is a gap, not a different convention: one that gains a badge follows this
 page.

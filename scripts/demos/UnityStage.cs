@@ -311,15 +311,21 @@ namespace M3trik.Demos
             }
         }
 
+        /// <summary>How many times its size, each way, a camera's frame is rendered at before it is averaged down: a
+        /// filter's pleats and a wire mesh are finer than a pixel, and multisampling smooths outlines alone.</summary>
+        const int Oversample = 2;
+
         /// <summary>A camera's render at the stage's size (rows top first), through the project's pipeline.</summary>
         public static Color32[] Render(Camera camera, int width, int height)
         {
-            var rt = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-            rt.antiAliasing = 4;
+            var full = RenderTexture.GetTemporary(width * Oversample, height * Oversample, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB, 4);
+            var rt = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var active = RenderTexture.active;
             try
             {
-                (M3trik.Unitytk.Kernel.RenderPipelineHosts.Current ?? M3trik.Unitytk.Kernel.RenderPipelineHosts.BuiltIn).Render(camera, rt);
+                (M3trik.Unitytk.Kernel.RenderPipelineHosts.Current ?? M3trik.Unitytk.Kernel.RenderPipelineHosts.BuiltIn).Render(camera, full);
+                full.filterMode = FilterMode.Bilinear;
+                Graphics.Blit(full, rt);
                 RenderTexture.active = rt;
                 var image = new Texture2D(width, height, TextureFormat.RGBA32, false);
                 image.ReadPixels(new Rect(0, 0, width, height), 0, 0);
@@ -331,6 +337,7 @@ namespace M3trik.Demos
             finally
             {
                 RenderTexture.active = active;
+                RenderTexture.ReleaseTemporary(full);
                 RenderTexture.ReleaseTemporary(rt);
             }
         }

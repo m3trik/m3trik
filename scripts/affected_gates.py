@@ -88,6 +88,7 @@ _RECORD_READERS = (
 GATES: Tuple[Gate, ...] = (
     Gate("layers", "check_layers.py", ("*",), ("--check",), scope="package", own=("check_layers_baseline.json",)),
     Gate("saved names", "check_saved_names.py", ("*.ui", "*.py"), scope="package", own=("saved_names_baseline.json",)),
+    Gate("idioms", "check_idioms.py", ("*.py",), ("--check",), scope="package", own=("check_idioms_baseline.json",)),
     Gate(
         "english", "check_english_only.py", ("*",), scope="repo",
         own=("american_spelling_baseline.json",),
@@ -228,13 +229,37 @@ def _display(gate: Gate, argv: Sequence[str], workspace: Path, scripts: Path) ->
     return " ".join(["python", script, *argv])
 
 
-def _run_one(gate: Gate, argv: Sequence[str], workspace: Path, scripts: Path, timeout: float) -> Tuple[Optional[int], str]:
-    """``(exit code, output)`` of one gate; ``(None, "")`` when it outlasts *timeout*."""
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
-    command = [sys.executable, str(scripts / gate.script), *argv]
+def tree_launcher():
+    """This workspace's pythontk ``AppLauncher`` where a hidden run of it ends with
+    everything it started (Windows); None elsewhere, or without pythontk."""
+    if str(WORKSPACE / "pythontk") not in sys.path:
+        sys.path.insert(0, str(WORKSPACE / "pythontk"))
     try:
+        from pythontk.core_utils.app_launcher import AppLauncher
+    except Exception:
+        return None
+    return AppLauncher if AppLauncher.can_hide() else None
+
+
+def _run_one(gate: Gate, argv: Sequence[str], workspace: Path, scripts: Path, timeout: float) -> Tuple[Optional[int], str]:
+    """``(exit code, output)`` of one gate; ``(None, "")`` when it outlasts *timeout*.
+
+    A gate stopped at its time takes what it started with it (:func:`tree_launcher`).
+    Stopped alone on Windows, it can leave a process it was starting suspended, which
+    holds the output open, and so the wait for its end, for good."""
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    args = [str(scripts / gate.script), *argv]
+    launcher = tree_launcher()
+    try:
+        if launcher is not None:
+            done = launcher.run(
+                sys.executable, args, cwd=str(workspace), env=env, timeout=timeout,
+                on_output=lambda line: None,  # one stream, in the order it was printed
+                hidden=True,
+            )
+            return done.returncode, done.stdout
         done = subprocess.run(
-            command, cwd=str(workspace), env=env, stdin=subprocess.DEVNULL,
+            [sys.executable, *args], cwd=str(workspace), env=env, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout,
         )
     except subprocess.TimeoutExpired:

@@ -11,6 +11,7 @@ against the code it exists for.
 """
 
 import contextlib
+import datetime
 import io
 import os
 import re
@@ -19,6 +20,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from functools import lru_cache
 from pathlib import Path
 from unittest import mock
 
@@ -31,7 +33,8 @@ import affected_tests as at  # noqa: E402
 def _clear_caches():
     for fn in (at.packages, at.test_files, at.source_files, at.name_spread, at._parse,
                at.gui_required, at.last_seconds, at.operation_targets,
-               at.conformance_providers, at.project_inputs):
+               at.conformance_providers, at.project_inputs,
+               at.at_head, at.standing_list, at._names_said, at.check_layers.root_exports):
         fn.cache_clear()
     at._INDEX.clear()
 
@@ -421,6 +424,19 @@ class TestSelection(_Fixture):
         _, picks = self.picks("blendertk/blendertk/edit_utils/mirror.ui")
         self.assertIn("test_blender_ui_handler", picks.get("blendertk", set()))
 
+    def test_an_extapps_form_selects_the_checks_of_every_form(self):
+        """2026-12-24 review: a changed ``.ui`` of extapps selected its panel's
+        test, not the one that reads each form (log panes, grid order, sizes)."""
+        _write(self.ws, {
+            "extapps/extapps/__init__.py": "",
+            "extapps/extapps/texture_maps/compositor.ui": "<ui/>\n",
+            "extapps/tests/test_ui_files.py": "def test_forms():\n    pass\n",
+            "extapps/tests/test_other.py": "def test_x():\n    pass\n",
+        })
+        _clear_caches()
+        _, picks = self.picks("extapps/extapps/texture_maps/compositor.ui")
+        self.assertIn("test_ui_files", picks.get("extapps", set()))
+
     def test_a_root_init_change_selects_the_surface_snapshot(self):
         """Bug: a name added to pythontk's DEFAULT_INCLUDE selected 110 modules,
         none of them the snapshot that pins every root name, so the full suite
@@ -749,6 +765,11 @@ class TestWholeSuitesReadingProducers(_Fixture):
                 "SAMPLE = recipe.NAME\n\ndef build(out_dir):\n"
                 "    import pythontk as ptk\n    return ptk.FeatureThing().go()\n"
             ),
+            "m3trik/tests/unity_e2e/twins/common.py": "STAGE_DIR = {}\n",
+            "m3trik/tests/unity_e2e/twins/blender_lod.py": (
+                "import common as fx\n\ndef build(out_dir):\n    return fx.STAGE_DIR\n"
+            ),
+            "mayatk/mayatk/staging.py": "STAGE_DIR = 'stage'\n",
         },
     )
 
@@ -759,6 +780,7 @@ class TestWholeSuitesReadingProducers(_Fixture):
             ("mayatk/mayatk/_export_core.py", both),  # through its one importer
             ("pythontk/pythontk/core_utils/feature.py", {"unity_e2e"}),  # a twin names FeatureThing
             ("mayatk/mayatk/rigging.py", set()),  # nothing names TubeRigger
+            ("mayatk/mayatk/staging.py", set()),  # a twin's STAGE_DIR is its suite's own (common.py)
             ("pythontk/pythontk/core_utils/lonely.py", set()),
         ):
             with self.subTest(rel=rel):
@@ -947,6 +969,471 @@ class TestTheRealImporters(_Fixture):
                 self.assertEqual(sel.notes, [])
                 (name, argv, _), = at.commands(sel, workspace=self.ws)
                 self.assertEqual((name, argv[1:]), ("unity_importers", ["-m", "pytest", "-q", "m3trik/tests/unity_importers"]))
+
+
+_TOOLS = """\
+from mayatk.core_utils._core_utils import CoreUtils
+from mayatk.edit_utils._cuts import _CutInternal
+
+
+class EditUtils(_CutInternal):
+    @staticmethod
+    @CoreUtils.undoable
+    def mirror(objects, axis="x"):
+        return axis
+
+    @classmethod
+    @CoreUtils.undoable(name="Cut")
+    def cut_along_axis(cls, objects):
+        return cls._cut(objects)
+
+    @staticmethod
+    @CoreUtils.undoable
+    def weld(objects):
+        return _halves(objects)
+
+    @staticmethod
+    @CoreUtils.undoable
+    def set_symmetry(axis=None):
+        return axis
+
+    @CoreUtils.undoable
+    def explode(self, objects):
+        return objects
+
+    @staticmethod
+    def get_axis(objects):
+        return objects
+
+    @staticmethod
+    @CoreUtils.undoable
+    def _weld(objects):
+        return objects
+
+    @classmethod
+    def slice(cls, objects, mirror=False):
+        return cls._sliced(objects) if mirror else objects
+
+    @classmethod
+    def _sliced(cls, objects):
+        return _halves(objects)
+
+
+def _halves(objects):
+    return objects[::2]
+"""
+
+
+class TestTrials(_Fixture):
+    """A scene tool a change touches runs its trial (``tests/trials.py``), or
+    is said to have none, with the call that tries it."""
+
+    TOOLS = "mayatk/mayatk/edit_utils/_edit_utils.py"
+    COPIES = "mayatk/mayatk/edit_utils/copies.py"
+    BOUNDS = "mayatk/mayatk/edit_utils/_bounds.py"
+    FILES = dict(
+        _Fixture.FILES,
+        **{
+            "mayatk/mayatk/__init__.py": (
+                'DEFAULT_INCLUDE = {\n    "edit_utils._edit_utils": "*",\n'
+                '    "edit_utils.copies->Copies": ["Copies"],\n}\n'
+            ),
+            "mayatk/mayatk/edit_utils/__init__.py": "",
+            "mayatk/mayatk/testing/trial.py": "class Trial:\n    pass\n",
+            "pythontk/pythontk/testing/trial.py": "class Trial:\n    pass\n",
+            "pythontk/tests/test_trial.py": "def test_t():\n    pass\n",
+            TOOLS: _TOOLS,
+            "mayatk/mayatk/edit_utils/_cuts.py": (
+                "from mayatk.edit_utils._bounds import _BoundsInternal\n\n\nclass _CutInternal(_BoundsInternal):\n"
+                "    @classmethod\n    def _cut(cls, objects):\n        return cls._middle(objects)\n"
+            ),
+            BOUNDS: "class _BoundsInternal:\n    @staticmethod\n    def _middle(objects):\n        return objects[0]\n",
+            COPIES: (
+                "from mayatk import EditUtils\n\n\n"
+                "class Copies:\n    @staticmethod\n    def copy_in_line(objects):\n        return EditUtils._cut(objects)\n\n\n"
+                "class CopyParts:\n    @staticmethod\n    @CoreUtils.undoable\n"
+                "    def part(objects):\n        return objects\n"
+            ),
+            "mayatk/tests/run_tests.py": "",
+            "mayatk/tests/trials.py": """\
+                import maya.cmds as cmds
+                import mayatk as mtk
+                from mayatk.edit_utils.copies import Copies
+
+                E, OTHER = mtk.EditUtils, 1
+                SLICER = E.slice
+
+
+                def _cut(objects):
+                    E.cut_along_axis(objects)
+
+
+                TRIALS = [
+                    mtk.Trial(E.mirror, {"axis": ["x", "y"]}, like=cmds.weld),
+                    mtk.Trial(_cut, name="cut_by_hand"),
+                    mtk.Trial(E.cut_along_axis),
+                    mtk.Trial(tool=Copies.copy_in_line),
+                    mtk.Trial(SLICER),
+                ]
+            """,
+            "mayatk/tests/test_trial.py": (
+                "import mayatk as mtk\n\ndef test_scenes():\n    mtk.EditUtils\n\n"
+                "def test_each_tool():\n    from trials import TRIALS\n"
+            ),
+        },
+    )
+
+    def setUp(self):
+        super().setUp()
+        # HEAD holds the files as written here, told without a git process.
+        head = {path: path.read_text(encoding="utf-8") for path in self.ws.rglob("*.py")}
+        patcher = mock.patch.object(at, "at_head", lru_cache(maxsize=None)(lambda repo, path: head.get(path)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def edit(self, old, new, rel=TOOLS):
+        path = self.ws / rel
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new), encoding="utf-8")
+        _clear_caches()
+        return self.picks(rel)
+
+    def plan(self, sel, **kwargs):
+        cmds = at.commands(sel, workspace=self.ws)
+        return at.report(sel, cmds, explain=False, workspace=self.ws, **kwargs)
+
+    def run_said(self, sel, said, code=0, argv=()):
+        """A run of *sel* whose mayatk runner writes *said* as its trials' reports."""
+        script = (
+            "import os, sys; "
+            "print('TRIAL_TOOLS=' + os.environ.get('TRIAL_TOOLS', '')); "
+            f"open(os.environ.get('TRIAL_REPORT', os.devnull), 'a', encoding='utf-8').write({said!r}); "
+            f"print('Total: 3 tests, 0 failures, 0 errors, 0 skipped'); sys.exit({code})"
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            got = at.run(
+                [("mayatk", [sys.executable, "-c", script, *argv], sorted(sel.picks["mayatk"]))],
+                workspace=self.ws, sel=sel,
+            )
+        return got, out.getvalue()
+
+    # --- what is a touched tool
+    def test_a_changed_tool_in_the_list_runs_its_trials_alone(self):
+        sel, picks = self.edit("return axis\n\n    @classmethod", "return axis or 'x'\n\n    @classmethod")
+        self.assertIn("test_trial", picks["mayatk"])
+        self.assertEqual(sel.trials, {"mayatk": ["mirror"]})  # not slice, whose argument is named mirror
+        plan = self.plan(sel)
+        self.assertRegex(plan, r"\$ TRIAL_TOOLS=mirror python mayatk/tests/run_tests.py .*test_trial --no-badge")
+        self.assertIn("trial:  mirror  runs with --run", plan)
+        # A decorator with arguments, and a tool the list reaches through a function of its own too.
+        sel, _ = self.edit("def cut_along_axis(cls, objects):", "def cut_along_axis(cls, objects, amount=1):")
+        self.assertEqual(sel.trials, {"mayatk": ["cut_along_axis", "cut_by_hand", "mirror"]})
+
+    def test_a_listed_function_is_a_tool_with_no_undo_wrapper_of_its_own(self):
+        sel, _ = self.edit("return EditUtils._cut(objects)", "return EditUtils._cut(list(objects))", self.COPIES)
+        self.assertEqual(sel.trials, {"mayatk": ["copy_in_line"]})
+
+    def test_a_tool_with_no_trial_is_said_with_the_call_that_tries_it(self):
+        sel, picks = self.edit("def weld(objects):", "def weld(objects, distance=0):")
+        self.assertNotIn("test_trial", picks.get("mayatk", {}))
+        self.assertIn(
+            "trial:  EditUtils.weld  not in the list; try\n"
+            "          import mayatk as mtk; print(mtk.Trial(mtk.EditUtils.weld).run())",
+            self.plan(sel),
+        )
+        # What the tool cannot be called without is named, for the caller to fill in.
+        sel, _ = self.edit("def weld(objects, distance=0):", "def weld(objects, distance, *, into, snap=False):")
+        self.assertIn('print(mtk.Trial(mtk.EditUtils.weld, {"distance": ..., "into": ...}).run())', self.plan(sel))
+        # A class the package's root does not publish is imported by the call.
+        sel, _ = self.edit("def part(objects):", "def part(objects, count=2):", self.COPIES)
+        self.assertIn(
+            "import mayatk as mtk; from mayatk.edit_utils.copies import CopyParts; "
+            "print(mtk.Trial(CopyParts.part).run())",
+            self.plan(sel),
+        )
+
+    def test_a_new_tool_is_touched_and_one_only_moved_is_not(self):
+        new = "    @staticmethod\n    @CoreUtils.undoable\n    def spin(objects):\n        return objects\n\n"
+        sel, _ = self.edit("class EditUtils(_CutInternal):\n", "class EditUtils(_CutInternal):\n    # A note.\n" + new)
+        self.assertEqual([tool.name for tool in sel.tools["mayatk"]], ["EditUtils.spin"])
+
+    def test_words_alone_touch_no_tool(self):
+        """Bug: an edited docstring or comment ran the tool's trial, its slow scenes included."""
+        head = 'def mirror(objects, axis="x"):\n'
+        sel, picks = self.edit(head, head + '        """Mirror them."""\n        # Along an axis.\n')
+        self.assertEqual((sel.tools, sel.trials), ({}, {}))
+        self.assertNotIn("test_trial", picks.get("mayatk", {}))
+
+    def test_a_listed_tool_renamed_or_removed_runs_the_trial_that_names_it(self):
+        """Bug: the list still named the tool, and nothing ran to say so."""
+        sel, picks = self.edit("def mirror(objects, ", "def mirrored(objects, ")
+        self.assertIn("test_trial", picks["mayatk"])
+        self.assertEqual(sel.trials, {"mayatk": ["mirror"]})
+        self.assertIn("EditUtils.mirrored  not in the list; try", self.plan(sel))
+        (self.ws / self.COPIES).unlink()
+        _clear_caches()
+        with mock.patch.object(at, "known_at_head", lambda pkg, path: True):
+            sel, _ = self.picks(self.COPIES)
+        self.assertEqual(sel.trials, {"mayatk": ["copy_in_line"]})
+
+    def test_a_helper_reaches_the_listed_tools_of_its_file_that_use_it(self):
+        """Through other functions too; a tool the list does not hold is not said for it."""
+        sel, _ = self.edit("return objects[::2]", "return objects[1::2]")
+        self.assertEqual(sel.trials, {"mayatk": ["slice"]})
+        self.assertEqual([tool.name for tool in sel.tools["mayatk"]], ["EditUtils.slice"])
+        sel, _ = self.edit("def _halves(objects)", "def _thirds(objects)")  # its caller now breaks
+        self.assertEqual(sel.trials, {"mayatk": ["slice"]})
+
+    def test_a_helper_in_a_base_reaches_the_tools_of_the_class_and_those_that_name_it(self):
+        """Bug: a tool's work sat in a base's file (``XformUtils`` in ``_pivots.py``), and an edit
+        there ran no trial. A method of that name on another class is not it."""
+        sel, _ = self.edit("return objects[0]", "return objects[-1]", self.BOUNDS)
+        self.assertEqual(sel.trials, {"mayatk": ["copy_in_line", "cut_along_axis", "cut_by_hand"]})
+        (self.ws / self.BOUNDS).unlink()
+        _clear_caches()
+        with mock.patch.object(at, "known_at_head", lambda pkg, path: True):
+            sel, _ = self.picks(self.BOUNDS)
+        self.assertEqual(sel.trials, {"mayatk": ["copy_in_line", "cut_along_axis", "cut_by_hand"]})
+        other = "mayatk/mayatk/edit_utils/other.py"
+        _write(self.ws, {other: "class Other:\n    def _middle(self, objects):\n        return self._cut(objects)\n"})
+        _clear_caches()
+        sel, _ = self.picks(other)
+        self.assertEqual((sel.tools, sel.trials), ({}, {}))
+
+    def test_what_is_no_scene_tool_says_nothing(self):
+        for old, new in (
+            ("def get_axis(objects):", "def get_axis(objects, world=False):"),  # changes no scene
+            ("def _weld(objects):", "def _weld(objects, distance=0):"),  # private
+            ("def set_symmetry(axis=None):", "def set_symmetry(axis='x'):"),  # is not given objects
+            ("def explode(self, objects):", "def explode(self, objects, by=1):"),  # needs an instance
+        ):
+            with self.subTest(new=new):
+                sel, picks = self.edit(old, new)
+                self.assertEqual((sel.tools, sel.trials), ({}, {}))
+                self.assertNotIn("trial", self.plan(sel).replace("test_trial", ""))
+
+    def test_a_package_with_no_list_says_nothing(self):
+        (self.ws / "mayatk/tests/trials.py").unlink()
+        sel, _ = self.edit("def weld(objects):", "def weld(objects, distance=0):")
+        self.assertEqual(sel.tools, {})
+
+    def test_the_list_runs_whole_for_itself_and_the_trials_own_code_alone(self):
+        """Bug: the suite named a class of the edited module, so any edit there ran it whole."""
+        sel, picks = self.edit("def get_axis(objects):", "def get_axis(objects, world=False):")
+        self.assertEqual(picks, {})
+        self.assertIn("No test module reaches these changes.", self.plan(sel))
+        sel, _ = self.edit("def mirror(objects, ", "def mirror(objects, pivot=None, ")
+        self.assertEqual(sel.trials, {"mayatk": ["mirror"]})
+        for own in ("mayatk/tests/trials.py", "mayatk/tests/test_trial.py", "mayatk/mayatk/testing/trial.py"):
+            with self.subTest(own=own):
+                sel, picks = self.picks(own, self.TOOLS)
+                self.assertIn("test_trial", picks["mayatk"])
+                self.assertEqual(sel.trials, {})
+                self.assertNotIn("TRIAL_TOOLS", self.plan(sel))
+
+    def test_a_change_to_the_engine_says_how_to_run_the_hosts_lists(self):
+        sel, picks = self.picks("pythontk/pythontk/testing/trial.py", "pythontk/pythontk/testing/trial.py")
+        self.assertNotIn("mayatk", picks)
+        command = "python m3trik/scripts/affected_tests.py mayatk/tests/test_trial.py --run"
+        self.assertEqual(self.plan(sel).count(command), 1)
+        for rels in (["pythontk/tests/test_trial.py"], ["pythontk/pythontk/testing/trial.py", "mayatk/tests/trials.py"]):
+            sel, _ = self.picks(*rels)  # not the engine; run by this very change
+            self.assertNotIn(command, self.plan(sel))
+
+    def test_a_list_that_does_not_parse_is_said(self):
+        """Bug: no trial was picked, and nothing said why."""
+        (self.ws / "mayatk/tests/trials.py").write_text("TRIALS = [\n", encoding="utf-8")
+        sel, _ = self.edit("def mirror(objects, ", "def mirror(objects, pivot=None, ")
+        self.assertIn("note: mayatk: trials.py does not parse, so no tool was tried", self.plan(sel))
+
+    def test_a_trials_name_with_a_space_is_shown_as_it_runs(self):
+        self.assertEqual(at._display(["run", "a b"], {"TRIAL_TOOLS": "x,cut by hand"}), 'TRIAL_TOOLS="x,cut by hand" run "a b"')
+
+    def test_many_tools_without_a_trial_are_counted_past_a_few(self):
+        new = "".join(
+            f"\n    @staticmethod\n    @CoreUtils.undoable\n    def tool_{i}(objects):\n        return objects\n"
+            for i in range(at.TRIAL_LINES + 3)
+        )
+        sel, _ = self.edit("class EditUtils(", f"class More:{new}\n\nclass EditUtils(")
+        plan = self.plan(sel)
+        self.assertEqual(plan.count("not in the list; try"), at.TRIAL_LINES)
+        self.assertIn("and 3 more not in the list", plan)
+
+    def test_tools_of_one_name_are_told_apart(self):
+        self.edit(
+            "class CopyParts:\n",
+            "class CopyParts:\n    @staticmethod\n    @CoreUtils.undoable\n    def weld(objects):\n        return 1\n\n",
+            self.COPIES,
+        )
+        self.edit("def weld(objects):", "def weld(objects, distance=0):")
+        sel, _ = self.picks(self.COPIES, self.TOOLS)
+        self.assertRegex(self.plan(sel), r"(?s) CopyParts\.weld  .* EditUtils\.weld  ")
+
+    # --- what a run says
+    def test_a_run_says_each_trials_result_in_a_line_and_its_faults_under_it(self):
+        self.edit("def mirror(objects, ", "def mirror(objects, pivot=None, ")
+        self.edit("def cut_along_axis(cls, objects):", "def cut_along_axis(cls, objects, amount=1):")
+        sel, _ = self.edit("def weld(objects):", "def weld(objects, distance=0):")
+        said = (
+            "mirror: 37 scenes, 40 runs in 3.2 s, ok\n"
+            "  info  undo     history=skin: one undo does not bring back box (known: Maya's own)\n"
+            "cut_along_axis: 37 scenes, 52 runs in 4.0 s, faults\n"
+            "  error raised   shown=hidden, data=two shapes: raised RuntimeError: x: y\n"
+            "  error alike    unit=m, at=(1, 2): makes something else, where nothing should: 8 points\n"
+            "cut_by_hand: 7 scenes, 9 runs in 1.0 s, ok\n"
+        )
+        code, out = self.run_said(sel, said, code=1)
+        self.assertEqual(code, 1, out)
+        self.assertIn(
+            "trial:  cut_along_axis  37 scenes   2 issues\n"
+            "          raised: hidden + two shapes\n"
+            "          alike: unit=m + at=(1, 2)\n"
+            "        cut_by_hand      7 scenes   ok\n"
+            "        mirror          37 scenes   ok\n"
+            "        EditUtils.weld  not in the list; try\n"
+            "          import mayatk as mtk; print(mtk.Trial(mtk.EditUtils.weld).run())\n",
+            out,
+        )
+        log = Path(re.search(r"full log: (.+)", out).group(1).strip()).read_text(encoding="utf-8")
+        self.assertIn("TRIAL_TOOLS=cut_along_axis,cut_by_hand,mirror", log)
+        self.assertTrue(out.rstrip().endswith("=== affected tests: FAILED in mayatk ==="), out)
+
+    def test_a_faulty_trial_fails_the_run_and_one_never_run_is_no_pass(self):
+        # One second for all of them: a run never reads the report of the one before it.
+        stopped = mock.Mock(**{"now.return_value": datetime.datetime(2026, 1, 1)})
+        clock = mock.patch.object(at.datetime, "datetime", stopped)
+        clock.start()
+        self.addCleanup(clock.stop)
+        sel, _ = self.edit("def mirror(objects, ", "def mirror(objects, pivot=None, ")
+        code, out = self.run_said(sel, "mirror: 3 scenes, 4 runs in 0.1 s, ok\n")
+        self.assertEqual(code, 0, out)
+        fault = "mirror: 3 scenes, 4 runs in 0.1 s, faults\n  error undo     a plain scene: one undo\n"
+        code, out = self.run_said(sel, fault)
+        self.assertEqual(code, 1, out)
+        self.assertIn("undo: a plain scene", out)
+        code, out = self.run_said(sel, "")
+        self.assertEqual(code, 1, out)
+        self.assertIn("RAN NOTHING in mayatk trial", out)
+        code, out = self.run_said(sel, "", argv=("-k", "other"))  # narrowed by the caller
+        self.assertEqual(code, 0, out)
+        self.assertIn("mirror  left out by -k", out)
+        code, out = self.run_said(sel, "", code=1, argv=("-k", "trial"))  # it crashed
+        self.assertIn(f"mirror  {at.NO_REPORT}", out)
+
+    def test_a_tool_with_no_trial_never_fails_the_run(self):
+        sel, _ = self.edit("def weld(objects):", "def weld(objects, distance=0):")
+        sel.add("mayatk", "test_uses_badge", "x")
+        code, out = self.run_said(sel, "")
+        self.assertEqual(code, 0, out)
+        self.assertIn("EditUtils.weld  not in the list; try", out)
+
+    def test_both_hosts_tools_are_told_apart(self):
+        sel = at.Selection()
+        for pkg, alias in (("mayatk", "mtk"), ("blendertk", "btk")):
+            sel.tools[pkg] = [at.SceneTool("EditUtils.mirror", f"{alias}.Trial(...)", ("mirror",))]
+        self.assertEqual(
+            at.trial_lines(sel, {"mayatk": {"mirror": (37, [])}, "blendertk": {}}),
+            ["trial:  mtk.mirror  37 scenes   ok", "        btk.mirror  no report: its run's log says why"],
+        )
+
+    def test_the_reports_words_are_the_trials_own(self):
+        """The text read here is ``pythontk.testing.TrialReport``'s, as it prints it."""
+        at._workspace_pythontk()
+        try:
+            from pythontk.core_utils.operation_catalog.outcome import Issue
+            from pythontk.testing import TrialReport
+        except ImportError:
+            self.skipTest("no pythontk checkout beside this repo")
+        issues = [
+            Issue(code="trial.raised", message="raised X: y", severity="error", location="shown=hidden, up=z"),
+            Issue(code="trial.others", message="changed kid", severity="error", location="a plain scene"),
+            Issue(code="trial.undo", message="known", severity="info", location="history=skin"),
+        ]
+        said = str(TrialReport(name="mirror", issues=issues, scenes=37, runs=40, seconds=3.21))
+        read = (37, ["raised: hidden + up=z", "others: a plain scene"])
+        self.assertEqual(at.trial_results(f"{said}\n"), {"mirror": read})
+        # Two trials of one name are one line, and the second one's ok hides no fault.
+        self.assertEqual(at.trial_results(f"{said}\nmirror: 7 scenes, 9 runs in 1.0 s, ok\n"), {"mirror": read})
+
+
+class TestPanels(_Fixture):
+    """A change to a tool's own files opens that tool's panel, and no other."""
+
+    SLOTS = "tentacle/tentacle/slots/tools"
+    LAYOUT = at.check_saved_names.SHARED_LAYOUT
+    FILES = dict(
+        _Fixture.FILES,
+        **{
+            "tentacle/tentacle/__init__.py": "",
+            "tentacle/tentacle/tcl.py": "class Tcl:\n    pass\n",
+            "tentacle/tentacle/ui/tools/bevel.ui": "<ui/>",
+            "tentacle/tentacle/ui/tools/shots.ui": "<ui/>",
+            "tentacle/tentacle/ui/polygons.ui": "<ui/>",
+            f"{SLOTS}/bevel.py": "class BevelSlots:\n    pass\n",
+            f"{SLOTS}/send.py": 'class SendSlots:\n    UI_NAME = "send"\n',  # brings its window
+            f"{SLOTS}/_send/rows.py": "class SendRows:\n    pass\n",
+            f"{SLOTS}/_shots/rows.py": "class Rows:\n    pass\n",
+            f"{SLOTS}/_app/host.py": "class Host:\n    pass\n",  # no one tool's own
+            f"{SLOTS}/_app/unused.py": "class Unused:\n    pass\n",
+            f"{SLOTS}/_shots/files.py": "from .._app.host import Host\n",
+            f"{SLOTS}/link.py": "from ._app import host\n",
+            "tentacle/tentacle/ui/tools/link.ui": "<ui/>",
+            "tentacle/tentacle/slots/polygons.py": "from .tools._app.host import Host\n",
+            "tentacle/tests/run_tests.py": "",
+            "tentacle/tests/test_every_panel.py": (
+                "from tentacle.tcl import Tcl\n\ndef test_each_opens():\n    pass\n"
+            ),
+            LAYOUT: "<ui/>",
+            "uitk/tests/test_bridge_slots.py": "def test_z():\n    pass\n",
+            "uitk/tests/test_log_pane.py": "def test_z():\n    pass\n",
+            "extapps/extapps/__init__.py": "",
+            "extapps/extapps/clock/clock.ui": "<ui/>",
+            "extapps/extapps/clock/slots.py": "class ClockSlots:\n    pass\n",
+            "extapps/extapps/render/slots.py": 'class RenderSlots:\n    UI_NAME = "render"\n',
+            "extapps/tests/run_tests.py": "",
+            "extapps/tests/test_every_panel.py": "def test_each_opens():\n    pass\n",
+        },
+    )
+
+    def panels(self, *rels):
+        sel, picks = self.picks(*rels)
+        env = at._trial_env(sel, "tentacle")
+        return "test_every_panel" in picks.get("tentacle", ()), env
+
+    def test_a_tools_own_files_open_its_panel_alone(self):
+        for rel in (f"{self.SLOTS}/bevel.py", "tentacle/tentacle/ui/tools/bevel.ui"):
+            with self.subTest(rel=rel):
+                self.assertEqual(self.panels(rel), (True, {"PANELS": "bevel"}))
+        for rel in (f"{self.SLOTS}/send.py", f"{self.SLOTS}/_send/rows.py"):
+            with self.subTest(rel=rel):
+                self.assertEqual(self.panels(rel), (True, {"PANELS": "send"}))
+        both = self.panels(f"{self.SLOTS}/_shots/rows.py", f"{self.SLOTS}/bevel.py")
+        self.assertEqual(both, (True, {"PANELS": "bevel,shots"}))
+
+    def test_a_part_several_tools_share_opens_theirs(self):
+        opened = self.panels(f"{self.SLOTS}/_app/host.py")
+        self.assertEqual(opened, (True, {"PANELS": "link,shots"}))
+        self.assertEqual(self.panels(f"{self.SLOTS}/_app/unused.py"), (False, {}))
+
+    def test_the_shared_layout_opens_each_panel_that_has_no_file_of_its_own(self):
+        """Bug: a change to it named no test, though eleven panels are loaded from it.
+        Fixed: 2026-12-24"""
+        sel, picks = self.picks(self.LAYOUT)
+        self.assertEqual(set(picks["uitk"]), {"test_bridge_slots", "test_log_pane"})
+        for package, panel in (("tentacle", "send"), ("extapps", "render")):
+            with self.subTest(package=package):
+                self.assertEqual(set(picks[package]), {"test_every_panel"})
+                self.assertEqual(at._trial_env(sel, package), {"PANELS": panel})
+        self.assertEqual(sel.notes, [])
+
+    def test_a_change_to_no_tool_opens_none(self):
+        self.assertEqual(self.panels("tentacle/tentacle/slots/polygons.py"), (False, {}))
+
+    def test_what_the_suite_itself_reaches_opens_them_all(self):
+        rels = ("tentacle/tentacle/tcl.py", f"{self.SLOTS}/bevel.py")
+        self.assertEqual(self.panels(*rels), (True, {}))
 
 
 class TestCommands(_Fixture):

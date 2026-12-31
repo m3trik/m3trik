@@ -92,70 +92,58 @@ def test_every_record_the_reader_knows_is_met_by_a_sample():
     assert set(reader.VERSIONS["fbx"]) - met == UNMET
 
 
-def test_a_name_binds_by_its_leaf_whatever_namespace_either_side_carries():
-    """The guide: "the exact name first, else each node whose name has the record name's leaf
-    (in each, the part after its last ':'), so a namespace an import drops or adds still joins."
-    (A file re-referenced under another namespace bound nothing.)"""
-    node = ("other:Box", ("other:Box",))
-    for name in ("other:Box", "Box", "ns:Box"):
-        assert reader.assign([node], [(name, None)]) == [(node, "")], name
-    tie = reader.assign([node, ("b:Box", ("b:Box",))], [("ns:Box", None)])
-    assert tie == [(None, "a tie of 2")], "a tie binds none"
-
-
-def test_one_list_binds_as_one_assignment_so_two_entries_never_take_one_node():
-    """The guide: the entries of one list "bind as one assignment ...: an entry and a node bind
-    only where each is the other's unique best match" -- two entries naming one node bind one at
-    most, the one whose hierarchy shares more of its path, and a tie binds neither. (The reader
-    bound each entry alone, so both took the node.)"""
-    a, b = ("BODY", ("A", "BODY")), ("BODY", ("B", "BODY"))
-    two_on_one = reader.assign([a], [("BODY", ["OLD", "BODY"]), ("BODY", ["A", "BODY"])])
-    assert two_on_one == [(None, "its node binds a better match"), (a, "")]
-    assert [node for node, _ in reader.assign([a], [("BODY", []), ("BODY", [])])] == [None, None]
-    crossed = reader.assign([a, b], [("BODY", ["B", "BODY"]), ("BODY", ["A", "BODY"])])
-    assert crossed == [(b, ""), (a, "")], "overlapping entries each take their own"
-
-
-def test_join_settles_a_list_together_and_a_name_stated_on_its_own_alone():
-    """A record's 'objects' is one assignment, so its second entry on one node binds none; two
-    planes' 'source' naming one node each bind it, as a name stated on its own binds alone."""
+def test_the_reader_finds_what_an_id_is_as_every_reader_does():
+    """The guide's pointing rule, on the cases every reader of ours runs: each object that carries
+    an id, and beside an entry's own object the one nearest it, none where several are as near."""
+    ptk = pytest.importorskip("pythontk")
     d = reader.Delivery("glb")
-    d.nodes = [("BODY", ("A", "BODY")), ("plane1", ("plane1",)), ("plane2", ("plane2",)),
-               ("sun", ("sun",))]
-    parsed = {
-        "lightmaps": {"objects": [{"name": "BODY", "hierarchy": ["A", "BODY"]},
-                                  {"name": "BODY", "hierarchy": ["OLD", "BODY"]}]},
-        "shadows": {"planes": [{"name": p, "source": "sun", "contact": ""}
-                               for p in ("plane1", "plane2")]},
-    }
+    for case in ptk.Conformance.cases("record_ids")["cases"]:
+        d.nodes = [("", node["parent"], node["id"]) for node in case["input"]["objects"]]
+        found = [reader.carriers(d, ask["id"], ask["beside"]) for ask in case["input"]["asks"]]
+        assert found == case["expected"], case["name"]
+
+
+def test_only_a_material_is_found_by_its_name():
+    """The guide: "the exact one, else the one of its leaf (after the last ':'), a tie never
+    guessed"."""
+    d = reader.Delivery("glb")
+    d.materials = ["other:Brick", "a:Paint", "b:Paint", "Paint2"]
+    for name in ("other:Brick", "Brick", "ns:Brick", "Paint2"):
+        assert reader.bind(d, "material", name) == "", name
+    assert reader.bind(d, "material", "Paint") == "a tie of 2"
+    assert reader.bind(d, "material", "Glass") == "none"
+
+
+def test_an_entry_with_no_id_or_one_no_node_carries_is_said_and_no_name_is_searched_for():
+    """The guide: "No id ...: the file does not hold the object"; "An id no object carries is said,
+    with its name"; "no reader searches for it"."""
+    d = reader.Delivery("glb")
+    d.nodes = [("BODY", None, "aa.1"), ("LID", None, None)]
+    parsed = {"lightmaps": {"objects": [{"name": "renamed", "name_id": "aa.1"}, {"name": "LID"},
+                                        {"name": "BODY", "name_id": "bb.1"}]}}
     r = reader.Report("made.glb", "glb")
     reader.join(d, parsed, r)
-    assert r.errors == ["JOIN lightmaps: objects.name 'BODY' binds no node "
-                        "(its node binds a better match)"], r.errors
-    assert r.joins == 5
+    assert r.errors == ["JOIN lightmaps: objects.name 'LID': it has no id",
+                        "JOIN lightmaps: objects.name 'BODY': no one node carries its id 'bb.1'"]
+    assert r.joins == 1
 
 
-def test_a_grabbed_part_binds_under_its_joints_node():
-    """The guide: a grab's `node` is "the part's node name; a runtime resolves it under its
-    joint's node" -- a production assembly repeats a part name under two joints, and each grab
-    binds its own; a part outside its joint's node binds none, unique in the file or not. (The
-    reader bound a part by the name rule over the whole file: the repeated name tied, and a part
-    under another joint bound.)"""
+def test_a_rigs_joints_and_grabbed_parts_are_those_beside_its_first_joint():
+    """The guide: a rig is found "by its first joint", its "other joints, a part under its joint"
+    the nearest -- so a rig brought in twice grabs its own parts, and a grab of a joint the rig
+    does not have is said."""
     d = reader.Delivery("glb")
-    d.nodes = [("rig", ("rig",)), ("lid_a", ("rig", "lid_a")), ("handle", ("rig", "lid_a", "handle")),
-               ("lid_b", ("rig", "lid_b")), ("ns:handle", ("rig", "lid_b", "ns:handle"))]
-    joint = {"parent": None, "t": [0, 0, 0], "q": [0, 0, 0, 1], "rotate_order": "xyz",
-             "anchor": {"t": [0, 0, 0], "q": [0, 0, 0, 1]}, "channels": []}
+    for _ in range(2):
+        top = len(d.nodes)
+        d.nodes += [("rig", None, None), ("base", top, "aa.1"), ("lid", top + 1, "aa.2"),
+                    ("handle", top + 2, "aa.3")]
     parsed = {"articulation": {"rigs": [{
-        "name": "rig", "joints": [dict(joint, name="lid_a"), dict(joint, name="lid_b")],
-        "grab": [{"node": "handle", "joint": 0}, {"node": "handle", "joint": 1},
-                 {"node": "lid_b", "joint": 0}, {"node": "handle", "joint": 2}]}]}}
+        "name": "rig", "joints": [{"name": "base", "name_id": "aa.1"}, {"name": "lid", "name_id": "aa.2"}],
+        "grab": [{"node": "handle", "node_id": "aa.3", "joint": 1}, {"node": "handle", "joint": 2}]}]}}
     r = reader.Report("made.glb", "glb")
     reader.join(d, parsed, r)
-    assert r.errors == [
-        "JOIN articulation: rigs.grab.node 'lid_b' binds no node under joint 'lid_a' (none)",
-        "JOIN articulation: rigs.grab.node 'handle' rides no joint of its rig (2)"], r.errors
-    assert r.joins == 4, "two joints, and each 'handle' under its own"
+    assert r.errors == ["JOIN articulation: rigs.grab.node 'handle' rides no joint of its rig (2)"]
+    assert r.joins == 6, "two rigs, each its two joints and its handle"
 
 
 def test_a_take_and_a_file_join_ignoring_case_as_str_lower_folds_a_name():
@@ -164,26 +152,11 @@ def test_a_take_and_a_file_join_ignoring_case_as_str_lower_folds_a_name():
     an i and a dot above, never a plain i, and a sharp s is no 'ss' (as `casefold` makes it)."""
     d = reader.Delivery("glb")
     d.takes = ["i̇", "i", "ss"]
-    found = reader.bind(d, [], [("audio", "İ", "take", None)])
-    assert found == [("i̇", "")], found
-    assert reader.bind(d, [], [("audio", "ß", "take", None)]) == [(None, "none")]
+    assert reader.bind(d, "take", "İ") == ""
+    assert reader.bind(d, "take", "ß") == "none"
     d.media = {"i̇.wav": ["view"]}
     r = reader.Report("made.glb", "glb")
     assert reader.embedded_file(d, "audio", "I.WAV", r) is None and r.errors, "a plain I is no dotted one"
-
-
-def test_a_lods_records_groups_bind_as_one_assignment():
-    """The guide gives each group's node one LOD group, so 'chair' takes the node and
-    'props:chair', whose one node a better match took, binds none: never both on one node."""
-    d = reader.Delivery("fbx")
-    d.nodes = [("chair", ("chair",)), ("chair_LOD0", ("chair", "chair_LOD0"))]
-    for first, second in (("chair", "props:chair"), ("props:chair", "chair")):
-        parsed = {"lods": {"groups": [{"name": n, "levels": ["chair_LOD0"], "heights": [0.0]}
-                                      for n in (first, second)]}}
-        r = reader.Report("made.fbx", "fbx")
-        reader.join(d, parsed, r)
-        assert r.errors == ["JOIN lods: groups.name 'props:chair' binds no node "
-                            "(its node binds a better match)"], r.errors
 
 
 def write_glb(path, gltf, binary=b""):
@@ -199,16 +172,15 @@ def test_a_glb_stating_no_scene_finds_its_carrier_at_the_root_of_its_hierarchy(t
     """glTF: a scene lists root nodes, and a file may state no default scene, or no scene at
     all; the guide: each record rides "the node named exactly 'data_export' at the root of the
     file's hierarchy" -- a node no node parents. (The reader searched the default scene's roots
-    alone: a file stating none took the scene's own carrier for a module's, and its nodes'
-    paths were lost, so no hierarchy told two namesakes apart.)"""
-    own = json.dumps({"version": 4, "objects": []})
-    module = json.dumps({"version": 4, "objects": [], "from": "module"})
+    alone: a file stating none took the scene's own carrier for a module's.)"""
+    own = json.dumps({"version": 5, "objects": []})
+    module = json.dumps({"version": 5, "objects": [], "from": "module"})
     nodes = [
         {"name": "NS:data_export", "extras": {"lightmaps": module}},
         {"name": "A", "children": [3]},
         {"name": "B", "children": [4]},
         {"name": "BODY"},
-        {"name": "BODY"},
+        {"name": "BODY", "extras": {"data_export_id": "aa.1"}},
         {"name": "data_export", "extras": {"lightmaps": own}},
     ]
     for scenes in ({}, {"scenes": [{"nodes": [0, 1]}, {"nodes": [2, 5]}]}):
@@ -216,7 +188,7 @@ def test_a_glb_stating_no_scene_finds_its_carrier_at_the_root_of_its_hierarchy(t
         d = reader.read(write_glb(tmp_path / "made.glb", gltf))
         assert d.records["lightmaps"] == own, scenes
         assert d.carried == {"lightmaps"}, scenes
-        assert ("BODY", ("B", "BODY")) in d.nodes, scenes
+        assert ("BODY", 2, "aa.1") in d.nodes, scenes
 
 
 def test_two_embedded_files_of_one_name_hold_neither_in_either_kind():
@@ -307,7 +279,7 @@ def test_a_radiance_probe_under_its_exr_name_reads_by_the_type_its_view_states(t
     written before states Radiance RGBE (`image/vnd.radiance`), which a reader still decodes" --
     under the record's name, an `.exr`; bytes that are not the type stated still fail."""
     radiance = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n" + bytes([128, 64, 32, 129]) * 2
-    record = json.dumps({"version": 4, "objects": [],
+    record = json.dumps({"version": 5, "objects": [],
                          "probe": {"map": "Room_Probe.exr", "position": [0, 1, 0], "box": None}})
     for stated, fails in (("image/vnd.radiance", False), ("image/x-exr", True)):
         gltf = {"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}],
@@ -324,8 +296,8 @@ def test_a_carriers_name_is_the_last_segment_of_its_path(tmp_path):
     """The guide: "A node's name is the last '|' segment of what names it", its namespace then
     aside for a module's. (The reader compared a node's whole name, so a carrier named by its
     path, 'Module|data_export', was no carrier at all.)"""
-    own = json.dumps({"version": 4, "objects": []})
-    module = json.dumps({"version": 4, "objects": [], "from": "module"})
+    own = json.dumps({"version": 5, "objects": []})
+    module = json.dumps({"version": 5, "objects": [], "from": "module"})
     nodes = [
         {"name": "Grp|NS:data_export1", "extras": {"lightmaps": module, "shadows": module}},
         {"name": "Module|data_export", "extras": {"lightmaps": own}},
@@ -363,6 +335,15 @@ def media(stem, name):
     return reader.read(sample(stem)).media[name][0]["bytes"]
 
 
+def _id(stem, name):
+    return next(id for node, _, id in reader.read(sample(stem)).nodes if node == name).encode()
+
+
+def _held(id):
+    """The property holding *id*, as an FBX writes a string: its length, then its text."""
+    return struct.pack("<I", len(id)) + id
+
+
 def zero_half(data):
     return data[: len(data) // 2] + bytes(len(data) - len(data) // 2)
 
@@ -375,8 +356,8 @@ REDS = {
     "record_json_corrupted": ("Shots", lambda: record("Shots", "animation"),
                               lambda: b"#" + record("Shots", "animation")[1:], "PARSE",
                               "animation"),
-    "node_renamed": ("Lightmaps", lambda: b"Floor\x00\x01Model", lambda: b"Floox\x00\x01Model",
-                     "JOIN", "'Floor'"),
+    "id_changed": ("Lightmaps", lambda: _held(_id("Lightmaps", "Floor")),
+                   lambda: _held(b"x" + _id("Lightmaps", "Floor")[1:]), "JOIN", "'Floor'"),
     "sound_cut": ("AnimationAudio", lambda: media("AnimationAudio", "chime.wav"),
                   lambda: zero_half(media("AnimationAudio", "chime.wav")), "HASH", "SHA-256"),
     "lightmap_not_exr": ("Lightmaps", lambda: media("Lightmaps", "floor_lightmap.exr"),
@@ -422,7 +403,8 @@ def _cut(name, by):
 GLB_REDS = {
     "carrier_renamed": ("Shots", _renamed("data_export", "data_exporX"), "FIND", "animation"),
     "record_json_corrupted": ("Shots", _corrupted("animation"), "PARSE", "animation"),
-    "node_renamed": ("Lightmaps", _renamed("Floor", "Floox"), "JOIN", "'Floor'"),
+    "id_lost": ("Lightmaps", lambda gltf: _node(gltf, "Floor")["extras"].pop("data_export_id"),
+                "JOIN", "'Floor'"),
     "sound_cut": ("AnimationAudio", _cut("chime.wav", 1000), "HASH", "SHA-256"),
 }
 

@@ -22,6 +22,9 @@ suite proves the reader under the real ones, in a Unity project of its own:
    under the imported model at the record's place, as that importer maps the
    file's frame.
 
+In 2 and 3 the reader finds each object the record points at, by its id in the
+file and its place in the model.
+
 The C# checks (``ImporterChecks/``, copied with their ``.meta`` files) run in
 one batch editor (``ProjectBuilder.test``) in this suite's project: built by
 ``ProjectBuilder.build(key=KEY)`` as the end-to-end suite builds its own and
@@ -116,8 +119,10 @@ def deliveries(out: Path, samples: Path) -> list:
         mesh.CreateFaceVertexCountsAttr([4] * 6)
         mesh.CreateFaceVertexIndicesAttr(CUBE[1])
     stage.GetRootLayer().Save()
-    record = json.dumps(ptk.FbxMedia.record(str(fbx), "lightmaps"))
-    packaged = ptk.UsdDelivery.package(str(layer), str(out / "Lightmaps.usdz"), {"lightmaps": record}, search_dirs=[str(media)])
+    record = ptk.FbxMedia.record(str(fbx), "lightmaps")
+    for entry, field in ptk.SceneRecords.LIGHTMAPS.pointers(record):  # the FBX's ids are its own: where each stands in the layer
+        entry[field + ptk.RecordSpec.PATH] = [ptk.RecordSpec.place([f"/Lightmaps/{entry[field]}"])]
+    packaged = ptk.UsdDelivery.package(str(layer), str(out / "Lightmaps.usdz"), {"lightmaps": json.dumps(record)}, search_dirs=[str(media)])
     made.append(Path(packaged["path"]))
     return made
 

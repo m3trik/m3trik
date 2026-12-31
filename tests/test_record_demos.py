@@ -89,6 +89,16 @@ class ExampleSheetTest(unittest.TestCase):
                  if item["column"] == "Action"]
         self.assertEqual(words, [], "a row's word the sheets do not declare (the check alone; a delivery is not needed)")
 
+    def test_the_lights_say_due_then_empty_then_well(self):
+        # USER 12-24: solid red for a bad filter, flashing red while none is in the slot, green for OK.
+        step, said = "", []
+        for row in self._rows(example.SHEET):
+            step = row["Step"] or step
+            if row["Action"] == "set":
+                said.append((step, row["Target"], row["Settings"]))
+        self.assertEqual(said, [("IN_01", "FAULT_LED", "state=red"), ("B02", "FAULT_LED", "state=red; flash=1"),
+                                ("B03", "FAULT_LED", "state=off"), ("B03", "OK_LED", "state=green")])
+
     def test_every_take_the_sheet_names_is_animated(self):
         import inspect
 
@@ -110,6 +120,136 @@ class ExampleLightsTest(unittest.TestCase):
         self.assertAlmostEqual(sum(x for x, _z in example.FIXTURES), 0.0)
 
 
+
+class ExampleRoomTest(unittest.TestCase):
+    """The room is laid over one atlas (``example_models.ATLAS``): what its maps and its measures must agree on."""
+
+    def setUp(self):
+        from demos import example_models
+
+        self.models = example_models
+        x0, _y0, z0, x1, _y1, z1 = example.ROOM
+        self.side = (x1 - x0 - example_models.ROOM_WALL, z1 - z0 - example_models.ROOM_WALL)
+
+    def test_no_two_surfaces_share_texels(self):
+        spots = [region for region, _spans in self.models.ATLAS.values()]
+        for index, (x0, y0, x1, y1) in enumerate(spots):
+            self.assertTrue(0 <= x0 < x1 <= self.models.ATLAS_SIZE and 0 <= y0 < y1 <= self.models.ATLAS_SIZE)
+            for u0, v0, u1, v1 in spots[index + 1:]:
+                self.assertTrue(x1 <= u0 or u1 <= x0 or y1 <= v0 or v1 <= y0)
+
+    def test_every_surface_is_as_sharp_as_the_office_it_is_laid_out_like(self):
+        """USER 12-25: "none of our new textures are worse than the original": that office's floor and ceiling held 5.2
+        texels to a centimeter, its walls 10.3, its door 9.8, its baseboards 3.6."""
+        least = {"FLOOR": 5.2, "CEILING": 5.2, "WALL": 10.3, "DOOR": 9.8, "BASEBOARD": 3.6}
+        for name, floor in least.items():
+            (x0, y0, x1, y1), (across, down) = self.models.ATLAS[name]
+            held = [(high - low - 2 * self.models.ATLAS_GUTTER) / span for low, high, span in ((x0, x1, across), (y0, y1, down))]
+            self.assertGreaterEqual(round((held[0] * held[1]) ** 0.5, 1), floor, name)
+
+    def test_whole_tiles_reach_from_wall_to_wall(self):
+        for side in self.side:
+            self.assertAlmostEqual(side / self.models.MODULE, 4.0, places=3)
+
+    def test_a_ceiling_panel_is_centered_over_each_fixture(self):
+        panel, half = self.models.MODULE / 3.0, self.models.MODULE / 6.0
+        for x, z in example.FIXTURES:
+            for at, low in ((x, -self.side[0] / 2.0), (z, example.ROOM[2] + self.models.ROOM_WALL / 2.0)):
+                off = (at - low - half) % panel - half  # the first panel along a wall is a half one
+                self.assertLess(abs(off), 1.1)
+
+    def test_the_room_is_part_of_what_stands_still(self):
+        self.assertLessEqual(set(example.SHELL), set(example.STILL))
+
+    def test_a_few_meshes_draw_the_whole_room(self):
+        """USER 12-26: "repeated, instanced wall tiles like the office env scene", not a mesh to a wall."""
+        laid = self.models.room_tiles(example.ROOM)
+        names = [name for tile in laid.values() for name in tile.names]
+        self.assertEqual(sorted(names + ["ENTRY"]), sorted(self.models.ROOM_PARTS))
+        self.assertEqual(len(names), len(set(names)))
+        self.assertGreaterEqual(len(laid["WALL"].names), 14)
+        self.assertLessEqual(len(laid) + 1, 7, "more meshes than the room's kinds of surface")
+
+    def _covered(self, rects, width, height):
+        """The *rects* ``(x0, y0, x1, y1)`` fill *width* by *height* from the origin, none over another."""
+        for index, (x0, y0, x1, y1) in enumerate(rects):
+            self.assertTrue(-0.01 < x0 < x1 < width + 0.01 and -0.01 < y0 < y1 < height + 0.01, rects[index])
+            for u0, v0, u1, v1 in rects[index + 1:]:
+                self.assertTrue(x1 < u0 + 0.01 or u1 < x0 + 0.01 or y1 < v0 + 0.01 or v1 < y0 + 0.01)
+        self.assertAlmostEqual(sum((x1 - x0) * (y1 - y0) for x0, y0, x1, y1 in rects), width * height, delta=1.0)
+
+    def test_the_tiles_cover_the_room_with_no_gap_and_no_overlap(self):
+        laid = self.models.room_tiles(example.ROOM)
+        x0, y0, z0, _x1, y1, _z1 = example.ROOM
+        (across, deep), edge = self.side, self.models.ROOM_WALL / 2.0
+        for name, height in (("FLOOR", y0), ("CEILING", y1)):
+            (width, depth), rects = laid[name].size, []
+            for (x, y, z), turn in laid[name].places:
+                self.assertEqual((y, turn), (height, 0.0), "a tile turned breaks its pattern at the next one")
+                rects.append((x - width / 2 - x0 - edge, z - depth / 2 - z0 - edge, x + width / 2 - x0 - edge, z + depth / 2 - z0 - edge))
+            self._covered(rects, across, deep)
+        foot = self.models.BASEBOARD[0]
+        walls = {}
+        for name in ("WALL", "WALL_DUCT", "BASEBOARD"):
+            width, height = laid[name].size
+            for (x, y, z), turn in laid[name].places:
+                along = {0.0: x, 90.0: -(z - example.ROOM[2]) + deep / 2 + edge, 180.0: -x, 270.0: (z - example.ROOM[2]) - deep / 2 - edge}[turn]
+                walls.setdefault(turn, []).append((along - width / 2 + across / 2, y - y0, along + width / 2 + across / 2, y - y0 + height))
+        self.assertEqual(sorted(walls), [0.0, 90.0, 180.0, 270.0])
+        for rects in walls.values():
+            self._covered(rects, across, y1 - y0)
+        self.assertEqual({rect[1] for rects in walls.values() for rect in rects if rect[1] > 0.01} & {foot}, {foot})
+
+
+class ExampleKitTest(unittest.TestCase):
+    """The finished set is private and kept outside the repo: a run takes copies, a machine without it is told so."""
+
+    def setUp(self):
+        from demos.example_kit import ExampleKit
+
+        self.kit = ExampleKit
+        self.kept, self.run = (tempfile.TemporaryDirectory() for _ in range(2))
+        self.addCleanup(self.kept.cleanup)
+        self.addCleanup(self.run.cleanup)
+        folder = mock.patch.object(ExampleKit, "FOLDER", self.kept.name)
+        folder.start()
+        self.addCleanup(folder.stop)
+
+    def test_a_run_wears_its_own_copies_of_the_kits_images(self):
+        os.makedirs(os.path.join(self.kept.name, self.kit.IMAGES))
+        for name in (self.kit.FILE, os.path.join(self.kit.IMAGES, "UNIT_BaseColor.png")):
+            Path(self.kept.name, name).write_bytes(b"kept")
+        images = os.path.join(self.run.name, "sourceimages")
+        self.assertEqual(self.kit.prepare(images), images)
+        self.assertEqual(os.listdir(images), ["UNIT_BaseColor.png"])
+
+    def test_a_machine_without_the_kit_copies_nothing_and_the_look_says_so(self):
+        images = os.path.join(self.run.name, "sourceimages")
+        self.kit.prepare(images)
+        self.assertFalse(self.kit.available())
+        self.assertFalse(os.path.exists(images))
+        with mock.patch.dict(sys.modules, {"maya": types.ModuleType("maya"), "maya.cmds": types.ModuleType("maya.cmds")}):
+            sys.modules["maya"].cmds = sys.modules["maya.cmds"]
+            with self.assertRaisesRegex(FileNotFoundError, "another look"):
+                self.kit.dress("EXAMPLE")
+
+    def test_the_delivery_is_made_in_a_look_the_scene_has(self):
+        source = (SCRIPTS / "demos" / "example_delivery.py").read_text(encoding="utf-8")  # it runs in Maya: read, not imported
+        look = re.search(r'^LOOK = "(\w+)"', source, re.M).group(1)
+        self.assertIn(look, example.LOOKS)
+
+    def test_every_part_that_stands_still_is_no_part_that_moves(self):
+        self.assertFalse(set(self.kit.ADDED + example.STILL) & set(example.MOVES))
+
+    def test_what_shares_a_mesh_in_its_own_images_is_in_no_texture_set(self):
+        """A set lays each of its materials out anew, so one mesh in two of them would be two again."""
+        combined = {part for parts in example.TEXTURE_SETS.values() for part in parts}
+        shared = {part for names in example.RESKINNED for part in names}
+        self.assertEqual(shared, {"FILTER", "NEW_FILTER"})
+        self.assertFalse(shared & combined)
+        self.assertIn("GASKET", combined, "it rode the new filter's set")
+
+
 class WaitForTest(unittest.TestCase):
     def test_a_host_that_ended_is_not_waited_out(self):
         """An app's process that dies at import (its package missing) ended the run only at the timeout, its traceback
@@ -126,6 +266,39 @@ class WaitForTest(unittest.TestCase):
             self.assertFalse(ok)
             self.assertLess(record_demos.time.time() - started, 5)
             self.assertIn("No module named 'extapps'", out.getvalue())
+
+
+class DeliveryStepsTest(unittest.TestCase):
+    """The delivery's heavy steps run by name, here or on another machine (``demos.example_remote``)."""
+
+    def test_every_step_sent_by_name_is_a_function_of_the_example(self):
+        source = (SCRIPTS / "demos" / "example_delivery.py").read_text(encoding="utf-8")
+        called = re.findall(r'_finish\(run, "(\w+)"', source)
+        self.assertGreaterEqual(len(called), 2)
+        for name in called:
+            self.assertTrue(callable(getattr(example, name, None)), name)
+
+    def test_the_room_bakes_with_the_set_standing_in_it(self):
+        """A mesh with no map yet moves, to the baker, and is out of its render: the room baked first came out empty, with
+        no shadow of the unit on the wall it hangs on."""
+        class Exclude:
+            held = ["|kept"]
+
+            @classmethod
+            def members(cls):
+                return list(cls.held)
+
+            @classmethod
+            def define(cls, objects):
+                cls.held = list(objects)
+
+        baked = []
+        still = example.SHELL + ("UNIT", "CART")
+        with mock.patch.dict(sys.modules, {"mayatk": mock.Mock(LightmapExcludeSet=Exclude)}), \
+                mock.patch.object(example, "still", return_value=still), \
+                mock.patch.object(example, "bake_lightmaps", side_effect=lambda _p, names, **_o: baked.append((names, Exclude.members()))):
+            example.bake_delivery("mobile", 512)
+        self.assertEqual(baked, [(example.SHELL, ["|kept", "UNIT", "CART"]), (("UNIT", "CART"), ["|kept"])])
 
 
 class ScenarioDialogTest(unittest.TestCase):
@@ -210,6 +383,38 @@ class ScenarioDialogTest(unittest.TestCase):
         run._run(0)
         self.assertFalse(armed[0](), "the step's poller is let go")
         self.assertTrue(run._watcher.isActive(), "the auto-answer is back")
+
+    def _ended(self, **options):
+        """The steps and events a scenario of three steps logs whose second fails, run without its waits."""
+        from qtpy import QtCore
+
+        from demos.stage import Scenario
+
+        ran = []
+
+        def s_first(run):
+            ran.append("first")
+
+        def s_second(run):
+            raise RuntimeError("no light")
+
+        def s_third(run):
+            ran.append("third")
+
+        run = Scenario(self.folder.name, [s_first, s_second, s_third], **options)
+        with mock.patch.object(QtCore.QTimer, "singleShot", side_effect=lambda _wait, then: then()):
+            run._run(0)
+        run._watcher.stop()
+        with open(os.path.join(self.folder.name, "log.jsonl"), encoding="utf-8") as handle:
+            return ran, [json.loads(line)["event"] for line in handle]
+
+    def test_a_recording_goes_on_past_a_failed_step(self):
+        self.assertEqual(self._ended(), (["first", "third"], ["step_ok", "step_error", "step_ok", "done"]))
+
+    def test_a_chained_scenario_ends_at_its_first_error(self):
+        """Each step works on what the one before it made: a delivery went on to export a room its bake had failed to
+        light (2026-12-25)."""
+        self.assertEqual(self._ended(chained=True), (["first"], ["step_ok", "step_error", "done"]))
 
     def test_a_report_with_no_buttons_is_left_to_close_itself(self):
         """The auto-answer clicked buttons[0] of every box: a passive report raised IndexError at each tick."""
@@ -308,6 +513,34 @@ class ScenarioDialogTest(unittest.TestCase):
             counts.append((stage.index - start, stage.beats(1.0)))
         self.assertEqual(counts, [(20 + 1, 20), (10 + 1, 10)])
 
+    def test_a_tab_and_a_lists_row_are_clicked_where_they_show(self):
+        from qtpy import QtWidgets
+
+        from demos.stage import Stage
+        from uitk.testing import StageError
+
+        panel = QtWidgets.QWidget()
+        self.addCleanup(panel.deleteLater)
+        tabs, combo = QtWidgets.QTabBar(panel), QtWidgets.QComboBox(panel)
+        for name in ("&Make", "Manage"):
+            tabs.addTab(name)
+        combo.addItems([str(n) for n in range(40)])
+        combo.move(0, 60)
+        panel.setGeometry(100, 100, 300, 120)
+        panel.show()
+        stage = Stage(os.path.join(self.folder.name, "frames"), (0, 0, 640, 480), windows=[panel])
+        self.addCleanup(stage.close)
+        stage.travel = 0.1
+        stage.tab(tabs, "Manage")
+        self.assertEqual(tabs.currentIndex(), 1)
+        stage.tab(tabs, "Make")
+        self.assertEqual(tabs.currentIndex(), 0)
+        self.assertEqual((stage.pick(combo, "35"), combo.currentText()), ("clicked", "35"))
+        with self.assertRaisesRegex(StageError, "Manage"):
+            stage.tab(tabs, "Gone")
+        with self.assertRaisesRegex(StageError, "no row 'Gone'"):
+            stage.pick(combo, "Gone")
+
     def test_a_window_is_kept_inside_the_stage(self):
         """A form opened over a panel at the stage's top stood above the frame a clip shows (2026-11-30)."""
         from types import SimpleNamespace
@@ -328,6 +561,31 @@ class ScenarioDialogTest(unittest.TestCase):
         window.setGeometry(0, 0, 2000, 900)  # larger than the stage: its title and fields stay in it
         Stage.keep_inside(stage, window)
         self.assertEqual((window.x(), window.y()), (40, 40))
+
+
+class TimeLimitTest(unittest.TestCase):
+    """How long a run may take: what ``--timeout`` says, else what the scenario declares, else a quarter of an hour."""
+
+    def _limit(self, demo, *said):
+        made = {}
+        host = record_demos.host_of(demo)
+        with tempfile.TemporaryDirectory() as work, mock.patch.dict(os.environ), mock.patch("builtins.print"), \
+                mock.patch.object(record_demos, "use_packages"), mock.patch.object(record_demos, "claim", return_value=lambda: None), \
+                mock.patch.dict(record_demos.HOSTS, {host: lambda _demo, _work, timeout: made.update(limit=timeout)}), \
+                mock.patch.object(sys, "argv", ["record_demos.py", demo, "--work", work, *said]):
+            record_demos.main()
+        return made["limit"]
+
+    def test_a_scenario_that_takes_an_hour_says_so_itself(self):
+        """The delivery's light bakes for most of an hour: with no ``--timeout`` it was given up on after 900 seconds."""
+        self.assertGreaterEqual(self._limit("example_delivery"), 2 * 3600)
+        self.assertEqual(self._limit("shot_sequencer"), 900)
+
+    def test_the_film_that_makes_a_delivery_first_may_take_as_long(self):
+        self.assertGreaterEqual(self._limit("unity_manifest"), self._limit("example_delivery"))
+
+    def test_a_limit_named_wins(self):
+        self.assertEqual(self._limit("example_delivery", "--timeout", "60"), 60)
 
 
 class HostOfTest(unittest.TestCase):
@@ -392,6 +650,89 @@ class QtHostTest(unittest.TestCase):
         process = mock.Mock(**{"poll.return_value": 0})
         self.assertEqual(self._record(process, can_hide=False)["env"].get("QT_QPA_PLATFORM"), "offscreen")
         self.assertEqual(self._record(process)["env"].get("QT_QPA_PLATFORM"), os.environ.get("QT_QPA_PLATFORM"))
+
+
+class MayaHostTest(unittest.TestCase):
+    """A Maya demo runs in one call of mayatk's whole-Maya runner: a new one, hidden, ended with the call."""
+
+    def _record(self, said, error=None):
+        """``record_in_maya`` with the runner stubbed, its Maya printing *said*: the result, what was asked, the console."""
+        import contextlib
+
+        import mayatk as mtk
+        import pythontk as ptk
+
+        asked = {}
+
+        def operation_host(**kwargs):
+            asked.update(kwargs)
+
+            def run(entry, request, scope=None, on_progress=None):
+                asked["code"] = request.args["code"]
+                for line in said:
+                    kwargs["on_output"](line)
+                return ptk.Outcome(op=entry["id"], status="failed" if error else "done", error=error)
+
+            return mock.Mock(run=run)
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(
+            mtk.MayaWindowSceneFiles, "operation_host", side_effect=operation_host
+        ), mock.patch.object(record_demos, "prepare_example"), contextlib.redirect_stdout(io.StringIO()) as out:
+            result = record_demos.record_in_maya("shot_sequencer", work, 60)
+            asked["presets"] = asked["env"][mtk.FbxUtils.PRESET_ROOT_ENV]
+            self.assertTrue(asked["presets"].startswith(work))
+            self.assertTrue(os.path.isdir(asked["presets"]))
+        return result, asked, out.getvalue()
+
+    def test_a_scenario_that_is_done_is_recorded(self):
+        result, asked, out = self._record(['Maya is starting\n', '{"event": "step_ok"}\n', '{"event": "done"}\n'])
+        self.assertIs(result, True)
+        compile(asked["code"], "<bootstrap>", "exec")
+        self.assertIn("import demos.shot_sequencer as D", asked["code"])
+        self.assertNotIn("show", asked)  # hidden is the runner's default
+        self.assertEqual(asked["env"]["MAYA_SKIP_USERSETUP_PY"], "1")
+        self.assertGreater(asked["timeout"], 60)  # the seconds Maya takes to come up are not the scenario's
+        self.assertIn("step_ok", out)
+        self.assertNotIn("Maya is starting", out)  # its own chatter stays in host.log
+
+    def test_a_failed_step_fails_the_recording(self):
+        said = ['{"event": "step_error", "step": "s_x", "error": "why"}\n', '{"event": "done"}\n']
+        result, _asked, out = self._record(said)
+        self.assertIs(result, False)
+        self.assertIn("step_error s_x\nwhy", out)
+
+    def test_a_maya_that_ends_first_says_why(self):
+        result, _asked, out = self._record(["the last thing it said\n"], error="it timed out")
+        self.assertIs(result, False)
+        self.assertIn("it timed out", out)
+        self.assertIn("the last thing it said", out)
+
+
+class HoldTest(unittest.TestCase):
+    def test_a_host_is_held_until_its_scenario_is_done(self):
+        """Its steps are timers: they run while the script waits, and each record is said as it is logged."""
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as work:
+            code = (
+                "import json, sys; sys.path.insert(0, %r)\n"
+                "from qtpy import QtCore, QtWidgets\n"
+                "import demos\n"
+                "app = QtWidgets.QApplication([])\n"
+                "def log(event):\n"
+                "    open(%r, 'a').write(json.dumps({'event': event}) + chr(10))\n"
+                "QtCore.QTimer.singleShot(50, lambda: log('step_ok'))\n"
+                "QtCore.QTimer.singleShot(1300, lambda: log('done'))\n"
+                "demos.hold(%r, lambda record: print(record['event'], flush=True))\n"
+                "print('let go')\n"
+            ) % (str(SCRIPTS), os.path.join(work, "log.jsonl"), work)
+            try:
+                import qtpy  # noqa: F401
+            except ImportError:
+                self.skipTest("needs a Qt binding")
+            done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
+                                  env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
+        self.assertEqual(done.stdout.split("\n")[:3], ["step_ok", "done", "let go"], done.stderr)
 
 
 class PackagesTest(unittest.TestCase):
@@ -589,24 +930,21 @@ class ComposeTest(unittest.TestCase):
     def test_a_clip_with_a_look_of_its_own_is_drawn_by_it_and_every_other_as_before(self):
         # The walked task's GIF, a camera's render, weighed 12.5 MB at a window's look: too heavy for a docs page.
         plain = compose.gif_filter("unlisted_demo", "first", 1280)
-        # The palette is counted over whole frames: counted over what changes it starved a viewport's still scene (review
-        # 11-28: an orange door banded red-brown).
-        self.assertEqual(plain, "fps=10,scale=1280:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=full:max_colors=256[p];"
-                                "[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle")
+        self.assertEqual(plain, "fps=10,scale=1280:-1:flags=lanczos[shown];"
+                                "[shown][1:v]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle")
         own = compose.GIF_CLIPS[("unity_manifest", "play")]
         drawn = compose.gif_filter("unity_manifest", "play", 1280)
         self.assertIn("fps=%d,scale=%d:-1" % (own["fps"], own["width"]), drawn)
-        self.assertIn("max_colors=%d" % own["colors"], drawn)
         self.assertLessEqual(own["width"], 960, "no wider than a docs page shows it")
 
     @staticmethod
     def _weighing_writer(tries, weigh):
         """A stand-in for ``_write`` that records each GIF's (width, fps, colors) in *tries* and weighs it by *weigh*."""
-        def write(path, size, images, arguments):
+        def write(path, size, images, arguments, colors=()):
             if path.endswith(".gif"):
                 look = (int(re.search(r"scale=(\d+):", arguments[1]).group(1)),
                         int(re.search(r"fps=(\d+),", arguments[1]).group(1)),
-                        int(re.search(r"max_colors=(\d+)", arguments[1]).group(1)))
+                        256 if len(colors) > 128 else 128)
                 tries.append(look)
                 with open(path, "wb") as handle:
                     handle.write(b"0" * weigh(*look))
@@ -626,6 +964,9 @@ class ComposeTest(unittest.TestCase):
             os.makedirs(frames)
             _recording(frames, size=(128, 72))
             tries = []
+            counted = mock.patch.object(compose, "clip_colors", lambda images, colors: [(0, 0, 0)] * (colors - 1))
+            counted.start()
+            self.addCleanup(counted.stop)
             # Weighed by frame rate and width: the lower frame rate fits, at the width asked.
             write = self._weighing_writer(tries, lambda width, fps, colors: width * fps)
             said = io.StringIO()
@@ -655,6 +996,32 @@ class ComposeTest(unittest.TestCase):
                 compose.encode(frames, "unlisted_demo", folder, gif_width=128)
             self.assertEqual(min(width for width, _, _ in tries), 64)
             self.assertEqual(said.getvalue().count("over the limit"), 2, said.getvalue())
+
+    def test_a_small_lamp_keeps_its_color_beside_a_large_wall(self):
+        """12-26: counted by area alone, the task's red lamp and red gasket were drawn in the orange of the door they
+        stand by and the green lamp a dull yellow; the clip's story is that red turns green."""
+        import numpy as np
+
+        size = (320, 180)
+        shade = np.linspace(0, 1, size[0] * size[1]).reshape(size[1], size[0], 1)
+        wall = np.array((150, 146, 140)) + shade * 70
+        wall[:, :120] = np.array((225, 128, 58)) - shade[:, :120] * 60  # the door
+        lamps = {(247, 92, 76): (20, 150), (110, 170, 80): (40, 150)}
+        for lamp, (y, x) in lamps.items():
+            wall[y:y + 6, x:x + 6] = lamp
+        drawn = compose.clip_colors([Image.fromarray(wall.round().astype(np.uint8))] * 3, 256)
+        self.assertLessEqual(len(drawn), 255, "one entry is the GIF's own, for a pixel that does not change")
+        for lamp in lamps:
+            off = min(max(abs(a - b) for a, b in zip(lamp, each)) for each in drawn)
+            self.assertLessEqual(off, 8, "%s is drawn %d levels off" % (lamp, off))
+        # What fills the picture still has most of the entries: a wall in few tones is drawn in bands.
+        grays = [each for each in drawn if max(each) - min(each) < 24]
+        self.assertGreater(len(grays), 40)
+
+    def test_a_clip_of_a_few_colors_is_drawn_in_them(self):
+        drawn = compose.clip_colors([Image.new("RGB", (64, 36), (12, 200, 40))], 256)
+        self.assertTrue(drawn)
+        self.assertLessEqual(max(abs(a - b) for a, b in zip(drawn[0], (12, 200, 40))), 2)
 
     def test_a_pixel_that_barely_moves_keeps_the_value_shown(self):
         """A viewport redraws a still scene a level or two off; each such pixel breaks the GIF's run of unchanged ones
@@ -697,7 +1064,7 @@ class ComposeTest(unittest.TestCase):
         its own stage's. Drawn at the demo's first size, a panel-only clip was stretched to twice its pixels."""
         written = {}
 
-        def write(path, size, images, arguments):
+        def write(path, size, images, arguments, colors=()):
             name = os.path.basename(path)
             written[name] = {"size": size, "sizes": {image.size for image, _beats in images},
                              "scale": re.search(r"scale=(\d+):", arguments[1]) if name.endswith(".gif") else None}
@@ -779,7 +1146,7 @@ class ComposeTest(unittest.TestCase):
         ``<demo>.gif`` and no joined MP4, which would only repeat it."""
         written_paths = []
 
-        def write(path, size, images, arguments):
+        def write(path, size, images, arguments, colors=()):
             written_paths.append(os.path.basename(path))
             open(path, "wb").close()
             return path
@@ -801,7 +1168,7 @@ class ComposeTest(unittest.TestCase):
     def test_a_marked_frame_is_written_as_its_pages_still(self):
         """A page's still is the recording's own frame (11-29: the guides led with stills hand-shot on 11-07, of a UI
         three revisions old): ``<demo>.png``, or ``<demo>_<name>.png``, the bare stage, rewritten by every run."""
-        def write(path, size, images, arguments):
+        def write(path, size, images, arguments, colors=()):
             open(path, "wb").close()  # the clips: not what this holds
             return path
 
@@ -829,6 +1196,69 @@ def _front_page():
     with mock.patch.dict(sys.modules, stubs):
         from demos import front_page
     return front_page
+
+
+class TestRecordedOnAnotherMachine(unittest.TestCase):
+    """``record_on``: what goes to the machine, what runs there and what comes back (the trip itself:
+    ``test_remote_tree.py``)."""
+
+    def _record(self, code=0, recorded=True, **environ):
+        import remote_tree
+
+        tree = mock.MagicMock()
+        tree.__enter__.return_value = tree
+        tree.run.return_value, tree.remote.exists.return_value = code, recorded
+        kept = {k: v for k, v in os.environ.items() if k not in ("M3TRIK_DEMO_DELIVERY", "UNITYTK_PRESERVE")}
+        with mock.patch.object(remote_tree, "RemoteTree", return_value=tree) as made, mock.patch.dict(
+            os.environ, {**kept, **environ}, clear=True
+        ), mock.patch("builtins.print"):
+            done = record_demos.record_on("box", "workflow", "W:/runs/workflow", 60, "s_setup,s_one")
+        return done, made.call_args.args, tree
+
+    def test_every_package_a_demo_loads_goes_and_its_run_comes_back(self):
+        from demos import blender_host
+
+        done, (machine, repos), tree = self._record()
+        self.assertTrue(done)
+        self.assertEqual(machine, "box")
+        self.assertLessEqual({*record_demos.PACKAGES, *blender_host.PACKAGES, "unitytk", "m3trik"}, set(repos))
+        tree.send.assert_called_once_with()
+        (argv, env), how = tree.run.call_args
+        self.assertEqual((argv[0], argv[3], env, how), (sys.executable, "workflow", {}, {"screen": True}))
+        self.assertIn("--no-compose", argv)
+        self.assertEqual(argv[-2:], ["--steps", "s_setup,s_one"])
+        tree.remote.fetch.assert_called_once_with("demos/work/workflow", "W:/runs/workflow", exclude=("delivery",))
+
+    def test_the_delivery_named_goes_too_and_is_named_there(self):
+        _done, _made, tree = self._record(M3TRIK_DEMO_DELIVERY="W:/kept", UNITYTK_PRESERVE="1")
+        tree.remote.send_version.assert_called_once_with("W:/kept", "demos/deliveries")
+        there = tree.remote.send_version.return_value.path
+        self.assertEqual(tree.run.call_args.args[1], {"UNITYTK_PRESERVE": "1", "M3TRIK_DEMO_DELIVERY": there})
+
+    def test_a_run_that_failed_is_told_and_what_it_wrote_is_brought(self):
+        done, _made, tree = self._record(code=1)
+        self.assertFalse(done)
+        tree.remote.fetch.assert_called_once()
+        self._record(code=1, recorded=False)[2].remote.fetch.assert_not_called()
+
+    def test_one_recording_at_a_time_is_sent_to_a_machine_until_its_files_are_here(self):
+        """Every run there empties the one folder it records in: a second one sent from another work folder, as the
+        first was still being copied back, took its frames away."""
+        import pythontk as ptk
+
+        with tempfile.TemporaryDirectory() as public, tempfile.TemporaryDirectory() as work:
+            os.makedirs(os.path.join(public, "on_box"))
+            with open(os.path.join(public, "on_box", ".recording"), "w", encoding="utf-8") as handle:
+                handle.write("4242")
+            with mock.patch.dict(os.environ), mock.patch.object(record_demos, "use_packages"), mock.patch.object(
+                record_demos, "work_root", return_value=public
+            ), mock.patch.object(record_demos, "record_on") as sent, mock.patch.object(
+                ptk.RpcInstances, "pid_alive", staticmethod(lambda pid: pid == 4242)
+            ), mock.patch.object(sys, "argv", ["record_demos.py", "workflow", "--on", "box", "--work", work]):
+                with self.assertRaises(SystemExit) as refused:
+                    record_demos.main()
+        self.assertIn("4242", str(refused.exception))
+        sent.assert_not_called()
 
 
 class TestTheScenesPrivateCheck(unittest.TestCase):

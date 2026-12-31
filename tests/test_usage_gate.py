@@ -196,7 +196,7 @@ class TestHookCommand(unittest.TestCase):
     def _main(self, stdin):
         with tempfile.TemporaryDirectory() as folder, \
                 mock.patch.object(usage_gate, "home", lambda: usage_gate.Path(folder)), \
-                mock.patch.object(usage_gate, "read_usage", lambda: SPENT), \
+                mock.patch.object(usage_gate, "read_usage", lambda timeout: SPENT), \
                 mock.patch("sys.stdin", stdin), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
             return usage_gate.main(["--hook"]), err.getvalue()
 
@@ -217,6 +217,57 @@ class TestHookCommand(unittest.TestCase):
                 mock.patch.object(usage_gate.subprocess, "run", return_value=done) as ran:
             usage_gate.read_usage(exe="claude", cwd=folder)
         self.assertIs(ran.call_args.kwargs["stdin"], usage_gate.subprocess.DEVNULL)
+
+    def test_an_answer_claude_code_kept_is_read_where_the_command_never_ends(self):
+        """``/usage`` had its answer in a second and then ran on for 25 minutes, so every reading was given up
+        and the gate stood open. One kept before the reading is no reading. Fixed: 2026-12-27"""
+        kept = {"cachedUsageUtilization": {"utilization": {
+            "five_hour": {"utilization": 28, "utilization_precise": 27.7, "resets_at": "2026-12-27T18:30:00+00:00"},
+            "seven_day": {"utilization": 80, "resets_at": "2027-01-02T07:00:00+00:00"},
+            "seven_day_opus": None, "seven_day_sonnet": {"utilization": 3, "resets_at": None},
+            "seven_day_breakdown": {"rows": [], "as_of": None}, "tangelo": None}}}
+
+        def ran(*_args, timeout, **_kwargs):
+            raise usage_gate.subprocess.TimeoutExpired("claude", timeout)
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": folder}), \
+                mock.patch.object(usage_gate.subprocess, "run", ran):
+            def read(at=None):
+                if at is not None:
+                    kept["cachedUsageUtilization"]["fetchedAtMs"] = at * 1000
+                    with open(os.path.join(folder, ".claude.json"), "w", encoding="utf-8") as handle:
+                        json.dump(kept, handle)
+                return usage_gate.read_usage(exe="claude", cwd=folder)
+
+            self.assertIsNone(read())
+            self.assertIsNone(read(usage_gate.time.time() - 3600))
+            found = read(usage_gate.time.time())
+        self.assertEqual({name: use["pct"] for name, use in found.items()},
+                         {"session": 27.7, "week": 80, "week:sonnet": 3})
+        now = usage_gate.datetime(2026, 12, 27, 16, 30, tzinfo=usage_gate.timezone.utc).astimezone()
+        self.assertAlmostEqual(usage_gate.UsageGate.hours_left(found["session"]["resets"], now), 2.0)
+
+    def test_only_the_hook_gives_a_reading_up_early(self):
+        """On a busy machine a reading took 44 s: every one by hand, and a run's own, was given up at the
+        hook's 20 s and said nothing. Fixed: 2026-12-26"""
+        waited = []
+
+        def ran(*_args, timeout, **_kwargs):
+            waited.append(timeout)
+            raise usage_gate.subprocess.TimeoutExpired("claude", timeout)
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(usage_gate, "home", lambda: usage_gate.Path(folder)), \
+                mock.patch.object(usage_gate.subprocess, "run", ran), \
+                mock.patch.object(usage_gate.shutil, "which", lambda _name: "claude"), \
+                mock.patch("sys.stdout", new_callable=io.StringIO):
+            usage_gate.hook(io.BytesIO(WIDE))
+            usage_gate.main([])
+        with open(os.path.join(os.path.dirname(HERE), "claude-challenge", "hooks", "hooks.json"), encoding="utf-8") as handle:
+            (entry,) = json.load(handle)["hooks"]["PreToolUse"]
+        self.assertLess(waited[0], entry["hooks"][0]["timeout"])
+        self.assertGreaterEqual(waited[1], 90)
 
     def test_the_plugin_hook_runs_this_script_on_every_tool_that_launches(self):
         plugin = os.path.join(os.path.dirname(HERE), "claude-challenge")

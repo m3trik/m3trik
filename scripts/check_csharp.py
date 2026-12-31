@@ -56,7 +56,6 @@ Usage:
     python check_csharp.py --update              # freeze the current violations
 """
 
-import argparse
 import bisect
 import importlib
 import re
@@ -272,19 +271,22 @@ BYPASS += (
 
 # A call made only when there is a context. ``Issue`` reports a problem only to a
 # context, so a script or unity.csharp.exec calling the action with none hears
-# nothing; the kernel's edits and reports (OpContextEdits: Raise, Log, Created,
-# Destroy, AddComponent) are extensions that work on a null context, so a null
-# check skips the edit or the line then. Each is refused through ``?.``, a
+# nothing; the kernel's edits and reports (OpContextEdits, the names in
+# ``_METHOD``) are extensions that work on a null context, so a null check skips
+# the edit or the line then. Each is refused through ``?.``, a
 # ternary (either way round) and an ``if`` guard, wrapped or not.
 ISSUE_FIX = (
     "raise it with ctx.Raise(code, message, ...): an issue on the context, "
     "the Console line when there is none"
 )
 EXTENSION_FIX = (
-    "call it as ctx.Raise / Log / Created / Destroy / AddComponent: each "
+    "call it on ctx itself (ctx.Raise, ctx.Created, ctx.Edited ...): each "
     "works with no context, and a null check skips it then"
 )
-_METHOD = r"(Issue|Raise|Log|Created|Destroy|AddComponent)\s*(?:<[^<>()]*>)?\s*\("
+_METHOD = (
+    r"(Issue|Raise|Log|Created|Destroy|AddComponent|Give|Set|Edited|Create|GetOrAdd|Edit)"
+    r"\s*(?:<[^<>()]*>)?\s*\("
+)
 _CHAIN = r"[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*"
 _NOT_NULL = r"\s*(?:!=\s*null|is\s+not\s+null)"
 _NULL_CONDITIONAL = re.compile(r"\?\s*\.\s*" + _METHOD)
@@ -701,21 +703,7 @@ def baseline_file(workspace: Path = WORKSPACE) -> Path:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--check", action="store_true", help="the default")
-    mode.add_argument(
-        "--update", action="store_true", help="freeze the current violations"
-    )
-    parser.add_argument(
-        "--workspace", type=Path, default=WORKSPACE, help="the monorepo root"
-    )
-    parser.add_argument(
-        "packages", nargs="*", help="check only these (default: every C# package)"
-    )
-    args = parser.parse_args(argv)
-    if args.update and args.packages:
-        parser.error("--update rewrites the whole baseline: name no packages")
+    args = cl.arguments(__doc__, argv, default="every C# package")
 
     violations, problems, strict = scan(args.workspace, args.packages)
     for problem in problems:

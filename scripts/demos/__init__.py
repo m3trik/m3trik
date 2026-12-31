@@ -4,6 +4,7 @@ A run's packages load from one workspace (:func:`packages_root`): this one, or t
 --packages`` names (``M3TRIK_DEMO_PACKAGES``), so a worktree beside this one records its change before it
 merges. Everything else a run uses stays this workspace's: its Python, and the docs the clips land in.
 """
+import json
 import os
 
 #: This workspace (``demos/`` is ``<workspace>/m3trik/scripts/demos``): the docs the clips land in, and the Python a
@@ -29,6 +30,40 @@ def chosen_steps(steps):
     if not wanted or scenario != os.environ.get(DEMO_ENV):
         return list(steps)
     return [step for step in steps if step.__name__ in wanted]
+
+
+def logged(log_path, seen=0):
+    """The records of a run's log past its first *seen*, in order; none when it has not begun one."""
+    if not os.path.exists(log_path):
+        return []
+    with open(log_path, encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle.read().splitlines() if line.strip()][seen:]
+
+
+def hold(work, say=None):
+    """Keep this process's events going until the run in *work* has logged ``done``: a scenario's steps are timers.
+
+    *say* is given each record as it is logged.
+    """
+    from qtpy import QtCore
+
+    log_path, seen = os.path.join(work, "log.jsonl"), 0
+    loop, watch = QtCore.QEventLoop(), QtCore.QTimer()
+
+    def look():
+        nonlocal seen
+        records = logged(log_path, seen)
+        seen += len(records)
+        if say is not None:
+            for record in records:
+                say(record)
+        if any(record.get("event") == "done" for record in records):
+            loop.quit()
+
+    watch.timeout.connect(look)
+    watch.start(1000)
+    loop.exec()
+    watch.stop()
 
 
 def packages_root():

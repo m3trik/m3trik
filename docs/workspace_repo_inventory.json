@@ -58,7 +58,7 @@
     {
       "name": "blendertk",
       "path": "blendertk",
-      "domain": "Blender 4.x+ host library, mirrors mayatk; each tool's Blender API half",
+      "domain": "Blender 5.1+ host library, mirrors mayatk; each tool's Blender API half",
       "summary": "Python toolkit for Blender mirroring mayatk's API: modeling, UV, materials, animation, rigging and export utilities.",
       "repo_kind": "Python package",
       "manifests": [

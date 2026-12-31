@@ -105,6 +105,11 @@ TEMP_ENV_VARS = {"TEMP", "TMP", "TMPDIR"}  # compared upper-case (Windows ignore
 # reads it), $TMP / ${TMPDIR} (case-sensitive, as POSIX reads it -- a MEL `$tmp`
 # is a local variable, not the environment).
 TEMP_TOKEN = re.compile(r"(?i:%(?:TEMP|TMP)%)|\$\{?(?:TEMP|TMPDIR|TMP)\b\}?")
+# The text that every spelling above shows in its source: the module, a quoted
+# variable, a token. A file without any of it is not parsed, which is what a scan costs.
+MENTIONS_TEMP = re.compile(
+    rb"tempfile|[\"'](?i:TEMP|TMP|TMPDIR)[\"']|" + TEMP_TOKEN.pattern.encode()
+)
 
 # Justified exceptions: "<repo-relative path>::<function>" -> reason.
 # Keep this list SHORT and each entry argued. A growing allowlist means the
@@ -120,6 +125,10 @@ ALLOWLIST: Dict[str, str] = {
     "mayatk/mayatk/mat_utils/texture_baker.py::_exr_trouble": (
         "names OPENCV's own temp folder in a diagnostic message (cv2 resolves it "
         "from the OS, not from TempArtifacts); allocates nothing"
+    ),
+    "m3trik/scripts/stop_runs.py::run_folder": (
+        "bounds which run's folder may be named, an agent session's scratchpad "
+        "beside ptk's own root; read-only"
     ),
 }
 
@@ -422,7 +431,7 @@ def _allowed(rel: str, function: str, used: Optional[set] = None) -> bool:
 
 def scan(packages: List[str]) -> List[str]:
     """Return one violation line per unallowed allocation or temp naming, per
-    unscannable file, and per stale allowlist entry.
+    file that mentions temp and cannot be parsed, and per stale allowlist entry.
 
     An entry is stale when its file sits under a scanned package present on disk
     and nothing in it matched -- a package a CI runner never checked out is
@@ -447,7 +456,10 @@ def scan(packages: List[str]) -> List[str]:
                     # Bytes, so ast honors a BOM and a `# coding:` line as
                     # Python does (PS 5.1's Out-File writes a BOM).
                     with open(full, "rb") as fh:
-                        tree = ast.parse(fh.read())
+                        source = fh.read()
+                    if not MENTIONS_TEMP.search(source):
+                        continue
+                    tree = ast.parse(source)
                 except (OSError, SyntaxError, ValueError) as exc:
                     # Exec templates' __TOKEN__ placeholders are plain names and
                     # parse; a file that does not is unscanned, not clean.

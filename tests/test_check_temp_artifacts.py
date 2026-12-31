@@ -9,11 +9,13 @@ are not hypothetical -- the first version of the script matched only a literal
 ``from tempfile import mkdtemp``.
 """
 
+import ast
 import os
 import sys
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(os.path.dirname(HERE), "scripts")
@@ -221,13 +223,30 @@ class ScopeTest(_ScanCase):
 
     def test_unparsable_file_is_reported_and_does_not_abort_the_scan(self):
         """An unscanned file is not a clean one; the rest still scans."""
-        self.write("broken.py", "def f(:\n")
+        self.write("broken.py", "import tempfile\ndef f(:\n")
         self.write(
             "h.py", "import tempfile\n\ndef f():\n    return tempfile.mkdtemp()\n"
         )
         found = self.scan()
         self.assertEqual(len(found), 2, found)
         self.assertTrue(any("could not be scanned" in v for v in found), found)
+
+    def test_a_file_is_parsed_only_where_its_text_mentions_temp(self):
+        """Parsing is what the scan costs; each spelling it flags is text that shows."""
+        self.write("plain.py", "TEMPLATE = 'attempt'\n\ndef temp():\n    return tmp\n")
+        spelled = [
+            "import tempfile",
+            "import os; os.environ['temp']",
+            'import os; os.getenv("TMPDIR")',
+            "A = '%Temp%/x'",
+            "A = '${TMP}/x'",
+        ]
+        for number, line in enumerate(spelled):
+            self.write(f"s{number}.py", line + "\n")
+        with mock.patch.object(gate.ast, "parse", wraps=ast.parse) as parse:
+            found = self.scan()
+        self.assertEqual(parse.call_count, len(spelled))
+        self.assertEqual(len(found), len(spelled) - 1, found)  # an import alone is fine
 
     def test_a_bom_file_is_scanned_like_python_reads_it(self):
         """Windows PowerShell 5.1's Out-File writes a BOM; Python runs the file."""

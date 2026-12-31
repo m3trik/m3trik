@@ -11,6 +11,7 @@ import copy
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -47,6 +48,21 @@ FRAME = {
     "scenarios": ["Something happens.", "Something else happens."],
     "audit": True,
 }
+
+
+CACHE = {}
+
+
+def setUpModule():
+    """A cache folder of the tests' own: the command keeps the person's record there, and none of theirs is a test's."""
+    CACHE["folder"] = tempfile.mkdtemp()
+    CACHE["env"] = mock.patch.dict(os.environ, {"LOCALAPPDATA": CACHE["folder"]})
+    CACHE["env"].start()
+
+
+def tearDownModule():
+    CACHE["env"].stop()
+    shutil.rmtree(CACHE["folder"], ignore_errors=True)
 
 
 def _write(folder, name, text):

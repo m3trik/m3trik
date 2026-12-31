@@ -171,6 +171,63 @@ class TestSavedNames(unittest.TestCase):
         )
 
 
+class TestPanelsOnTheSharedLayout(unittest.TestCase):
+    """A Slots class that brings its window (uitk's ``ParamPanelSlots``) has no
+    ``.ui`` of its own: its names are the shared layout's, under its ``UI_NAME``."""
+
+    LAYOUT = UI.format(
+        stem="QtUi",
+        extra='<widget class="LogPane" name="output_grp"><property name="outputName">'
+        '<string notr="true">txt000</string></property></widget>',
+    )
+    SLOTS = "tentacle/tentacle/slots/tools/send.py"
+    BEFORE = {
+        "tentacle/tentacle/ui/tools/send.ui": UI.format(
+            stem="QtUi",
+            extra='<widget class="CollapsableGroup" name="output_grp">'
+            '<widget class="QTextBrowser" name="txt000"/></widget>',
+        ),
+        SLOTS: "class SendSlots:\n    pass\n",
+        "uitk/uitk/__init__.py": "",
+    }
+    AFTER = {
+        SLOTS: 'class Base:\n    UI_NAME: str = ""\n\nclass SendSlots(Base):\n    UI_NAME = "send"\n',
+        gate.SHARED_LAYOUT: LAYOUT,
+    }
+
+    def scan(self, files: dict) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            return gate.scan(_tree(Path(tmp), files), packages=("uitk", "tentacle"))
+
+    def test_a_panel_moved_onto_it_loses_nothing(self):
+        frozen, now = self.scan(self.BEFORE), self.scan(self.AFTER)
+        self.assertEqual(now["ui"]["send"], frozen["ui"]["send"])
+        self.assertIn("txt000", now["ui"]["send"])
+        self.assertNotIn("", now["ui"])
+        self.assertEqual(gate.lost(frozen, now), [])
+
+    def test_a_name_the_layout_drops_is_lost_by_each_panel_on_it(self):
+        frozen = self.scan(self.AFTER)
+        renamed = self.LAYOUT.replace('"b000"', '"b001"')
+        now = self.scan({**self.AFTER, gate.SHARED_LAYOUT: renamed})
+        self.assertEqual(
+            gate.lost(frozen, now, ["uitk"]), ["param_panel.ui: b000", "send.ui: b000"]
+        )
+
+    def test_a_file_of_its_own_wins(self):
+        """As the Switchboard has it: the panel's own file is what it opens."""
+        own = {"tentacle/tentacle/ui/tools/send.ui": UI.format(stem="send", extra="")}
+        self.assertEqual(
+            self.scan({**self.AFTER, **own})["ui"]["send"], ["b000", "central", "send"]
+        )
+
+    def test_a_checkout_without_the_layout_judges_and_keeps_nothing_of_them(self):
+        frozen = self.scan(self.AFTER)
+        now = self.scan({self.SLOTS: self.AFTER[self.SLOTS]})
+        self.assertEqual(gate.lost(frozen, now), [])
+        self.assertEqual(gate.merged(frozen, now)["ui"], frozen["ui"])
+
+
 class TestOwnerDeclaredRecords(unittest.TestCase):
     """A private record its own tool declares (``RECORDS`` on the class a
     store's ``OWNERS`` row names) is stored in scenes like the registry's, so

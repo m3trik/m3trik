@@ -12,8 +12,8 @@ the sheet ─► Shot Manifest ─► Shot Sequencer ─► Scene Exporter ─�
     └─────────────────────── the same sheet ───────────────────────► Unity Manifest ─► the scene, built
 ```
 
-Below, a five-step filter service goes through each stage. Every clip is the real tool at work,
-recorded by script. The DCC tools are each one panel that runs in Maya and Blender.
+Below, a five-step filter service goes through each stage. Every clip is the real tool at work.
+The DCC tools are each one panel that runs in Maya and Blender.
 
 ## The sheet: the source of truth
 
@@ -95,9 +95,3 @@ What Build wires is not a script per step. It is twenty words, each a building b
 mechanism, and a specific behavior is a block with settings.
 
 [The sheet's format and its words](https://github.com/m3trik/pythontk/blob/main/docs/reference/formats/build_sheets.md)
-
-## How the clips are made
-
-`python scripts/record_demos.py <demo>` launches a hidden instance of the host and drives the real
-panel with synthetic input from a scenario under [`scripts/demos/`](../scripts/demos/). Nothing is
-staged by hand, so the clips are recorded again when a tool changes.

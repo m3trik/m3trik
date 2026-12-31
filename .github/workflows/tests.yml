@@ -367,6 +367,13 @@ jobs:
       - name: Saved names survive
         run: python m3trik/scripts/check_saved_names.py --check
 
+      # Idioms (CODE_STANDARD section 6): a line that does a library function's
+      # work by hand (os.replace, a cross product, an undo chunk) names its
+      # owner. Places older than their row are frozen in
+      # check_idioms_baseline.json; this fails only on a new one.
+      - name: Idioms call the function that owns them
+        run: python m3trik/scripts/check_idioms.py --check
+
       # The JavaScript the packages serve (pythontk's WebXR runtime) is plain
       # ES modules typed with JSDoc -- no build step -- so the compiler is the
       # check that its modules, the published `viewer` API and the generated

@@ -68,6 +68,7 @@ Each part of the shape has a check, in the table below; every gate, with what fa
 |:--|:--|
 | Layer order; no library imports a product; a Slots module imports no host | `check_layers.py` (layer and role rules) |
 | Written once; bindings never override | `check_dcc_twins.py` (+ `extapps/tests/test_vendor_sync.py` for the vendored app-bridge engines) |
+| An idiom a library function owns is not written by hand | `check_idioms.py` |
 | Every `self.tk` call a shared panel makes exists in both libraries | `compare_panel_surface.py` |
 | A user's saved widget and record names survive every move | `check_saved_names.py` |
 | A removed public name names its new home | `check_api_surface.py --semver` and each package's `MOVED_NAMES` |
@@ -104,8 +105,10 @@ The calls that set the shape, with the reason each one was made. A later decisio
 | 2026-12-02 | **Each shared rule names what holds it** ([CODE_STANDARD §16](CODE_STANDARD.md#16-how-each-rule-is-held): a check, review, or both), and the checks a change reaches run in the turn that makes it, again before a release, and in CI. | A rule nothing checks rests on a reader's memory, and a gate that runs only on main reports long after the edit. More rules were weighed and declined: a rule for a problem nobody has seen costs every session its words. |
 | 2026-12-10 | **unitytk releases in the cascade, last:** each pythontk release ratchets its floor, and `push.ps1` holds its merge for the `unity` status, which it posts by running the full suite, in Unity too, on the pushed release head. | Its floor was set by hand, so a pythontk release could ship while unitytk declared an older one than the code it reads; now every ratchet is tested in Unity before it merges. It goes last so a machine without Unity still releases the rest. |
 | 2026-12-10 | **extapps releases in the cascade, after uitk:** each pythontk or uitk release ratchets its floors and releases it before tentacle, whose `apps` range Prepare writes from the extapps the run released (supersedes the 2026-10-31 release half of "off the chain": nothing still imports it). | Its floors were raised by hand, and a release needing a new upstream had to be landed by hand mid-run, before tentacle's Prepare. |
+| 2026-12-29 | **A record points at an object by the id the object carries in the file,** in every format; a name is a label. | Names repeat and every program changes them, so three languages each held a rule that guessed which object one meant. A path, a hash of it, a fact on each object and a format's own index were measured against it: each fails where two files meet, or needs ids beside it. |
 
 ## See also
 
 - [CODE_STANDARD.md](CODE_STANDARD.md): every rule with its reasoning.
+- [QA.md](QA.md): how a tool's result is proven right, and every check, diagnostic and report.
 - [CONTEXT_BUDGET.md](CONTEXT_BUDGET.md): the size caps the instruction files keep.

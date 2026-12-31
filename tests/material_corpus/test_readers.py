@@ -75,10 +75,10 @@ def find_blender():
         if root not in sys.path:
             sys.path.insert(0, root)
     try:
-        from blendertk import BlenderConnection
+        from blendertk import BlenderSceneFiles
     except ImportError:
         return None
-    return BlenderConnection.find_blender()
+    return BlenderSceneFiles.find_blender()
 
 
 def find_mayapy():
@@ -110,6 +110,7 @@ def run_app(app: str, executable: str, out_root: Path) -> dict:
     env = dict(ptk.AppLauncher.process_environ())
     env.update(PYTHONIOENCODING="utf-8", MAYA_SKIP_USERSETUP_PY="1", MAYA_DEBUG_NO_SAVE_ON_CRASH="1")
     env[ptk.UserConfig.CONFIG_ROOT_ENV_VAR] = str(out_root / "config")
+    env[ptk.TestSandbox.ROOT_ENV_VAR] = str(out_root)
     if app == "blender":
         command = [executable, "--background", "--factory-startup", "--python-exit-code", "1",
                    "--python", str(HERE / "blender_driver.py"), "--", str(job)]

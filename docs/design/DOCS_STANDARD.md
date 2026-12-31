@@ -19,7 +19,7 @@ Every hand-written doc is one kind, and where it lives names its kind: nothing i
 | User guide | guide (§4) | `docs/USER_GUIDE.md` | a person installing and using the repo | |
 | Walkthrough, recipes | guide (§4) | `docs/EXAMPLES.md`, `docs/COOKBOOK.md`, beside the user guide | a person learning by doing | |
 | Runbook | guide (§4) | `docs/runbooks/<task>.md`; a tests folder's `tests/**/README.md` | someone carrying out one operation | |
-| Feature reference | reference (§5) | `docs/reference/<topic>.md`; a service's, `server/docs/reference/services/<service>.md` | someone looking up what a part is for | |
+| Feature reference | reference (§5) | `docs/reference/<topic>.md`; a service's, `server/docs/reference/services/<service>.md`; a profile its tools read as data, beside them: `server/server/scripts/audio_tools/taste.md` | someone looking up what a part is for | |
 | Format spec | reference (§5) | `docs/reference/formats/<format>.md` | someone writing or reading the format | |
 | Tool list | reference (§5) | `docs/tools/README.md`, generated | someone finding a tool | |
 | Standard | design (§6) | `m3trik/docs/design/` | a contributor asking why a rule holds | |
@@ -27,6 +27,7 @@ Every hand-written doc is one kind, and where it lives names its kind: nothing i
 | Design note | design (§6) | private (`.claude/<topic>_design.md`); never in the public tree | the maintainer deciding | |
 | Changelog | record (§7) | `CHANGELOG.md` | a user upgrading | |
 | Generated report | record (§7) | where its generator writes it (§8) | whoever its generator serves | |
+| Findings | record (§7) | `docs/findings/<topic>.md` | whoever is about to try a model, a tool or a setting | |
 | Status page | record (§7) | `server/docs/KNOWN_ISSUES.md` | the maintainer: what is open on the machine it runs | |
 | Instructions | instructions (§7) | `AGENTS.md` beside the code it governs, with its `CLAUDE.md` stub; packs (`.agents/`, `.claude/`, `m3trik/agents/`, `pythontk/pythontk/core_utils/agent_instructions/starter/`); skills and agents (`SKILL.md`, `SOUL.md`, `m3trik/claude/`, `m3trik/claude-challenge/`) | an agent about to edit | [CONTEXT_BUDGET](CONTEXT_BUDGET.md) |
 
@@ -239,6 +240,23 @@ For someone asking why, and the maintainer deciding.
 - **Status page** (`server/docs/KNOWN_ISSUES.md`): what is open, each item with its next step and whose it is; a closed item keeps one line under Done, its detail in the CHANGELOG.
 - **A one-shot report** (an audit, a migration plan) leaves the tree once acted on: its conclusions fold into the docs that own them or the CHANGELOG, and the report goes to an archive.
 - **Instructions**: their rules are [CONTEXT_BUDGET](CONTEXT_BUDGET.md)'s (sizes) and [AGENT_INSTRUCTIONS](AGENT_INSTRUCTIONS.md)'s (layout, packs, hooks).
+
+**Findings** (`docs/findings/<topic>.md`): what was tried for each job, what won and what failed, where the tools are others' and keep moving (models, node packs, remeshers). One entry a method, so a dead end is met before it is walked again. The verdict is a dated measurement, never a ban: an `avoid` names what would reopen it.
+
+```
+# <Topic>: findings
+<one sentence>             the jobs covered, and how the numbers were measured
+## <job>: <method> | <use, avoid or open>
+                           - Tested: the date, the version, on what ("not run, read <date>" where it was only read)
+                           - Result: the numbers, and what the eye said
+                           - In use: the workflow or tool that holds it, with each setting it chose
+                           - Try again when: the improvement that would change the verdict; every `avoid` has one
+                           - Watch: the project's page, where a new version shows
+                           - Looked: the date a new version was read and found not worth a test
+## Links
+```
+
+Three things keep it true. A repo with findings has a check of its own (comfyui's [`check_findings.py`](../../../comfyui/scripts/check_findings.py)) that fails when a setting no longer matches the entry that chose it. The same check names the entries whose watched project put something out since, so only those are read again. And an entry is rewritten in place when its method is tested again: the old numbers go, so no page holds two answers.
 
 ## 8. Declared once
 

@@ -16,6 +16,8 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEditor.UIElements;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UIElements;
 
 namespace M3trik.Demos
@@ -245,6 +247,7 @@ namespace M3trik.Demos
             Manifest manifest = ManifestsActions.Create(plan, new OpContext());
             Delivered(manifest);
             M3trik.Unitytk.Lightmaps.LightmapsActions.SwitchOcclusionOff();  // the package's own fix: it speckles baked surfaces
+            Film();
             EditorSceneManager.SaveScene(scene, manifest.scene);
             // The task's own choice over the kit's defaults: no debug tools (their F1 panel would be in frame). A page on every
             // step is the plan's (its sheet read with the option), its placard rows made by the reader.
@@ -281,6 +284,35 @@ namespace M3trik.Demos
         }
 
         /// <summary>
+        /// The scene's film: a photograph's tone curve, and a soft glow round what is brighter than white (a lamp's lens, a
+        /// lit pilot light), in the Scene view and through the user's eyes. A Volume, as a person adds one to a scene of
+        /// theirs: nothing of the delivery or the build is touched.
+        /// </summary>
+        static void Film()
+        {
+            string path = Folder + "/film.asset";
+            AssetDatabase.DeleteAsset(path);  // a kept project's
+            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, path);
+            profile.Add<Tonemapping>().mode.Override(TonemappingMode.Neutral);
+            profile.Add<ColorAdjustments>().postExposure.Override(FilmExposure);
+            var glow = profile.Add<Bloom>();
+            glow.threshold.Override(GlowFrom);
+            glow.intensity.Override(Glow);
+            glow.scatter.Override(0.6f);
+            glow.highQualityFiltering.Override(true);
+            foreach (VolumeComponent part in profile.components) AssetDatabase.AddObjectToAsset(part, profile);
+            AssetDatabase.SaveAssets();
+            var volume = new GameObject("FILM").AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.sharedProfile = profile;
+        }
+
+        // The exposure a person would give this room, in stops: its painted wall a light gray, not a dark one.
+        const float FilmExposure = 0.15f;
+        const float GlowFrom = 1.0f, Glow = 0.35f;
+
+        /// <summary>
         /// The scene's light is the delivery's own (USER 11-30: "Lit by the delivery"): its room was baked where it was
         /// made, the maps ride inside its FBX, and the Lightmap Set its import put on the model's root binds them as it
         /// is placed, lights what moves by the room the maps were baked in (its probe) and switches off the lights the
@@ -298,14 +330,14 @@ namespace M3trik.Demos
                 "environmentIntensity", set != null ? set.environmentIntensity : 0f,
                 "lightsOff", set != null && set.lightsOff, "shadowsOff", set != null && set.shadowsOff);
             if (set == null || set.maps.Count == 0)
-                throw new InvalidOperationException("the delivery carries no lightmaps: its room was not baked where it was made (demos/example_delivery.py, s_bake)");
+                throw new InvalidOperationException("the delivery carries no lightmaps: its room was not baked where it was made (demos/example_delivery.py, s_light)");
             foreach (Light light in manifest.delivery.GetComponentsInChildren<Light>(true))
                 Log("light", "name", light.name, "type", light.type.ToString(), "intensity", light.intensity, "range", light.range,
                     "spot", light.spotAngle, "color", light.color, "shadows", light.shadows.ToString(), "enabled", light.enabled);
         }
 
-        // The room's shell: left out of what a view of the delivery frames (it spans the room).
-        static readonly string[] Shell = { "WALL", "FLOOR", "TRIM", "ENTRY", "CEILING" };
+        // The group of the room's shell (example_models.room), left out of what a view of the delivery frames: it spans the room.
+        const string Shell = "ROOM";
 
         /// <summary>
         /// The Scene view on where the delivery will stand: the unit and its cart, from the front. The room and the
@@ -319,7 +351,7 @@ namespace M3trik.Demos
             foreach (MeshFilter mesh in manifest.delivery.GetComponentsInChildren<MeshFilter>())
             {
                 string name = mesh.gameObject.name;
-                if (mesh.sharedMesh == null || Shell.Contains(name) || name == "SERVICES" || name.StartsWith("LIGHT_", StringComparison.Ordinal)) continue;
+                if (mesh.sharedMesh == null || mesh.transform.parent?.name == Shell || name.StartsWith("SERVICES", StringComparison.Ordinal) || name.StartsWith("LIGHT_", StringComparison.Ordinal)) continue;
                 Bounds local = mesh.sharedMesh.bounds;
                 Matrix4x4 to = mesh.transform.localToWorldMatrix;
                 foreach (Vector3 corner in Corners(local))
@@ -387,8 +419,8 @@ namespace M3trik.Demos
                 Log("scene_light", "name", light.name, "type", light.type.ToString(), "intensity", light.intensity, "range", light.range,
                     "shadows", light.shadows.ToString(), "at", light.transform.position, "enabled", light.enabled, "active", light.isActiveAndEnabled);
             Log("lit", "lightmaps", LightmapSettings.lightmaps.Length, "ambientMode", RenderSettings.ambientMode.ToString(),
-                "floor", GameObject.Find("FLOOR")?.GetComponent<MeshRenderer>()?.lightmapIndex,
-                "wall", GameObject.Find("WALL")?.GetComponent<MeshRenderer>()?.lightmapIndex,
+                "floor", GameObject.Find("FLOOR_1")?.GetComponent<MeshRenderer>()?.lightmapIndex,
+                "wall", GameObject.Find("WALL_1")?.GetComponent<MeshRenderer>()?.lightmapIndex,
                 "door", GameObject.Find("DOOR")?.GetComponent<MeshRenderer>()?.lightmapIndex);
             if (RowOf("A01", "LATCH") == null) yield return Menu("Expand", "All");
             TableLook();
@@ -744,8 +776,8 @@ namespace M3trik.Demos
             PointDown("NEW_FILTER");
             PlacePages();
             Log("lit", "lightmaps", LightmapSettings.lightmaps.Length,
-                "floor", GameObject.Find("FLOOR")?.GetComponent<MeshRenderer>()?.lightmapIndex,
-                "wall", GameObject.Find("WALL")?.GetComponent<MeshRenderer>()?.lightmapIndex,
+                "floor", GameObject.Find("FLOOR_1")?.GetComponent<MeshRenderer>()?.lightmapIndex,
+                "wall", GameObject.Find("WALL_1")?.GetComponent<MeshRenderer>()?.lightmapIndex,
                 "probes", LightmapSettings.lightProbes != null ? LightmapSettings.lightProbes.count : 0);
             EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
             EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene());
@@ -893,11 +925,11 @@ namespace M3trik.Demos
         // What the frames say as the task plays, each when it shows: a step's start, a tool taken, a take playing, the end.
         static readonly Dictionary<string, string> StepCaptions = new Dictionary<string, string>
         {
-            ["IN_01"] = "IN_01 The job: the door seen into, its rim kept, the filter behind it glowing",
+            ["IN_01"] = "IN_01 The job: the light is steady red, the filter is due; it glows behind the door",
             ["A01"] = "A01 Open the door: an arrow at the key on the cart, the key glowing",
             ["B01"] = "B01 Remove the filter: an arrow at the screwdriver, the screwdriver glowing",
-            ["B02"] = "B02 Fit the new filter: an arrow at the new filter on the cart",
-            ["B03"] = "B03 Check the status: the red fault light out and the green on",
+            ["B02"] = "B02 Fit the new filter: the light flashes red, no filter in the slot",
+            ["B03"] = "B03 Check the status: the red light out and the green on",
         };
         static readonly Dictionary<string, string> HeldCaptions = new Dictionary<string, string>
         {
@@ -924,6 +956,33 @@ namespace M3trik.Demos
         /// right-button drag turns it), and the clip opens there; the pilot waits a moment at each new step and each tool
         /// taken; as the new filter goes home the eyes lift to the status lights, to see them switch.
         /// </summary>
+        /// <summary>
+        /// Refuse a film whose instruction page came out blank: once in a while Unity 6.7 lays a world-space panel's words
+        /// out and draws none of their letters, for the whole time in Play, with nothing said in its log.
+        /// </summary>
+        static void Written(Camera eyes, DemoStage stage)
+        {
+            var placard = UnityEngine.Object.FindFirstObjectByType<M3trik.Unitytk.Panels.Placard>();
+            if (placard == null || string.IsNullOrEmpty(placard.Heading + placard.Text) || !placard.TryGetComponent(out BoxCollider box)) return;
+            const int Across = 400, Down = 120, Least = 200;  // a page's words cover some 3,000 of these points
+            int width = stage.Rect.width, height = stage.Rect.height, seen = 0, light = 0;
+            Color32[] shot = DemoStage.Render(eyes, width, height);
+            for (int y = 0; y < Down; y++)
+            for (int x = 0; x < Across; x++)
+            {
+                // Inside its edges and short of the fold arrow in its corner.
+                var at = new Vector3(Mathf.Lerp(-0.47f, 0.35f, x / (Across - 1f)) * box.size.x, Mathf.Lerp(-0.42f, 0.42f, y / (Down - 1f)) * box.size.y, 0f);
+                Vector3 view = eyes.WorldToViewportPoint(placard.transform.TransformPoint(box.center + at));
+                if (view.z <= 0f || view.x < 0f || view.x >= 1f || view.y < 0f || view.y >= 1f) continue;
+                Color32 there = shot[(int)((1f - view.y) * (height - 1)) * width + (int)(view.x * width)];
+                seen++;
+                if (0.3f * there.r + 0.59f * there.g + 0.11f * there.b > 165f) light++;
+            }
+            Log("page_written", "heading", placard.Heading, "seen", seen, "light", light);
+            if (seen > Across * Down / 2 && light < Least)
+                throw new InvalidOperationException($"the page \"{placard.Heading}\" was drawn with no words: record it again");
+        }
+
         static IEnumerator Walk()
         {
             while (!EditorApplication.isPlaying) yield return null;
@@ -940,6 +999,7 @@ namespace M3trik.Demos
             pilotObject.AddComponent<M3trik.Unitytk.Interaction.InteractionActor>();
             M3trik.Unitytk.Interaction.Hand hand = M3trik.Unitytk.Interaction.Hand.InScene();
             Camera eyes = Camera.main;
+            eyes.GetUniversalAdditionalCameraData().renderPostProcessing = true;  // the scene's film (Film)
             var look = eyes.GetComponent<M3trik.Unitytk.Interaction.UGUI.PointerLook>();
             Bounds work = PartsBounds("UNIT", "KEY", "SCREWDRIVER", "NEW_FILTER");  // the unit and what waits on the cart's top
             List<Bounds> parts = PartsEach("UNIT", "FAULT_LED", "KEY", "SCREWDRIVER", "NEW_FILTER");
@@ -947,6 +1007,9 @@ namespace M3trik.Demos
             stage.FrameCamera = eyes;
             stage.CursorVisible = false;
             stage.Begin("play", "The task, played");
+            // The whole stage again: a project of Unity 6.7 enters Play with no domain reload, so the walk is handed the
+            // stage the last segment left, the window's alone, and the page beside the unit was cut off at its edge.
+            stage.Reframe(StageRect);
             stage.Say("Play: the task at its own pace, an autopilot acting as the user");
             int lastFrame = Time.frameCount, turning = 0, still = 0;
             Vector2 turn = Vector2.zero;
@@ -1047,8 +1110,9 @@ namespace M3trik.Demos
                     cuesAt = 0;
                     said.Add("cues at " + Time.timeAsDouble.ToString("F1") + ": " + Cues());
                     Log("cue", "at", Time.timeAsDouble, "record", stage.Records, "boxes", CueBoxes(eyes, stage));
+                    Written(eyes, stage);
                     if (said.Count(x => x.StartsWith("cues", StringComparison.Ordinal)) == 1)
-                        Log("intro_look", "filter", Looks("FILTER"), "door", Looks("DOOR"));
+                        Log("intro_look", "filter", Looks("FILTER"), "screw", Looks("SCREW_1"), "slot", Looks("FILTER_SLOT"), "door", Looks("DOOR"));
                 }
                 if (Time.timeAsDouble >= readyAt && !pilot.Done) pilot.Tick(Time.deltaTime * passed);
                 if (opened || Time.timeAsDouble > openBy) stage.Frame(passed);
@@ -1101,6 +1165,9 @@ namespace M3trik.Demos
                 said.Add("fade on=" + f.isActiveAndEnabled + " alpha=" + f.alpha);
             foreach (var f in part.GetComponents<M3trik.Unitytk.RenderEffects.FadeTo>())
                 said.Add("fadeTo on=" + f.isActiveAndEnabled + " alpha=" + f.alpha);
+            foreach (Renderer r in part.GetComponentsInChildren<Renderer>())
+                said.Add(r.name + " drawn=" + (r.enabled && !r.forceRenderingOff) + " (enabled " + r.enabled + ", off " + r.forceRenderingOff +
+                         ") seen=" + r.isVisible + " layer=" + r.gameObject.layer + " at=" + r.bounds.center.ToString("F3") + " size=" + r.bounds.size.ToString("F3"));
             foreach (Renderer r in part.GetComponentsInChildren<Renderer>())
                 foreach (Material m in r.sharedMaterials)
                     if (m != null)

@@ -59,6 +59,12 @@ WIRING_EXEMPT = {
         "outside any repo's workflows; CI runs each "
         "package's whole suite instead, so there is no delta for it to plan."
     ),
+    "remote_tree": (
+        "A module, not a gate: affected_tests.py (--on) and record_demos.py "
+        "import it to send the working tree to a machine the user has named and "
+        "run a command there. A runner knows no such machine; "
+        "tests/test_remote_tree.py holds it."
+    ),
     "affected_gates": (
         "A local selector, not a gate: it picks the fast gates a change reaches "
         "and runs them in the turn that made it. Every gate it names is wired "
@@ -96,6 +102,26 @@ WIRING_EXEMPT = {
         "A generator a person or agent runs once to start a Unity part (its "
         "folders, assemblies, .meta files and a failing test), not a gate: "
         "there is nothing for a workflow or a release to check."
+    ),
+    "mirrored_files": (
+        "No gate of its own: the two that keep a mirrored copy equal to its source "
+        "(sync_rpc_core.py and sync_shared_bat.py, both wired) import its reader and "
+        "command line."
+    ),
+    "clean_temp": (
+        "A command a person or an agent gives, not a gate: it lists, and deletes on request, what "
+        "runs left in this machine's own temp folders, which a CI runner starts without. "
+        "tests/test_clean_temp.py holds what it may delete."
+    ),
+    "stop_runs": (
+        "A cleaner a session runs by hand, not a gate: it lists and ends the headless "
+        "processes one run left behind on the machine it ran on. A workflow's runner "
+        "starts clean and is thrown away; tests/test_stop_runs.py holds what it may end."
+    ),
+    "session_cost": (
+        "A reader a session runs by hand, not a gate: it tells the minutes and tokens some "
+        "work took from that session's own log, which only the machine it ran on holds. "
+        "tests/test_session_cost.py holds how it counts."
     ),
     "build_stingray_ao_presets": (
         "Needs a Maya install even to --check: main() calls build(args.maya) "

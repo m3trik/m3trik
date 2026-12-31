@@ -110,9 +110,10 @@ jobs:
           #   check_tooltips        -> uitk -> qtpy, PySide6, shiboken6 (+ numpy, PIL)
           #   sync_shadow_shaders   -> pythontk -> numpy, PIL
           #   verify_runtime_surface-> pythontk -> numpy, PIL
+          #   clean_temp, stop_runs -> psutil (their tests list and end real programs)
           # Without these the job is red on arrival, which is the one thing a
           # new gate must not be.
-          pip install pytest pytest-subtests numpy Pillow
+          pip install pytest pytest-subtests numpy Pillow psutil
           # The workflow-reading semver tests parse YAML; the Lightmaps sample's
           # texel test reads its maps through OpenCV, as the sample's recipe does.
           # OpenCV <5: the 5.0 wheels carry no OpenEXR codec (no EXR reader or

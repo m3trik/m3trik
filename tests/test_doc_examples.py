@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 DOCS = sorted((Path(__file__).resolve().parents[1] / "docs").rglob("*.md"))
+WORKSPACE = Path(__file__).resolve().parents[2]
 QA = Path(__file__).resolve().parents[1] / "docs" / "design" / "QA.md"
 
 
@@ -52,7 +53,7 @@ class TestQaPage(unittest.TestCase):
         from pythontk import ApiSurface
 
         try:
-            surface = ApiSurface.read(package)
+            surface = ApiSurface.read(WORKSPACE / package / package)
         except FileNotFoundError:
             self.skipTest(f"{package} is not beside this repo")
         full = {getattr(item, "qualname", item.name) for _, item in surface.symbols()}
